@@ -12,6 +12,7 @@ import {
 } from './branch-production-candidate-config.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
 import { wrangler } from './deploy-branch-worker-cli.mjs';
+import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
@@ -20,8 +21,12 @@ assert.ok(/^[a-f0-9]{64}$/.test(master ?? ''), 'Kunci kandidat produksi tidak te
 const derive = (purpose) => createHmac('sha256', master).update(purpose).digest('hex');
 const inventory = JSON.parse(process.env.BRANCH_STAGING_INVENTORY ?? '{}');
 const activateClosed = process.argv.includes('--activate-closed');
-const serveOperational = process.argv.includes('--serve-operational');
-if (serveOperational) {
+const refreshLive = process.argv.includes('--refresh-live');
+const serveOperational = refreshLive || process.argv.includes('--serve-operational');
+if (refreshLive) {
+	assert.deepEqual(process.argv.slice(2), ['--refresh-live']);
+	assert.ok(process.env.GITHUB_STEP_SUMMARY);
+} else if (serveOperational) {
 	assert.ok(!activateClosed);
 	assert.equal(process.env.BRANCH_PUBLIC_OPEN_ACK, 'ACTIVATION_STOCK_CUTOFF_CONFIRMED');
 }
@@ -35,11 +40,17 @@ const activationKey = (branch) =>
 const prepareOperational =
 	activateClosed || serveOperational || process.argv.includes('--prepare-operational');
 const connectPaused = prepareOperational || process.argv.includes('--connect-paused');
-async function assertProductionPaused() {
+async function assertGatewayState() {
 	const response = await fetch(`${legacyProductionOrigin}/login`, {
 		redirect: 'error',
 		signal: AbortSignal.timeout(12_000)
 	});
+	if (refreshLive) {
+		await response.body?.cancel();
+		assert.equal(response.status, 200);
+		assert.equal(response.headers.get('x-zpos-gateway'), 'branch-open');
+		return;
+	}
 	assert.equal(response.status, 503);
 	assert.equal((await response.json()).message, 'Kasir sedang dalam pemeliharaan');
 	if (prepareOperational) {
@@ -98,7 +109,7 @@ async function cloud(branch, path, sql) {
 }
 
 if (connectPaused) {
-	await assertProductionPaused();
+	await assertGatewayState();
 	const storage = await cloud('samarinda', `workers/scripts/${productionStorageName}/settings`);
 	assert.ok(
 		storage.bindings?.some(
@@ -167,6 +178,15 @@ try {
 	// Never overwrite a worker outside this setup, even when the name is identical.
 	const workers = Object.entries(config.backends);
 	if (!connectPaused) workers.push(['samarinda', config.gateway]);
+	const activeVersion = async (branch, name) => {
+		const { deployments } = await cloud(branch, `workers/scripts/${name}/deployments`);
+		const versions = deployments?.[0]?.versions;
+		assert.equal(versions?.length, 1);
+		assert.equal(versions[0].percentage, 100);
+		assert.match(versions[0].version_id, /^[a-f0-9-]{36}$/);
+		return versions[0].version_id;
+	};
+	const previousVersions = new Map();
 	for (const [branch, worker] of workers) {
 		const list = await cloud(branch, 'workers/scripts');
 		if (!list.some(({ id }) => id === worker.name)) {
@@ -188,7 +208,7 @@ try {
 			vars.get('BRANCH_PRODUCTION_CANDIDATE') === 'no' &&
 			vars.get('BRANCH_CUTOVER_STATE') === 'open';
 		assert.ok(
-			(candidate || alreadyServing) &&
+			(refreshLive ? alreadyServing : candidate || alreadyServing) &&
 				vars.get('BRANCH_ACCOUNT_MODE') === worker.vars.BRANCH_ACCOUNT_MODE &&
 				vars.get('BRANCH_ACCOUNT_IDENTITY') === worker.vars.BRANCH_ACCOUNT_IDENTITY &&
 				(prepareOperational
@@ -200,11 +220,61 @@ try {
 					(connectPaused && previousOrigin === config.gateway.vars.BRANCH_PUBLIC_ORIGIN)),
 			`${worker.name}: resource yang sudah ada bukan kandidat yang cocok`
 		);
+		if (refreshLive) {
+			const bindings = settings.bindings ?? [];
+			for (const [name, text] of Object.entries(worker.vars)) assert.equal(vars.get(name), text);
+			const [db] = worker.d1_databases;
+			assert.deepEqual(
+				bindings.filter((x) => x.type === 'd1').map((x) => [x.name, x.id]),
+				[[db.binding, db.database_id]]
+			);
+			assert.deepEqual(
+				bindings
+					.filter((x) => x.type === 'durable_object_namespace')
+					.map((x) => [x.name, x.class_name])
+					.sort(),
+				worker.durable_objects.bindings.map((x) => [x.name, x.class_name]).sort()
+			);
+			assert.deepEqual(
+				bindings.filter((x) => x.type === 'service').map((x) => [x.name, x.service]),
+				(worker.services ?? []).map((x) => [x.binding, x.service])
+			);
+			assert.ok(!bindings.some((x) => x.type === 'r2_bucket'));
+			const version = await activeVersion(branch, worker.name);
+			previousVersions.set(branch, version);
+			await appendFile(
+				process.env.GITHUB_STEP_SUMMARY,
+				`- ${worker.name}: versi rollback \`${version}\` (Worker saja; jangan pulihkan D1).\n`
+			);
+		}
+	}
+	if (refreshLive) {
+		const readiness = await checkActiveBranchBackupReadiness(inventory, master);
+		assert.ok(
+			readiness.length === branches.length && readiness.every((x) => x.verified),
+			'Shift tertutup dan antrean koordinator nol wajib terverifikasi pada semua cabang'
+		);
+		for (const branch of branches) {
+			const [state] = await cloud(
+				branch,
+				`d1/database/${destinations[branch].id}/query`,
+				'SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1'
+			);
+			assert.ok(state.success);
+			assert.equal(state.results?.[0]?.name, '0053_drop_duplicate_daily_sales_index.sql');
+		}
 	}
 	await snapshotBuiltAssets(resolve('.svelte-kit/cloudflare'), publicAssets);
 	async function deploy(branch, worker, secrets) {
 		const file = join(temporary, `${worker.name}.json`);
 		await writeFile(file, JSON.stringify(worker), { flag: 'wx', mode: 0o600 });
+		if (refreshLive) {
+			await assertGatewayState();
+			assert.equal(await activeVersion(branch, worker.name), previousVersions.get(branch));
+			wrangler(worker.name, file, tokens[branch], ['deploy', '--keep-vars']);
+			assert.notEqual(await activeVersion(branch, worker.name), previousVersions.get(branch));
+			return;
+		}
 		wrangler(worker.name, file, tokens[branch], ['deploy']);
 		wrangler(worker.name, file, tokens[branch], ['secret', 'bulk'], JSON.stringify(secrets));
 	}
@@ -265,7 +335,7 @@ try {
 			);
 			console.log(
 				serveOperational
-					? `${branch}: backend siap melayani relay, koordinator tertutup, dan akses publik tetap dijeda`
+					? `${branch}: backend siap melayani relay dan koordinator tertutup; gateway ${refreshLive ? 'tetap buka' : 'tetap dijeda'}`
 					: prepareOperational
 						? `${branch}: koordinator kosong, katalog bertanda tangan lolos, dan binding maintenance siap; kasir tetap tertutup`
 						: `${branch}: D1 hasil impor dan relay R2 terhubung; trafik kasir ditolak`
@@ -273,7 +343,7 @@ try {
 		} else console.log(`${branch}: backend kandidat menolak trafik; D1 tujuan kosong`);
 	}
 	if (connectPaused) {
-		await assertProductionPaused();
+		await assertGatewayState();
 		if (activateClosed) {
 			for (const branch of branches) {
 				const host = config.gateway.vars[`BRANCH_ORIGIN_${branch.toUpperCase()}`];
@@ -297,9 +367,11 @@ try {
 					`${branch}: koordinator aktif dengan shift tertutup dan fence D1 terverifikasi`
 				);
 			}
-			await assertProductionPaused();
+			await assertGatewayState();
 		}
-		console.log('Ketiga backend terverifikasi. Pages produksi tetap dijeda.');
+		console.log(
+			`Ketiga backend terverifikasi. Pages produksi tetap ${refreshLive ? 'buka' : 'dijeda'}.`
+		);
 	} else {
 		await deploy('samarinda', config.gateway, {
 			BRANCH_ROUTE_SECRET: derive('candidate-route'),
