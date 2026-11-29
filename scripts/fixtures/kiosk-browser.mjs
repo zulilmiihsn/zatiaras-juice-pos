@@ -153,9 +153,25 @@ export async function exerciseKioskBrowser({
 				const context = await browser.newContext({ serviceWorkers: 'block' });
 				await context.addInitScript(() => {
 					window.print = () => document.body.setAttribute('data-print-called', 'true');
+					// Run the optional layout work in this test rather than relying on browser idle timing.
+					window.requestIdleCallback = (run) =>
+						window.setTimeout(() => run({ didTimeout: true, timeRemaining: () => 0 }), 0);
 				});
 				const page = await context.newPage();
+				const catalogRequests = [];
+				page.on('request', (request) => {
+					const path = new URL(request.url()).pathname;
+					if (['/api/produk', '/api/kategori', '/api/tambahan'].includes(path))
+						catalogRequests.push(path);
+				});
 				await login(page);
+				await page.goto(origin + '/operasional', { waitUntil: 'networkidle' });
+				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
+				await page.evaluate(() => window.dispatchEvent(new Event('online')));
+				await page.waitForLoadState('networkidle');
+				expect(catalogRequests, 'Login and scoped kiosk must not request the web catalog').toEqual(
+					[]
+				);
 				const cookie = (await context.cookies()).find(
 					({ name }) => name === `zatiaras_kiosk_${branch}`
 				);

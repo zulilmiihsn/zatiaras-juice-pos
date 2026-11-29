@@ -15,7 +15,7 @@ import type { Workbox } from 'workbox-window';
 import { createToastManager } from '$lib/utils/ui';
 import { createPwaUpdater, startPwaUpdateChecks, type PwaUpdateState } from '$lib/utils/pwaUpdater';
 
-export function createLayoutState() {
+export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 	// ── Offline / pending sync ────────────────────────────────────────────────
 	let hasPrefetchedMenu = false;
 	let hasPrefetchedOwnerInsights = false;
@@ -92,7 +92,7 @@ export function createLayoutState() {
 	}
 
 	async function prefetchMenuData() {
-		if (hasPrefetchedMenu || !navigator.onLine) return;
+		if (hasPrefetchedMenu || !navigator.onLine || !canPrefetchPrivateData()) return;
 		hasPrefetchedMenu = true;
 		try {
 			await Promise.all([
@@ -106,7 +106,13 @@ export function createLayoutState() {
 	}
 
 	async function prefetchOwnerInsights() {
-		if (hasPrefetchedOwnerInsights || !navigator.onLine || !shouldPrefetchOwnerInsights()) return;
+		if (
+			hasPrefetchedOwnerInsights ||
+			!navigator.onLine ||
+			!canPrefetchPrivateData() ||
+			!shouldPrefetchOwnerInsights()
+		)
+			return;
 		hasPrefetchedOwnerInsights = true;
 		try {
 			const today = new Date();
@@ -139,23 +145,25 @@ export function createLayoutState() {
 		}
 	}
 
-	function setupWindowListeners() {
-		isOffline = !navigator.onLine;
-		updatePending();
+	function schedulePrivatePrefetch() {
+		if (!canPrefetchPrivateData()) return;
 		scheduleIdleTask(() => {
 			void prefetchMenuData();
 			void prefetchOwnerInsights();
 		});
+	}
+
+	function setupWindowListeners() {
+		isOffline = !navigator.onLine;
+		updatePending();
+		schedulePrivatePrefetch();
 		window.addEventListener('offline', () => {
 			isOffline = true;
 		});
 		window.addEventListener('online', () => {
 			isOffline = false;
 			updatePending();
-			scheduleIdleTask(() => {
-				void prefetchMenuData();
-				void prefetchOwnerInsights();
-			});
+			schedulePrivatePrefetch();
 		});
 		window.addEventListener('storage', () => {
 			updatePending();
@@ -219,6 +227,7 @@ export function createLayoutState() {
 		},
 		setupPwa,
 		setupWindowListeners,
+		schedulePrivatePrefetch,
 		updatePending,
 		retryPendingTransactions,
 		retryOnePendingTransaction,

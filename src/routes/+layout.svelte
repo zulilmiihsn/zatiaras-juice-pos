@@ -7,7 +7,7 @@
 	import { page } from '$app/state';
 	import { browser } from '$app/environment';
 	import { onMount, onDestroy, untrack, type Snippet } from 'svelte';
-	import { goto, invalidateAll, onNavigate } from '$app/navigation';
+	import { afterNavigate, goto, invalidateAll, onNavigate } from '$app/navigation';
 	import Download from '@lucide/svelte/icons/download';
 	import { posGridView } from '$lib/stores/posGridView.svelte';
 	import { userRole, userProfile } from '$lib/stores/userRole.svelte';
@@ -38,10 +38,19 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	const layoutSt = createLayoutState();
+	// The kiosk page validates its own scoped session; it is not a general web session.
+	const standaloneRoutes = ['/login', '/offline', '/unauthorized', '/operasional'];
+	const layoutSt = createLayoutState(
+		() => !standaloneRoutes.includes(page.url.pathname) && isStaffRole(userRole.value)
+	);
 	let showPendingTransactions = $state(false);
 	// "Nanti" hanya menyembunyikan banner sampai muat ulang; mode "Muat ulang" tak bisa ditunda.
 	onDestroy(() => layoutSt.dispose());
+
+	// Resume private prefetch after a normal web login, not a scoped kiosk login.
+	afterNavigate(({ from }) => {
+		if (from && standaloneRoutes.includes(from.url.pathname)) layoutSt.schedulePrivatePrefetch();
+	});
 
 	// ── Navigasi & View Transitions ──────────────────────────────────────────
 	onNavigate((navigation) => {
@@ -257,9 +266,7 @@
 
 	onMount(async () => {
 		await layoutSt.setupPwa();
-		// /operasional validates the device session in its server load, not the D1 guard.
-		const publicRoutes = ['/login', '/offline', '/unauthorized', '/operasional'];
-		if (!publicRoutes.includes(page.url.pathname) && !(await requireAuth())) return;
+		if (!standaloneRoutes.includes(page.url.pathname) && !(await requireAuth())) return;
 		layoutSt.setupWindowListeners();
 	});
 </script>
