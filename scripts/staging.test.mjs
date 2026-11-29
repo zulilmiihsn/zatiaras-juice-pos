@@ -12,7 +12,7 @@ import {
 import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { buildBranchProductionCandidateConfigs } from './branch-production-candidate-config.mjs';
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
-import { immutablePageAssets } from './pages-release-assets.mjs';
+import { immutableAssetHash, immutablePageAssets } from './pages-release-assets.mjs';
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const production = ['wrangler.jsonc', 'wrangler.pages.jsonc', 'wrangler.realtime.jsonc'].map(read);
@@ -33,6 +33,12 @@ await test('Pages checks immutable entrypoints referenced by backend SSR', () =>
 		[css, app, start]
 	);
 	assert.throws(() => immutablePageAssets('<html>paused</html>'), /Entry aplikasi tidak ditemukan/);
+});
+
+await test('Pages hash handles files and fetched response bytes identically', async () => {
+	const bytes = Buffer.from('export const warning = "24 jam";');
+	const response = new Response(bytes);
+	assert.equal(immutableAssetHash(await response.arrayBuffer()), immutableAssetHash(bytes));
 });
 
 await test('retired D1 mutation entrypoints refuse remote execution', () => {

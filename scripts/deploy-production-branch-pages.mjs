@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, createHmac } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import {
 	appendFile,
 	copyFile,
@@ -19,7 +19,7 @@ import {
 } from './branch-production-candidate-config.mjs';
 import { wrangler, wranglerPages } from './deploy-branch-worker-cli.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
-import { immutablePageAssets } from './pages-release-assets.mjs';
+import { immutableAssetHash, immutablePageAssets } from './pages-release-assets.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
@@ -151,7 +151,6 @@ try {
 		branches.map((branch) => [branch, derive(`candidate-relay:${branch}`)])
 	);
 	const requiredAssets = new Set();
-	const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 	for (const branch of branches) {
 		const origin = gateway.vars[`BRANCH_ORIGIN_${branch.toUpperCase()}`];
 		backendOrigins.set(branch, origin);
@@ -191,7 +190,7 @@ try {
 				`Artefak Pages tidak memuat aset dari backend: ${asset}. Jangan deploy versi campuran.`
 			);
 		});
-		assetHashes.set(asset, digest(bytes));
+		assetHashes.set(asset, immutableAssetHash(bytes));
 	}
 	const routes = JSON.parse(await readFile(join(source, '_routes.json'), 'utf8'));
 	assert.ok(routes.include.includes('/*'));
@@ -306,7 +305,7 @@ try {
 			const response = await fetchOrigin(asset);
 			assert.equal(response.status, 200, `Aset publik tidak tersedia: ${asset}`);
 			assert.equal(
-				digest(await response.arrayBuffer()),
+				immutableAssetHash(await response.arrayBuffer()),
 				sha256,
 				`Hash aset publik berbeda: ${asset}`
 			);

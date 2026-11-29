@@ -1,4 +1,12 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+
+/** @param {Buffer | ArrayBuffer} bytes */
+export function immutableAssetHash(bytes) {
+	return createHash('sha256')
+		.update(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes))
+		.digest('hex');
+}
 
 /** Read immutable JS/CSS entrypoints from SvelteKit's SSR response. */
 export function immutablePageAssets(html) {
