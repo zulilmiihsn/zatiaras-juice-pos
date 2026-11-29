@@ -131,6 +131,8 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
 	}
 	let plan;
 	try {
+		if (args.live && args.apply)
+			throw new Error('Rollback remote legacy dinonaktifkan; gunakan prosedur rollback tiga akun.');
 		plan = await resolveRollbackPlan(args);
 	} catch (error) {
 		console.error(`FAILED: ${error.message}`);

@@ -10,6 +10,8 @@
 	import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 	import { formatDateYmdWita } from '$lib/utils/dateTime';
 
+	const archiveExpiryWarning =
+		'Di produksi, arsip cloud dapat terhapus otomatis mulai 24 jam setelah diunggah. Unduh dan simpan semua file sebelum batas itu. Tanpa salinan, detail transaksi yang sudah keluar dari database aktif bisa hilang permanen.';
 	const today = formatDateYmdWita(new Date());
 	const currentYear = Number(today.slice(0, 4));
 	const years = Array.from({ length: currentYear - 2019 }, (_, i) => currentYear - i);
@@ -157,8 +159,8 @@
 					if (!(await downloadJob(part.jobId, part.filename || 'arsip.json'))) {
 						return finish(
 							data.partial
-								? 'Pengarsipan dijeda karena unduhan bagian gagal. Bagian yang sudah diarsipkan aman di cloud; unduh ulang lewat tombol di atas, lalu tekan Arsipkan lagi untuk melanjutkan sisanya.'
-								: 'Unduhan bagian gagal. Semua transaksi sudah diarsipkan dan aman di cloud; unduh ulang lewat tombol di atas.'
+								? 'Pengarsipan dijeda karena unduhan bagian gagal. Unduh ulang bagian yang masih tersedia lewat tombol di atas sebelum batas retensi, lalu tekan Arsipkan lagi untuk melanjutkan sisanya.'
+								: 'Unduhan bagian gagal. Unduh ulang bagian yang masih tersedia lewat tombol di atas sebelum batas retensi.'
 						);
 					}
 				}
@@ -167,7 +169,7 @@
 				// bisa menabrak lease job gagal dan menutupi penyebab aslinya.
 				if (data.interrupted)
 					return finish(
-						`Pengarsipan dijeda: ${data.interrupted} Bagian di atas aman di cloud; tekan Arsipkan lagi nanti untuk melanjutkan.`
+						`Pengarsipan dijeda: ${data.interrupted} Simpan bagian di atas sebelum batas retensi; periksa periode lagi untuk melanjutkan.`
 					);
 				progress = `${archivedCount} baris diarsipkan (${archivedParts.length} bagian). Melanjutkan…`;
 			}
@@ -178,7 +180,7 @@
 			// Baris yang sudah terarsip tetap dilaporkan, lengkap dengan tombol unduh per bagian.
 			if (archivedCount > 0)
 				finish(
-					`Pengarsipan berhenti: ${message} Bagian yang sudah diarsipkan di atas aman di cloud.`
+					`Pengarsipan berhenti: ${message} Unduh bagian yang masih tersedia sebelum batas retensi.`
 				);
 			else result = { ok: false, count: 0, message };
 		} finally {
@@ -213,7 +215,7 @@
 					</div>
 					<div>
 						<h2 class="text-base font-bold text-slate-800">Arsipkan Transaksi Lama</h2>
-						<p class="text-xs text-slate-400">Meringankan database, data tetap aman</p>
+						<p class="text-xs text-slate-400">Simpan detail transaksi sebagai arsip JSON</p>
 					</div>
 				</div>
 				<ul class="space-y-1.5 text-xs text-slate-600">
@@ -222,8 +224,8 @@
 						<b>.json</b> + disimpan ke cloud
 					</li>
 					<li class="flex gap-2">
-						<span class="font-bold text-emerald-500">•</span> File bisa <b>dipulihkan</b> kapan saja (tidak
-						hilang)
+						<span class="font-bold text-emerald-500">•</span> Untuk pemulihan, simpan file unduhan di
+						luar aplikasi
 					</li>
 					<li class="flex gap-2">
 						<span class="font-bold text-emerald-500">•</span> Setelah itu dihapus dari database aktif
@@ -233,6 +235,9 @@
 						<span class="font-bold text-emerald-500">•</span> <b>Laporan & ringkasan</b> tetap utuh
 					</li>
 				</ul>
+				<p class="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+					{archiveExpiryWarning}
+				</p>
 			</div>
 
 			<!-- Pilih tahun + tombol -->
@@ -329,6 +334,9 @@
 									>Selesaikan {preview.pending_orders} pesanan Antrean terlebih dahulu.</span
 								>{/if}
 						</p>
+						<p id="archive-confirm-retention" class="mb-3 text-xs font-semibold text-amber-900">
+							{archiveExpiryWarning}
+						</p>
 						<div class="flex gap-2">
 							<button
 								onclick={() => (showConfirm = false)}
@@ -338,6 +346,7 @@
 							</button>
 							<button
 								onclick={doArchive}
+								aria-describedby="archive-confirm-retention"
 								disabled={!preview || preview.pending_orders > 0}
 								class="flex-1 cursor-pointer rounded-lg bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-700"
 							>
@@ -365,7 +374,7 @@
 								& diunduh (<code class="text-xs">{result.filename}</code>)
 							{:else if result.parts && result.parts.length > 1 && downloadState === 'downloaded'}
 								({result.parts.length} bagian, dikirim ke unduhan browser)
-							{/if}. Salinan juga tersimpan di cloud. Database kini lebih lega.
+							{/if}. Simpan semua file unduhan; salinan cloud produksi tidak permanen.
 							{#if result.parts && result.parts.length > 1}
 								<p class="mt-1 text-xs text-emerald-700">
 									Jika browser meminta izin mengunduh banyak file, pilih Izinkan. Bagian yang belum
@@ -391,7 +400,9 @@
 												: 'Unduh arsip'}
 									</button>
 									{#if downloadState === 'downloaded'}
-										<span class="text-xs font-bold text-emerald-700">Unduhan selesai.</span>
+										<span class="text-xs font-bold text-emerald-700"
+											>File dikirim ke unduhan browser. Pastikan file tersimpan.</span
+										>
 									{:else if downloadState === 'failed'}
 										<span class="text-xs font-bold text-rose-600">{downloadMessage}</span>
 									{/if}

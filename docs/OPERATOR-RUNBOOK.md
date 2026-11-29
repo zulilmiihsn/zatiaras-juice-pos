@@ -15,6 +15,20 @@ Backup aktif membaca referensi file env dari inventaris; prosedur lama memakai f
 - Rollback aplikasi tidak mengembalikan schema D1.
 - Simpan backup di luar repository, di media berbeda dari sumber.
 
+### Jalur aktif setelah pemisahan akun
+
+Gunakan workflow **Deploy** dengan `target=branch-account-staging` dan artefak CI yang
+lulus. Deploy staging tiga akun tidak memakai opsi produksi. Untuk memperbarui Worker
+kasir produksi yang sudah aktif, gunakan `branch_production_candidate=refresh` setelah
+preflight; mode itu tidak mengganti Pages atau melakukan cutover ulang. Versi rollback
+Worker dicatat di summary. Jangan rollback ke penulis lama atau mengganti D1 aktif.
+
+Pilihan workflow satu akun `production` dan `staging`, package command deploy/setup
+legacy, serta restore/migrasi/rollback/wipe remote berbasis binding legacy ditolak pada
+branch rilis ini. Jangan memanggil Wrangler secara langsung untuk melewati pengaman.
+Backup manual tetap boleh; uji pemulihan penuh tersedia di Workerd lokal. Pemulihan
+backup D1 penuh di Cloudflare dan pemulihan koordinator produksi belum tersertifikasi.
+
 ## 1. Backup tiga D1 aktif
 
 Simpan inventaris tepercaya di luar repo dan workspace. Schema JSON
@@ -388,82 +402,34 @@ ON ringkasan_penjualan_harian(cabang_id, tanggal_penjualan);
 
 ## 4. Deploy aplikasi
 
-1. Pastikan CI hijau pada commit HEAD `main`. Workflow Deploy menolak SHA selain HEAD.
-2. GitHub Actions → **Deploy** → `workflow_dispatch` dengan SHA, `ci_run_id` (run CI hijau
-   pemilik artifact), dan `dry_run=true`.
-3. Bila verifikasi manifest lulus, jalankan lagi dengan `dry_run=false` (perlu approval
-   environment `production`).
-4. Catat deployment ID Worker realtime dan Pages; keduanya harus dari SHA yang sama.
-5. Smoke (§5).
+1. Siapkan SHA release dan CI hijau pada SHA yang sama. Gunakan **Deploy** dari
+   `release/branch-account-staging` dengan `target=branch-account-staging`,
+   `staging_ref=release/branch-account-staging`, SHA dan `ci_run_id`. Verifikasi dengan
+   `dry_run=true` sebelum menerapkan.
+2. Untuk deploy staging tiga akun, jangan aktifkan opsi produksi. Jalankan smoke
+   di staging (§5).
+3. Untuk update produksi biasa, pilih `branch_production_candidate=refresh`.
+   Validasi identitas tiga D1 aktif dan status shift/antrean; hentikan rollout pada
+   kegagalan. Opsi cutover dan target legacy bukan jalur update aplikasi rutin.
+4. Catat versi backend sebelum/sesudah rilis, hasil probe tiap cabang, dan status gateway.
 
-Manifest wajib memiliki inventori checksum config Cloudflare dan metadata migrasi
-yang lengkap. Grup yang hilang/kosong atau hash file yang dihapus tetap ditolak,
-meskipun SHA dan byte bundle cocok. Ambil ulang artefak dari CI yang benar atau
-bangun ulang melalui CI; jangan mengisi inventori secara manual untuk melewati gate.
-
-Commit dokumentasi yang di-push sesudah CI membuat SHA lama gagal "Assert Release SHA";
-deploy HEAD terbaru dengan run CI miliknya.
-
-Jangan merangkai build dan deploy manual dari laptop: build parsial pernah menghasilkan
-worker baru dengan aset basi (semua JS/CSS 404). Artifact CI memuat seluruh
-`.svelte-kit/cloudflare`, `.svelte-kit/cloudflare-tmp`, dan `.svelte-kit/output/server`.
-
-Verifikasi artifact membandingkan hash byte. Checkout Windows lama yang masih CRLF gagal
-dengan pesan "Hanya beda akhir baris CRLF"; perbaiki dengan checkout ulang setelah
-memastikan tidak ada perubahan lokal: `git rm --cached -r . && git reset --hard`.
-
-**Rollback kode**: revert commit rilis, tunggu CI hijau, lalu deploy seperti di atas.
-Darurat: pilih deployment Pages dan versi Worker sebelumnya di dashboard Cloudflare
-dan catat ID-nya.
+Gunakan artefak CI utuh dengan inventori config dan migrasi terverifikasi, bukan build
+parsial dari laptop. SHA deploy harus tetap HEAD ref yang dipilih. Jika harus rollback
+update rutin, pulihkan versi Worker terdampak yang dicatat pada ringkasan deploy. Jangan
+aktifkan penulis legacy, timpa D1 dari snapshot lama, atau rollback Pages untuk update
+yang tidak menyentuh Pages.
 
 ## 4a. Staging
 
-Staging memakai resource terpisah yang semuanya berakhiran `-staging`: tiga D1
-(`zatiaras-*-group-staging`), bucket R2 `zatiaras-assets-staging`, Worker
-`zatiaraspos-realtime-staging`, dan proyek Pages `zatiaraspos-staging`
-(`https://zatiaraspos-staging.pages.dev`). Config-nya ada di `staging/`; config produksi tidak
-dipakai. `test:staging` gagal bila config staging menunjuk resource produksi.
+Staging aktif adalah gateway `zpos-gateway-staging` dan tiga Worker/D1
+`zpos-{samarinda,balikpapan,berau}-staging`, masing-masing di akun cabangnya.
+R2 `zpos-shared-assets-staging` terpisah dari bucket produksi. Gunakan fixture
+sintetis, bukan akun atau data pelanggan produksi. Staging masih berbagi kuota
+akun dengan produksi di cabang masing-masing, jadi cek anggaran sebelum uji beban.
 
-**Setup sekali jalan (pemilik akun Cloudflare):**
-
-1. Buat resource dan isi ID D1 ke `staging/*.jsonc` (idempoten, aman diulang):
-   ```powershell
-   pnpm staging:setup
-   ```
-   Commit perubahan `staging/*.jsonc` yang dihasilkan.
-2. Isi data. Pilihan A, salinan produksi: ambil backup (§1), lalu muat tiap shard ke D1 staging
-   yang masih kosong:
-   ```powershell
-   pnpm exec wrangler d1 execute DB_SAMARINDA_GROUP --remote --config staging/wrangler.realtime.jsonc --file <output-dir><run-id>db_samarinda_group.sql --yes
-   ```
-   Ulangi untuk `DB_BALIKPAPAN_GROUP` dan `DB_BERAU_GROUP`. Akun dan katalog ikut tersalin, jadi
-   login staging sama dengan produksi. Pilihan B, database kosong: `pnpm d1:migrate:staging`, lalu
-   seed UAT `scripts/seed-uat-samarinda.sql` ke `DB_SAMARINDA_GROUP` dengan perintah yang sama.
-3. Secret Pages staging (kunci harga berbeda dari produksi):
-   ```powershell
-   pnpm exec wrangler pages secret put POS_PRICE_SIGNING_KEY --project-name zatiaraspos-staging
-   ```
-   `OPENROUTER_API_KEY` opsional, dengan cara yang sama.
-4. GitHub → Settings → Environments → buat environment `staging` (tanpa reviewer), lalu isi
-   secret `CLOUDFLARE_API_TOKEN`. Secret produksi tersimpan di environment `production`, bukan
-   level repository, jadi staging tidak mewarisinya. Dari token di `.env` tanpa menampilkannya:
-   ```powershell
-   grep '^CLOUDFLARE_API_TOKEN=' .env | cut -d= -f2- | gh secret set CLOUDFLARE_API_TOKEN --env staging
-   ```
-   VAPID staging opsional.
-
-**Setiap rilis:**
-
-1. Migrasi baru ke staging dulu: `pnpm d1:migrate:staging`.
-2. Workflow **Deploy** dengan `target=staging` (dry-run tidak perlu; artifact diverifikasi di job
-   verify). `staging_ref` boleh `main` (default) atau branch `release/*`. Untuk preview branch,
-   jalankan workflow dari ref yang memuat perubahan workflow dan isi `staging_ref` dengan nama
-   branch release itu. SHA wajib HEAD ref terpilih, dan `ci_run_id` wajib menunjuk workflow CI
-   hijau pada SHA yang sama. Ref lain, SHA yang sudah bergeser, dan CI yang belum hijau ditolak
-   sebelum deploy. Produksi tetap wajib HEAD `main`; `staging_ref` diabaikan untuk produksi.
-3. Smoke di staging (§5). Bila lolos, migrasi produksi (§3) dan Deploy `target=production`.
-
-Staging berbagi kuota akun Cloudflare dengan produksi; pantau pemakaian D1/Workers di dashboard.
+Staging satu akun (`zatiaraspos-staging`, `zatiaraspos-realtime-staging` dan tiga
+D1 `zatiaras-*-group-staging`) sudah dipensiunkan. Jangan jalankan ulang setup atau
+deploy lama untuk menghidupkannya.
 
 ## 5. Smoke per cabang
 
@@ -471,6 +437,18 @@ Login valid/invalid; kunci PIN; buka/tutup sesi; checkout tunai dan non-tunai (t
 kembalian, ledger, stok, ringkasan, struk); satu replay offline tanpa duplikat; void dan
 ubah metode bayar; laporan dan pajak; realtime di dua browser; cetak struk di printer
 yang dipakai cabang.
+
+### Verifikasi transaksi nyata per cabang
+
+Gunakan penjualan yang memang terjadi, bukan penjualan diagnostik di produksi. Cek
+baris POS, nomor dan snapshot struk, detail, serta tautan ke shift yang sudah ditutup
+secara baca-saja di D1 aktif cabang. Cek antrean koordinator lewat pemeriksaan kesiapan
+backup. Catat tanggal, cabang, dan hasil tanpa membagikan isi struk atau data pelanggan.
+
+Operator cabang mengonfirmasi struk fisik, kas, stok fisik, dan antrean offline di semua
+HP; tidak ada bukti server yang menggantikan pemeriksaan itu. Cocokkan penjualan POS
+sementara terhadap kas, struk, dan stok sebelum re-entry; jangan gandakan transaksi.
+Jika tidak ada penjualan pasca-cutover, catat _belum bisa diverifikasi_, bukan _lulus_.
 
 ### Pemeriksaan struk
 

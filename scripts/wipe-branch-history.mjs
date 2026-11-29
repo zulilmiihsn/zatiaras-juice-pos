@@ -260,6 +260,8 @@ async function targetCounts(binding, branch, options) {
 }
 export async function wipeBranchHistory(args, execute, applyFile) {
 	assertIntent(args);
+	if (args.live && args.apply)
+		throw new Error('Wipe remote legacy dinonaktifkan; alat ini tidak menargetkan D1 aktif.');
 	const { binding, source } = await assertBackupCoversBranch(
 		args.backupManifest,
 		args.branch,

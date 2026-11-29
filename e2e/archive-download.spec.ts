@@ -49,6 +49,10 @@ async function openArchiveConfirm(page: Page) {
 	await expect(page.getByLabel('Tanggal akhir')).toHaveValue('2024-12-31');
 	await page.getByRole('button', { name: 'Periksa Periode Arsip' }).click();
 	await expect(page.getByText(/Periode.*sampai.*WITA/)).toBeVisible({ timeout: 10_000 });
+	await expect(page.locator('#archive-confirm-retention')).toContainText('24 jam setelah diunggah');
+	await expect(page.getByRole('button', { name: 'Ya, Lanjutkan' })).toHaveAccessibleDescription(
+		/hilang permanen/
+	);
 }
 
 // Tutup sesi toko seed agar prekondisi arsip lolos.
@@ -190,7 +194,8 @@ test('failed download is labeled failed, not downloaded', async ({ page }) => {
 	await expect(page.getByText(/baris.*berhasil diarsipkan/).first()).not.toContainText('diunduh');
 	await page.getByRole('button', { name: /Unduh/ }).first().click();
 	await expect.poll(() => initialDownloadAttempts).toBe(2);
-	await expect(page.getByText('Unduhan selesai.')).toHaveCount(0);
+	const downloadSent = page.getByText('File dikirim ke unduhan browser. Pastikan file tersimpan.');
+	await expect(downloadSent).toHaveCount(0);
 	await page.unroute('**/api/archive/download?*');
 	// HTTP 200 is not completion: the actual UI consumer must fail when the streamed body fails.
 	await page.evaluate(() => {
@@ -235,7 +240,7 @@ test('failed download is labeled failed, not downloaded', async ({ page }) => {
 			timeout: 10000
 		})
 		.toBe('headers-held');
-	await expect(page.getByText('Unduhan selesai.')).toHaveCount(0);
+	await expect(downloadSent).toHaveCount(0);
 	await page.evaluate(() => window.dispatchEvent(new Event('zatiaras-test-r2-headers-release')));
 	await expect
 		.poll(() => page.evaluate(() => document.documentElement.dataset.archiveTailPhase), {
@@ -244,12 +249,12 @@ test('failed download is labeled failed, not downloaded', async ({ page }) => {
 		.toBe('stream-ready');
 	await page.evaluate(() => window.dispatchEvent(new Event('zatiaras-test-r2-tail-failure')));
 	await expect(page.getByText(/Unduhan arsip gagal/).first()).toBeVisible();
-	await expect(page.getByText('Unduhan selesai.')).toHaveCount(0);
+	await expect(downloadSent).toHaveCount(0);
 	const recovered = page.waitForEvent('download', { timeout: 60000 });
 	await page.getByRole('button', { name: /Unduh/ }).first().click();
 	const recoveredBytes = await readDownload(await recovered);
 	expect(JSON.parse(recoveredBytes).meta.branch).toBe('samarinda');
-	await expect(page.getByText('Unduhan selesai.')).toBeVisible();
+	await expect(downloadSent).toBeVisible();
 });
 
 // Arsip setahun butuh beberapa panggilan; halaman melanjutkan sendiri

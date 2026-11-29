@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import {
 	applyDatabaseIds,
@@ -19,6 +20,55 @@ const productionIds = new Set(
 		[...text.matchAll(/"database_id": "([0-9a-f-]{36})"/g)].map((m) => m[1])
 	)
 );
+
+await test('retired D1 mutation entrypoints refuse remote execution', () => {
+	for (const [script, args, expected] of [
+		[
+			'd1-restore.mjs',
+			['--database', 'DB_SAMARINDA_GROUP', '--file', 'does-not-exist.sql'],
+			/Target legacy dipensiunkan/
+		],
+		['migrate-production.mjs', ['--live', '--apply'], /Migrasi remote legacy dinonaktifkan/],
+		[
+			'rollback-migration.mjs',
+			['--live', '--apply', '--shard', 'DB_SAMARINDA_GROUP', '--file', 'does-not-exist.sql'],
+			/Rollback remote legacy dinonaktifkan/
+		],
+		[
+			'wipe-branch-history.mjs',
+			[
+				'--live',
+				'--apply',
+				'--branch',
+				'samarinda',
+				'--confirm',
+				'samarinda',
+				'--backup-manifest',
+				'does-not-exist.json'
+			],
+			/Wipe remote legacy dinonaktifkan/
+		]
+	]) {
+		const result = spawnSync(process.execPath, [`scripts/${script}`, ...args], {
+			encoding: 'utf8',
+			timeout: 15_000
+		});
+		assert.equal(result.status, 1, script);
+		assert.match(result.stderr, expected);
+	}
+	const pkg = JSON.parse(read('package.json'));
+	for (const script of [
+		'deploy:all',
+		'deploy:pages',
+		'deploy:realtime',
+		'staging:setup',
+		'deploy:staging:pages',
+		'deploy:staging:realtime',
+		'd1:migrate:staging',
+		'd1:migrate:live'
+	])
+		assert.equal(pkg.scripts[script], 'node scripts/retired-legacy-target.mjs');
+});
 
 await test('staging configs never point at production resources', () => {
 	for (const file of STAGING_CONFIGS) {

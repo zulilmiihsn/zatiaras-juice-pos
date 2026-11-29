@@ -182,7 +182,8 @@ jobs:
           [[ "$RELEASE_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]] || (echo "Invalid release SHA" && exit 1)
           [[ "$RELEASE_CI_RUN_ID" =~ ^[0-9]+$ ]] || (echo "Invalid CI run ID" && exit 1)
           case "$RELEASE_TARGET" in
-            production|staging|branch-account-staging) ;;
+            branch-account-staging) ;;
+            production|staging) echo "Target legacy dipensiunkan; gunakan branch-account-staging"; exit 1 ;;
             *) echo "Invalid deployment target"; exit 1 ;;
           esac
           case "$RELEASE_SOURCE_REF" in
