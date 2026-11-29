@@ -411,7 +411,13 @@ ON ringkasan_penjualan_harian(cabang_id, tanggal_penjualan);
 3. Untuk update produksi biasa, pilih `branch_production_candidate=refresh`.
    Validasi identitas tiga D1 aktif dan status shift/antrean; hentikan rollout pada
    kegagalan. Opsi cutover dan target legacy bukan jalur update aplikasi rutin.
-4. Catat versi backend sebelum/sesudah rilis, hasil probe tiap cabang, dan status gateway.
+4. Setelah refresh backend, jalankan `branch_production_pages_paused=refresh` dengan
+   artefak **yang sama** untuk menyinkronkan aset Pages dalam mode buka. Backend baru
+   bisa merujuk pada JS/CSS yang tidak ada di Pages lama meski `/login` HTTP 200. Mode
+   refresh menolak artefak yang kehilangan aset rujukan backend dan membaca kembali
+   hash aset publik sesudah deploy. Gunakan waktu sepi untuk pasangan deploy ini.
+5. Catat versi backend/Pages sebelum dan sesudah rilis. Uji login browser dan pastikan
+   halaman `/operasional` termuat tanpa `404` aset atau error JavaScript di tiga cabang.
 
 Gunakan artefak CI utuh dengan inventori config dan migrasi terverifikasi, bukan build
 parsial dari laptop. SHA deploy harus tetap HEAD ref yang dipilih. Jika harus rollback

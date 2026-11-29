@@ -75,9 +75,13 @@ on:
           - 'true'
           - refresh
       branch_production_pages_paused:
-        description: Pasang gateway baru pada URL produksi dan verifikasi rute tanpa membuka kasir
-        type: boolean
-        default: false
+        description: 'Pages produksi: true untuk cutover tertutup, refresh untuk sinkron aset saat kasir buka'
+        type: choice
+        default: 'false'
+        options:
+          - 'false'
+          - 'true'
+          - refresh
       branch_public_open_ack:
         description: Isi ACTIVATION_STOCK_CUTOFF_CONFIRMED setelah ketiga aktivasi dan cutoff terverifikasi
         type: string
@@ -154,9 +158,14 @@ jobs:
           BRANCH_ROUTE_DRILL: ${{ inputs.branch_route_drill }}
         run: |
           branch_modes=0
-          for mode in "$BRANCH_SMOKE" "$BRANCH_RESTORE" "$BRANCH_R2_CHECK" "$BRANCH_R2_PREPARE" "$BRANCH_R2_SMOKE" "$BRANCH_MAINTENANCE_CHECK" "$BRANCH_BACKUP_READINESS" "$BRANCH_SCHEMA_CHECK" "$BRANCH_PRODUCTION_D1_PREPARE" "$BRANCH_PRODUCTION_D1_CHECK" "$BRANCH_PRODUCTION_CONNECT_PAUSED" "$BRANCH_PRODUCTION_OPERATIONAL_PREP" "$BRANCH_PRODUCTION_PAGES_PAUSED" "$BRANCH_PRODUCTION_STORAGE_READONLY" "$BRANCH_CUTOVER_PREFLIGHT" "$BRANCH_ROUTE_DRILL"; do
+          for mode in "$BRANCH_SMOKE" "$BRANCH_RESTORE" "$BRANCH_R2_CHECK" "$BRANCH_R2_PREPARE" "$BRANCH_R2_SMOKE" "$BRANCH_MAINTENANCE_CHECK" "$BRANCH_BACKUP_READINESS" "$BRANCH_SCHEMA_CHECK" "$BRANCH_PRODUCTION_D1_PREPARE" "$BRANCH_PRODUCTION_D1_CHECK" "$BRANCH_PRODUCTION_CONNECT_PAUSED" "$BRANCH_PRODUCTION_OPERATIONAL_PREP" "$BRANCH_PRODUCTION_STORAGE_READONLY" "$BRANCH_CUTOVER_PREFLIGHT" "$BRANCH_ROUTE_DRILL"; do
             if [[ "$mode" == true ]]; then branch_modes=$((branch_modes + 1)); fi
           done
+          case "$BRANCH_PRODUCTION_PAGES_PAUSED" in
+            false) ;;
+            true|refresh) branch_modes=$((branch_modes + 1)) ;;
+            *) exit 1 ;;
+          esac
           case "$BRANCH_PRODUCTION_CANDIDATE" in
             false) ;;
             true|refresh) branch_modes=$((branch_modes + 1)) ;;
@@ -273,7 +282,7 @@ jobs:
         run: node scripts/preflight-release.mjs --verify-only
 
       - name: Deploy isolated branch account staging
-        if: inputs.target == 'branch-account-staging' && !inputs.branch_smoke && !inputs.branch_restore && !inputs.branch_r2_check && !inputs.branch_r2_prepare && !inputs.branch_r2_smoke && !inputs.branch_maintenance_check && !inputs.branch_backup_readiness_check && !inputs.branch_schema_check && !inputs.branch_production_d1_prepare && !inputs.branch_production_d1_check && inputs.branch_production_candidate == 'false' && !inputs.branch_production_connect_paused && !inputs.branch_production_operational_prep && inputs.branch_activation_ack == '' && inputs.branch_public_open_ack == '' && !inputs.branch_production_pages_paused && !inputs.branch_production_storage_readonly && inputs.branch_production_storage_writes == 'false' && !inputs.branch_cutover_preflight && !inputs.branch_route_drill
+        if: inputs.target == 'branch-account-staging' && !inputs.branch_smoke && !inputs.branch_restore && !inputs.branch_r2_check && !inputs.branch_r2_prepare && !inputs.branch_r2_smoke && !inputs.branch_maintenance_check && !inputs.branch_backup_readiness_check && !inputs.branch_schema_check && !inputs.branch_production_d1_prepare && !inputs.branch_production_d1_check && inputs.branch_production_candidate == 'false' && !inputs.branch_production_connect_paused && !inputs.branch_production_operational_prep && inputs.branch_activation_ack == '' && inputs.branch_public_open_ack == '' && inputs.branch_production_pages_paused == 'false' && !inputs.branch_production_storage_readonly && inputs.branch_production_storage_writes == 'false' && !inputs.branch_cutover_preflight && !inputs.branch_route_drill
         env:
           BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
           BRANCH_STAGING_KEY: ${{ secrets.BRANCH_STAGING_KEY }}
@@ -396,8 +405,9 @@ jobs:
           node scripts/deploy-branch-production-candidate.mjs "${args[@]}"
 
       - name: Deploy the production Pages gateway after backend verification
-        if: inputs.target == 'branch-account-staging' && (inputs.branch_production_pages_paused || inputs.branch_public_open_ack != '')
+        if: inputs.target == 'branch-account-staging' && (inputs.branch_production_pages_paused == 'true' || inputs.branch_production_pages_paused == 'refresh' || inputs.branch_public_open_ack != '')
         env:
+          PAGES_MODE: ${{ inputs.branch_production_pages_paused }}
           BRANCH_PUBLIC_OPEN_ACK: ${{ inputs.branch_public_open_ack }}
           BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
           BRANCH_PRODUCTION_PREP_KEY: ${{ secrets.BRANCH_PRODUCTION_PREP_KEY }}
@@ -406,6 +416,7 @@ jobs:
           BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
         run: |
           args=()
+          if [[ "$PAGES_MODE" == refresh ]]; then args+=(--refresh-assets); fi
           if [[ "$BRANCH_PUBLIC_OPEN_ACK" == ACTIVATION_STOCK_CUTOFF_CONFIRMED ]]; then args+=(--open-public); fi
           node scripts/deploy-production-branch-pages.mjs "${args[@]}"
 

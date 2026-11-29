@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import {
 	appendFile,
 	copyFile,
@@ -19,6 +19,7 @@ import {
 } from './branch-production-candidate-config.mjs';
 import { wrangler, wranglerPages } from './deploy-branch-worker-cli.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
+import { immutablePageAssets } from './pages-release-assets.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
@@ -44,10 +45,13 @@ assert.ok(token);
 const name = 'zatiaraspos';
 const connectionPath = '/internal/cutover/connection';
 const probeKey = derive(`candidate-pages-probe:${sha}`);
+const refreshAssets = process.argv.includes('--refresh-assets');
 const openPublic = process.argv.includes('--open-public');
+if (refreshAssets) assert.deepEqual(process.argv.slice(2), ['--refresh-assets']);
 if (openPublic)
 	assert.equal(process.env.BRANCH_PUBLIC_OPEN_ACK, 'ACTIVATION_STOCK_CUTOFF_CONFIRMED');
-const previousGate = openPublic ? 'new' : 'legacy';
+const serveOpen = openPublic || refreshAssets;
+const previousGate = refreshAssets ? 'open' : openPublic ? 'new' : 'legacy';
 const backendOrigins = new Map();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
@@ -146,6 +150,8 @@ try {
 	const relays = Object.fromEntries(
 		branches.map((branch) => [branch, derive(`candidate-relay:${branch}`)])
 	);
+	const requiredAssets = new Set();
+	const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 	for (const branch of branches) {
 		const origin = gateway.vars[`BRANCH_ORIGIN_${branch.toUpperCase()}`];
 		backendOrigins.set(branch, origin);
@@ -158,7 +164,7 @@ try {
 		);
 		await response.body?.cancel();
 		assert.equal(response.status, 204, `${branch}: probe backend belum terverifikasi`);
-		if (openPublic) {
+		if (serveOpen) {
 			assert.equal(response.headers.get('x-zpos-operational-ready'), 'yes');
 			assert.equal(response.headers.get('x-zpos-coordinator-shift'), 'closed');
 			const login = await fetchOrigin(
@@ -172,10 +178,21 @@ try {
 				origin
 			);
 			assert.equal(login.status, 200, `${branch}: backend belum siap melayani relay`);
-			assert.ok(/Masuk untuk memulai sesi kasir/.test(await login.text()));
+			const html = await login.text();
+			assert.ok(/Masuk untuk memulai sesi kasir/.test(html));
+			for (const asset of immutablePageAssets(html)) requiredAssets.add(asset);
 		}
 	}
 	await snapshotBuiltAssets(source, publicDir);
+	const assetHashes = new Map();
+	for (const asset of requiredAssets) {
+		const bytes = await readFile(join(publicDir, asset.slice(1))).catch(() => {
+			throw Error(
+				`Artefak Pages tidak memuat aset dari backend: ${asset}. Jangan deploy versi campuran.`
+			);
+		});
+		assetHashes.set(asset, digest(bytes));
+	}
 	const routes = JSON.parse(await readFile(join(source, '_routes.json'), 'utf8'));
 	assert.ok(routes.include.includes('/*'));
 	for (const path of ['/login', '/api/veriflogin', connectionPath]) {
@@ -231,7 +248,7 @@ try {
 			vars: {
 				...gateway.vars,
 				BRANCH_PUBLIC_ORIGIN: legacyProductionOrigin,
-				...(openPublic ? { BRANCH_PRODUCTION_CANDIDATE: 'no', BRANCH_CUTOVER_STATE: 'open' } : {})
+				...(serveOpen ? { BRANCH_PRODUCTION_CANDIDATE: 'no', BRANCH_CUTOVER_STATE: 'open' } : {})
 			},
 			services: [{ binding: 'BRANCH_LOCAL_BACKEND', service: backends.samarinda.name }],
 			d1_databases: [],
@@ -245,20 +262,21 @@ try {
 		`Pages maintenance rollback reference: \`${before.id}\`\n`
 	);
 	assert.equal((await canonical()).id, before.id, 'Pages berubah sejak pemeriksaan awal');
-	wranglerPages(
-		name,
-		dir,
-		token,
-		account,
-		['secret', 'bulk', '--project-name', name],
-		JSON.stringify({
-			BRANCH_ROUTE_SECRET: derive('production-pages-route'),
-			BRANCH_GATEWAY_PROBE_SECRET: probeKey,
-			...Object.fromEntries(
-				branches.map((branch) => [`BRANCH_RELAY_${branch.toUpperCase()}`, relays[branch]])
-			)
-		})
-	);
+	if (!refreshAssets)
+		wranglerPages(
+			name,
+			dir,
+			token,
+			account,
+			['secret', 'bulk', '--project-name', name],
+			JSON.stringify({
+				BRANCH_ROUTE_SECRET: derive('production-pages-route'),
+				BRANCH_GATEWAY_PROBE_SECRET: probeKey,
+				...Object.fromEntries(
+					branches.map((branch) => [`BRANCH_RELAY_${branch.toUpperCase()}`, relays[branch]])
+				)
+			})
+		);
 	assert.equal((await canonical()).id, before.id, 'Pages berubah sebelum upload');
 	assert.ok(await verifyGate(previousGate), 'Jeda berubah sebelum upload');
 	uploadAttempted = true;
@@ -282,8 +300,20 @@ try {
 		}
 	}
 	assert.ok(active, 'Deployment Pages baru belum terkonfirmasi');
-	await waitGate(openPublic ? 'open' : 'new', active.id);
-	if (openPublic) {
+	await waitGate(serveOpen ? 'open' : 'new', active.id);
+	if (serveOpen) {
+		for (const [asset, sha256] of assetHashes) {
+			const response = await fetchOrigin(asset);
+			assert.equal(response.status, 200, `Aset publik tidak tersedia: ${asset}`);
+			assert.equal(
+				digest(await response.arrayBuffer()),
+				sha256,
+				`Hash aset publik berbeda: ${asset}`
+			);
+		}
+		console.log(
+			`${assetHashes.size} aset entry login dari backend cocok dengan aset publik Pages.`
+		);
 		const blocked = await fetchOrigin(connectionPath + '?branch=samarinda', {
 			headers: { 'x-zpos-cutover-probe': probeKey }
 		});
@@ -327,7 +357,7 @@ try {
 	assert.equal((await canonical()).id, active.id, 'Deployment Pages berubah selama probe');
 	await appendFile(
 		process.env.GITHUB_STEP_SUMMARY,
-		`Pages branch gateway (${openPublic ? 'open' : 'paused'}): \`${active.id}\`\n`
+		`Pages branch gateway (${serveOpen ? 'open' : 'paused'}): \`${active.id}\`\n`
 	);
 } catch (failure) {
 	if (uploadAttempted) {
@@ -347,9 +377,11 @@ try {
 			}
 			await waitGate(previousGate, before.id);
 			console.log(
-				openPublic
-					? 'Pages kembali dijeda pada gateway cabang. Pertahankan otoritas D1/DO baru; jangan buka jalur lama.'
-					: 'Pages kembali ke deployment pemeliharaan lama; backend tetap tertutup.'
+				refreshAssets
+					? 'Pages kembali ke versi open sebelumnya; backend dan D1 tidak diubah.'
+					: openPublic
+						? 'Pages kembali dijeda pada gateway cabang. Pertahankan otoritas D1/DO baru; jangan buka jalur lama.'
+						: 'Pages kembali ke deployment pemeliharaan lama; backend tetap tertutup.'
 			);
 		} catch (rollbackError) {
 			throw new AggregateError(

@@ -12,6 +12,7 @@ import {
 import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { buildBranchProductionCandidateConfigs } from './branch-production-candidate-config.mjs';
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
+import { immutablePageAssets } from './pages-release-assets.mjs';
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const production = ['wrangler.jsonc', 'wrangler.pages.jsonc', 'wrangler.realtime.jsonc'].map(read);
@@ -20,6 +21,19 @@ const productionIds = new Set(
 		[...text.matchAll(/"database_id": "([0-9a-f-]{36})"/g)].map((m) => m[1])
 	)
 );
+
+await test('Pages checks immutable entrypoints referenced by backend SSR', () => {
+	const app = '/_app/immutable/entry/app.26jU_AFV.js';
+	const start = '/_app/immutable/entry/start.BwGQqvKX.js';
+	const css = '/_app/immutable/assets/0.A-b_9.css';
+	assert.deepEqual(
+		immutablePageAssets(
+			`<link href=".${css}"><script>import('.${start}');import('.${app}');import('.${app}')</script>`
+		),
+		[css, app, start]
+	);
+	assert.throws(() => immutablePageAssets('<html>paused</html>'), /Entry aplikasi tidak ditemukan/);
+});
 
 await test('retired D1 mutation entrypoints refuse remote execution', () => {
 	for (const [script, args, expected] of [
