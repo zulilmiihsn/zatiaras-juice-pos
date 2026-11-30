@@ -10,6 +10,7 @@ import {
 	markPendingTransactionFailed,
 	markPendingTransactionSyncing,
 	removePendingTransaction,
+	resetPendingTransactionToPending,
 	retryFailedPendingTransactions
 } from '$lib/utils/offline';
 import {
@@ -122,8 +123,13 @@ async function runPendingTransactionSync(
 			break;
 		const { queue_id: queueId, ...payload } = trx;
 		await markPendingTransactionSyncing(queueId);
-		if (!navigator.onLine || getOfflineSessionBranch(readOfflineSessionSnapshot()) !== activeBranch)
+		if (
+			!navigator.onLine ||
+			getOfflineSessionBranch(readOfflineSessionSnapshot()) !== activeBranch
+		) {
+			await resetPendingTransactionToPending(queueId);
 			break;
+		}
 		try {
 			await replayPendingTransaction(payload);
 			await removePendingTransaction(queueId);
@@ -163,7 +169,8 @@ export async function syncPendingTransactions(
 	}
 	if (pendingSync) {
 		const current = pendingSync;
-		if (current.branch === activeBranch) return current.promise;
+		const hasExplicitRetry = Boolean(options.force || options.queueIds?.length);
+		if (current.branch === activeBranch && !hasExplicitRetry) return current.promise;
 		await current.promise;
 		if (getOfflineSessionBranch(readOfflineSessionSnapshot()) !== activeBranch) return;
 		return syncPendingTransactions(options);

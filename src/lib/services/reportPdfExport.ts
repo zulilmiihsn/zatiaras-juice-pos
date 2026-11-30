@@ -243,12 +243,12 @@ export function generateLaporanPdf(options: GeneratePdfOptions): void {
 	const colMuted: [number, number, number] = [75, 85, 99]; // Gray-600 (Keterangan/Subteks)
 	const colNegative: [number, number, number] = [185, 28, 28]; // Red-700 (Jika Rugi/Keluar)
 
-	const pendapatan = Number(summary?.pendapatan || 0);
-	const pengeluaran = Number(summary?.pengeluaran || 0);
-	const labaKotor = Number(summary?.labaKotor || pendapatan - pengeluaran);
-	const pajak = Number(summary?.pajak || 0);
+	const pendapatan = Number(summary?.pendapatan ?? 0);
+	const pengeluaran = Number(summary?.pengeluaran ?? 0);
+	const labaKotor = Number(summary?.labaKotor ?? pendapatan - pengeluaran);
+	const pajak = Number(summary?.pajak ?? 0);
 	const labaBersih = Number(
-		summary?.labaBersih || (summary?.saldo ?? pendapatan - pengeluaran - pajak)
+		summary?.labaBersih ?? summary?.saldo ?? pendapatan - pengeluaran - pajak
 	);
 
 	// Styling standar AutoTable
@@ -615,7 +615,10 @@ export function generateLaporanPdf(options: GeneratePdfOptions): void {
 					data.cell.styles.textColor = colNegative;
 				}
 			}
-			if (label.startsWith('SALDO AKHIR KAS')) {
+			if (
+				label.startsWith('Estimasi Setelah Simulasi Pajak') ||
+				label.startsWith('SALDO AKHIR KAS')
+			) {
 				data.cell.styles.fontStyle = 'bold';
 				data.cell.styles.lineWidth = { top: 0.3, bottom: 0.6 };
 				data.cell.styles.lineColor = [31, 41, 55];

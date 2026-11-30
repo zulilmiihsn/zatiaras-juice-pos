@@ -273,7 +273,11 @@ export function createBayarState() {
 			showQrisWarning = true;
 		}
 	}
+	function closeQrisWarning() {
+		if (!isProcessingPayment) showQrisWarning = false;
+	}
 	async function confirmQrisChecked() {
+		if (isProcessingPayment) return;
 		if (isOffline || !navigator.onLine) {
 			if (!hasOfflinePriceTokens(cart, localStorage.getItem('pos_catalog_expires_at'))) {
 				showQrisWarning = false;
@@ -285,12 +289,21 @@ export function createBayarState() {
 			showErrorNotif('Quote harga kedaluwarsa. Konfirmasi pembayaran ulang.');
 			return;
 		}
+		isProcessingPayment = true;
+		paymentTakingLong = false;
+		const timer = setTimeout(() => (paymentTakingLong = true), 8000);
 		showQrisWarning = false;
 		cashReceived = totalHarga.toString();
-		const success = await catatTransaksiKeLaporan();
-		if (success) {
-			clearCartStorage();
-			showSuccessModal = true;
+		try {
+			const success = await catatTransaksiKeLaporan();
+			if (success) {
+				clearCartStorage();
+				showSuccessModal = true;
+			}
+		} finally {
+			clearTimeout(timer);
+			isProcessingPayment = false;
+			paymentTakingLong = false;
 		}
 	}
 	function addCashTemplate(nom: number) {
@@ -670,6 +683,7 @@ export function createBayarState() {
 		confirmCancel,
 		closeModal,
 		handleBayar,
+		closeQrisWarning,
 		confirmQrisChecked,
 		addCashTemplate,
 		closeCashModal,

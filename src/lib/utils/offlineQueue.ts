@@ -72,12 +72,13 @@ export function normalizePendingTransaction(
 		? (item.failure_kind as Exclude<PendingFailureKind, null>)
 		: null;
 
-	const hasExplicitBranch = typeof item.branch === 'string' && item.branch.length > 0;
-	const branch: string = hasExplicitBranch
-		? (item.branch as string)
-		: options.branch || 'samarinda';
+	const explicitBranch = typeof item.branch === 'string' ? item.branch.trim().toLowerCase() : '';
+	const optionBranch =
+		typeof options.branch === 'string' ? options.branch.trim().toLowerCase() : '';
+	const hasExplicitBranch = explicitBranch.length > 0;
+	const branch: string = hasExplicitBranch ? explicitBranch : optionBranch || 'samarinda';
 	const requiresOwnerReview = Boolean(
-		item.requires_owner_review || (!hasExplicitBranch && !options.branch)
+		item.requires_owner_review || (!hasExplicitBranch && !optionBranch)
 	);
 
 	return {
@@ -156,9 +157,11 @@ export function selectSyncablePendings(
 		activeBranch: 'samarinda'
 	}
 ): PendingTransaction[] {
+	const activeBranch = options.activeBranch.trim().toLowerCase();
 	return items.filter((item) => {
 		if (item.requires_owner_review) return false;
-		if (item.branch && item.branch !== options.activeBranch) return false;
+		const itemBranch = typeof item.branch === 'string' ? item.branch.trim().toLowerCase() : '';
+		if (itemBranch && itemBranch !== activeBranch) return false;
 		if (options.queueIds?.has(item.queue_id)) return true;
 		if (item.failure_kind === 'auth' || item.failure_kind === 'conflict') return false;
 		return Boolean(options.force) || isPendingReady(item);

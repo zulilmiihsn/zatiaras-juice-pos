@@ -131,15 +131,18 @@ export function createPosState() {
 	}
 
 	$effect(() => {
+		let active = true;
 		let throttledSync: (() => void) | null = null;
 
 		(async () => {
 			await loadPOSData();
+			if (!active) return;
 			setupRealtimeSubscriptions();
 			isLoadingProducts = false;
 
 			if (browser) {
 				throttledSync = throttle(async () => {
+					if (!active) return;
 					await loadPOSData();
 				}, 1000);
 				window.addEventListener('online', throttledSync);
@@ -147,6 +150,7 @@ export function createPosState() {
 		})();
 
 		return () => {
+			active = false;
 			realtimeDisposers.forEach((d) => d());
 			realtimeDisposers = [];
 			if (posRefreshTimer) {

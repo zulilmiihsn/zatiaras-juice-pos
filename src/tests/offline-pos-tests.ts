@@ -5,7 +5,8 @@ import {
 	getPendingDedupeKey,
 	getRetryDelayMs,
 	isPendingReady,
-	normalizePendingTransaction
+	normalizePendingTransaction,
+	selectSyncablePendings
 } from '../lib/utils/offlineQueue';
 import {
 	isOfflinePosPath,
@@ -283,6 +284,14 @@ assert.deepEqual(
 			.total_amount,
 		1
 	);
+
+	// Mixed-case branch must normalize to lowercase so selectSyncablePendings never stalls items.
+	const mixedBranch = normalizePendingTransaction(
+		{ branch: '  Samarinda ', type: 'pos_transaction', request: { total: 10_000 } },
+		{ now }
+	);
+	assert.equal(mixedBranch.branch, 'samarinda');
+	assert.equal(selectSyncablePendings([mixedBranch], { activeBranch: 'Samarinda' }).length, 1);
 }
 
 console.log('offline-pos-tests: all assertions passed');

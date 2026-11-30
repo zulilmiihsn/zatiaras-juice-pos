@@ -23,6 +23,7 @@
 	align="center"
 	zClass="z-alert"
 	backdropClose={false}
+	onClose={onCancel}
 	panelClass="relative items-center bg-white p-6"
 >
 	<div
@@ -34,10 +35,12 @@
 	<p class="mb-5 text-center text-xs font-medium text-slate-500">{description}</p>
 	<div class="flex w-full gap-2.5">
 		<button
+			type="button"
 			class="flex-1 cursor-pointer rounded-full border border-slate-200/90 bg-white py-2.5 text-xs font-bold text-slate-700 transition-all hover:bg-slate-50 active:scale-95"
 			onclick={onCancel}>Batal</button
 		>
 		<button
+			type="button"
 			class="flex-1 cursor-pointer rounded-full bg-rose-500 py-2.5 text-xs font-bold text-white shadow-md shadow-rose-500/20 transition-all hover:bg-rose-600 active:scale-95"
 			onclick={onConfirm}>Hapus</button
 		>

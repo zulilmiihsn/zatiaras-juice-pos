@@ -2,6 +2,7 @@ import { browser } from '$app/environment';
 import {
 	clear as clearCache,
 	get as getCache,
+	keys as listCacheKeys,
 	update as updateCache,
 	del as delCache
 } from 'idb-keyval';
@@ -171,6 +172,17 @@ class IndexedDBCache {
 			await delCache(key, cacheStore);
 		} catch (error) {
 			// Silent error handling
+		}
+	}
+
+	async keys(): Promise<string[]> {
+		if (!browser) return [];
+		try {
+			const all = await listCacheKeys(cacheStore);
+			return all.filter((k): k is string => typeof k === 'string');
+		} catch {
+			// Best-effort IDB enumeration; falls back to in-memory keyRegistry if storage is blocked.
+			return [];
 		}
 	}
 
@@ -423,29 +435,36 @@ export class SmartCache {
 
 	// Invalidate cache entries
 	async invalidate(pattern: string | RegExp): Promise<void> {
-		const keysToDelete: string[] = [];
+		const keysToDelete = new Set<string>();
+		const isPattern = typeof pattern !== 'string' || pattern.includes('*');
+		const knownKeys = new Set<string>(this.keyRegistry);
+		if (isPattern) {
+			for (const idbKey of await this.indexedDBCache.keys()) {
+				knownKeys.add(idbKey);
+			}
+		}
 
 		if (typeof pattern === 'string') {
 			if (pattern.includes('*')) {
 				const prefix = pattern.replace('*', '');
-				for (const key of this.keyRegistry) {
+				for (const key of knownKeys) {
 					if (key.startsWith(prefix)) {
-						keysToDelete.push(key);
+						keysToDelete.add(key);
 					}
 				}
 			} else {
-				keysToDelete.push(pattern);
+				keysToDelete.add(pattern);
 			}
 		} else {
-			for (const key of this.keyRegistry) {
+			for (const key of knownKeys) {
 				if (pattern.test(key)) {
-					keysToDelete.push(key);
+					keysToDelete.add(key);
 				}
 			}
 		}
 
 		await Promise.all(
-			keysToDelete.map(async (key) => {
+			[...keysToDelete].map(async (key) => {
 				// Invalidate before the first storage await; late responses must observe the new epoch.
 				this.bumpCommitEpoch(key);
 				this.memoryCache.delete(key);

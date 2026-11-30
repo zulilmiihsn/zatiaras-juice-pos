@@ -387,6 +387,7 @@
 	zClass="z-alert"
 	panelClass="bg-white"
 	backdropClose={false}
+	onClose={s.closeQrisWarning}
 >
 	<div class="qris-warning-modal flex flex-col items-center gap-4 p-8 pb-6">
 		<div
@@ -410,10 +411,20 @@
 			bukti pembayaran atau aplikasi merchant sebelum melanjutkan. Aplikasi ini tidak memverifikasi
 			pembayaran QRIS.
 		</div>
-		<button
-			class="warning-btn mt-2 min-h-[46px] w-full cursor-pointer rounded-full bg-gradient-to-r from-pink-600 to-rose-500 py-3 text-sm font-bold text-white shadow-md shadow-pink-500/20 transition-all hover:brightness-105 active:scale-[0.98]"
-			onclick={s.confirmQrisChecked}>Sudah Diperiksa</button
-		>
+		<div class="mt-2 flex w-full gap-2.5">
+			<button
+				type="button"
+				disabled={s.isProcessingPayment}
+				class="min-h-[46px] flex-1 cursor-pointer rounded-full border border-slate-200 bg-white py-3 text-sm font-bold text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+				onclick={s.closeQrisWarning}>Batal</button
+			>
+			<button
+				type="button"
+				disabled={s.isProcessingPayment}
+				class="warning-btn min-h-[46px] flex-1 cursor-pointer rounded-full bg-gradient-to-r from-pink-600 to-rose-500 py-3 text-sm font-bold text-white shadow-md shadow-pink-500/20 transition-all hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+				onclick={s.confirmQrisChecked}>Sudah Diperiksa</button
+			>
+		</div>
 	</div>
 </AppModal>
 
