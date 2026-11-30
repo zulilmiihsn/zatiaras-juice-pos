@@ -174,37 +174,31 @@ export async function buildLaporanAggregate(
 	startDate: string,
 	endDate: string
 ): Promise<LaporanAggregate> {
-	const summaryRow = (await rawDb
-		.prepare(
-			`SELECT COALESCE(SUM(penjualan_kotor),0) AS gross
+	const [summaryRow, productResult, manualResult, archivedManualResult] = await Promise.all([
+		rawDb
+			.prepare(
+				`SELECT COALESCE(SUM(penjualan_kotor),0) AS gross
 			 FROM ringkasan_penjualan_harian
 			 WHERE cabang_id = ? AND tanggal_penjualan >= ? AND tanggal_penjualan <= ?`
-		)
-		.bind(branch, startDate, endDate)
-		.first()) as { gross?: number } | null;
-
-	const productRows =
-		(
-			(await rawDb
-				.prepare(
-					`SELECT nama_produk,
+			)
+			.bind(branch, startDate, endDate)
+			.first() as Promise<{ gross?: number } | null>,
+		rawDb
+			.prepare(
+				`SELECT nama_produk,
 					COALESCE(SUM(penjualan_tunai),0) AS cash,
 					COALESCE(SUM(penjualan_nontunai),0) AS non_cash
 				 FROM penjualan_produk_harian
 				 WHERE cabang_id = ? AND tanggal_penjualan >= ? AND tanggal_penjualan <= ?
 				 GROUP BY nama_produk`
-				)
-				.bind(branch, startDate, endDate)
-				.all()) as {
-				results?: Array<{ nama_produk?: string; cash?: number; non_cash?: number }>;
-			}
-		).results || [];
-
-	const manualRows =
-		(
-			(await rawDb
-				.prepare(
-					`SELECT id, transaction_id, waktu, sumber, tipe, jenis, nominal,
+			)
+			.bind(branch, startDate, endDate)
+			.all() as Promise<{
+			results?: Array<{ nama_produk?: string; cash?: number; non_cash?: number }>;
+		}>,
+		rawDb
+			.prepare(
+				`SELECT id, transaction_id, waktu, sumber, tipe, jenis, nominal,
 					deskripsi, metode_bayar, nama_pelanggan
 				 FROM buku_kas
 				 WHERE cabang_id = ?
@@ -212,30 +206,25 @@ export async function buildLaporanAggregate(
 					AND ${MANUAL_WITA_DATE} >= ?
 					AND ${MANUAL_WITA_DATE} <= ?
 				 ORDER BY waktu DESC`
-				)
-				.bind(branch, startDate, endDate)
-				.all()) as {
-				results?: Array<Record<string, unknown>>;
-			}
-		).results || [];
-
-	const archivedManualRows =
-		(
-			(await rawDb
-				.prepare(
-					`SELECT id, archive_id, tanggal_wita, tipe, jenis, metode_bayar,
+			)
+			.bind(branch, startDate, endDate)
+			.all() as Promise<{ results?: Array<Record<string, unknown>> }>,
+		rawDb
+			.prepare(
+				`SELECT id, archive_id, tanggal_wita, tipe, jenis, metode_bayar,
 					jumlah_transaksi, total_nominal
 				 FROM ringkasan_kas_arsip_harian
 				 WHERE cabang_id = ?
 					AND tanggal_wita >= ?
 					AND tanggal_wita <= ?
 				 ORDER BY tanggal_wita DESC`
-				)
-				.bind(branch, startDate, endDate)
-				.all()) as {
-				results?: Array<Record<string, unknown>>;
-			}
-		).results || [];
+			)
+			.bind(branch, startDate, endDate)
+			.all() as Promise<{ results?: Array<Record<string, unknown>> }>
+	]);
+	const productRows = productResult.results || [];
+	const manualRows = manualResult.results || [];
+	const archivedManualRows = archivedManualResult.results || [];
 
 	const transactions: Array<Record<string, unknown>> = [];
 	const groupedProducts = new Map<string, { cash: number; nonCash: number }>();
@@ -377,13 +366,17 @@ export async function buildLaporanAggregate(
 				enabled?: boolean;
 				rate?: number;
 			};
-			if (parsed && typeof parsed === 'object' && parsed.schema_version === 2 && parsed.settings) {
+			if (!parsed || typeof parsed !== 'object') {
+				throw new Error('konfigurasi pajak bukan object');
+			}
+			if (parsed.schema_version === 2) {
 				const v = validateTaxSettings(parsed.settings);
-				if (v.ok) {
-					persistedSettings = parsed.settings as typeof persistedSettings;
-					taxRevision = Number(parsed.revision || 0);
+				if (!v.ok) {
+					throw new Error('konfigurasi pajak v2 tidak valid');
 				}
-			} else if (parsed && typeof parsed === 'object') {
+				persistedSettings = parsed.settings as typeof persistedSettings;
+				taxRevision = Number(parsed.revision || 0);
+			} else {
 				persistedSettings = legacyToSettings(parsed);
 			}
 		}

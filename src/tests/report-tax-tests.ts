@@ -79,6 +79,30 @@ const base = [
 	);
 }
 
+// Config pajak v2 rusak secara skema harus tetap fail-closed, tidak jatuh ke default 0,5%.
+{
+	const db = mockDb([
+		{ match: /ringkasan_penjualan_harian/, first: { gross: 40000 } },
+		{ match: /penjualan_produk_harian/, all: [] },
+		{ match: /FROM buku_kas/, first: { total: 10000 } },
+		{ match: /ringkasan_kas_arsip_harian/, first: { total: 0 } },
+		{
+			match: /pengaturan/,
+			first: {
+				nilai: JSON.stringify({
+					schema_version: 2,
+					revision: 3,
+					settings: { enabled: 'invalid', taxes: 'not-an-array' }
+				})
+			}
+		}
+	]);
+	await assert.rejects(
+		() => buildLaporanAggregate(db as never, 'samarinda', '2026-09-01', '2026-09-15'),
+		/konfigurasi pajak tersimpan tidak valid/i
+	);
+}
+
 // R06: query YTD wajib gagal -> laporan gagal, bukan pajak 0.
 {
 	const db = mockDb([

@@ -11,6 +11,7 @@ import { constantTimeEqual } from '$lib/server/secureCompare';
 import { buildDailySummaryReversalStatements } from '$lib/server/dailySummary';
 import { buildLaporanAggregate } from '$lib/server/reportQueries';
 import { computeItemFinancials } from '$lib/server/checkout/financials';
+import { currentCatalogTotal } from '$lib/server/checkout/itemInputs';
 import { buildCheckoutStatements } from '$lib/server/checkout/statementBuilder';
 import { CHECKOUT_MAX_LINE_ITEMS, checkoutItemCountError } from '$lib/server/checkout/utils';
 import type { AddOnRow, ComputedTransactionItem, ProductRow } from '$lib/server/checkout/types';
@@ -140,6 +141,9 @@ const failingReportDb = {
 				return this;
 			},
 			async first() {
+				throw new Error('D1 unavailable');
+			},
+			async all() {
 				throw new Error('D1 unavailable');
 			}
 		};
@@ -520,6 +524,125 @@ assert.equal(
 		branchContext('samarinda')
 	);
 	assert.equal(badOriginRes.status, 403);
+}
+
+// HPP snapshot includes add-on HPP, avoids float drift, keeps valid JSON under size cap, and Jumbo catalog total uses harga_jumbo.
+{
+	const jumboProduct: ProductRow = {
+		id: 'produk-jumbo',
+		nama: 'Jus Alpukat',
+		harga: 10_000,
+		harga_jumbo: 15_000,
+		stok: 10,
+		lacak_stok: false,
+		lacak_bahan: true,
+		is_active: true
+	};
+	const trackedAddOn: AddOnRow = {
+		id: 'tambahan-susu',
+		nama: 'Susu Kental Manis',
+		harga: 3_000,
+		is_active: true,
+		bahan_id: 'bahan-susu',
+		bahan_nama: 'Susu Kaleng',
+		bahan_satuan: 'ml',
+		jumlah_dasar_per_item: 2,
+		bahan_biaya_per_satuan: 0.1
+	};
+	const hppRes = computeItemFinancials({
+		input: {
+			source: {
+				product_id: jumboProduct.id,
+				porsi: 'jumbo',
+				jumlah: 1,
+				add_on_ids: [trackedAddOn.id]
+			},
+			productId: jumboProduct.id,
+			addOnIds: [trackedAddOn.id],
+			jumlah: 1
+		},
+		addOnsById: new Map([[trackedAddOn.id, trackedAddOn]]),
+		productsById: new Map([[jumboProduct.id, jumboProduct]]),
+		recipesByProduct: new Map([
+			[
+				jumboProduct.id,
+				[
+					{
+						produk_id: jumboProduct.id,
+						bahan_id: 'bahan-alpukat',
+						bahan_name: 'Alpukat',
+						satuan: 'gram',
+						porsi: 'jumbo',
+						jumlah_per_item: 1,
+						jumlah_dasar_per_item: 1,
+						biaya_per_satuan: 0.1
+					}
+				]
+			]
+		]),
+		stockTrackingAvailable: true,
+		ingredientTrackingAvailable: true,
+		inventoryApplication: 'apply',
+		stockDeductions: new Map(),
+		ingredientDeductions: new Map(),
+		bukuKasId: 'kas-hpp',
+		transactionId: 'tx-hpp'
+	});
+	// 0.1 + 0.2 must equal exact 0.3 (not 0.30000000000000004) and snapshot must match nominal_hpp.
+	assert.equal(hppRes.nominal_hpp, 0.3);
+	assert.ok(hppRes.snapshot_hpp);
+	const parsedHpp = JSON.parse(hppRes.snapshot_hpp);
+	assert.equal(parsedHpp.nominal_hpp, hppRes.nominal_hpp);
+
+	// Oversized add-on snapshot must stay valid JSON (never sliced mid-string).
+	const manyAddOns = new Map<string, AddOnRow>();
+	const manyIds: string[] = [];
+	for (let i = 0; i < 40; i++) {
+		const id = `addon-${i}`;
+		manyIds.push(id);
+		manyAddOns.set(id, {
+			id,
+			nama: `Topping Spesial Panjang Sekali Nomor ${i} Dengan Deskripsi Tambahan`,
+			harga: 1000,
+			is_active: true
+		});
+	}
+	const longSnap = computeItemFinancials({
+		input: {
+			source: { product_id: jumboProduct.id, jumlah: 1, add_on_ids: manyIds },
+			productId: jumboProduct.id,
+			addOnIds: manyIds,
+			jumlah: 1
+		},
+		addOnsById: manyAddOns,
+		productsById: new Map([[jumboProduct.id, { ...jumboProduct, lacak_bahan: false }]]),
+		recipesByProduct: new Map(),
+		stockTrackingAvailable: false,
+		ingredientTrackingAvailable: false,
+		inventoryApplication: 'apply',
+		stockDeductions: new Map(),
+		ingredientDeductions: new Map(),
+		bukuKasId: 'kas-snap',
+		transactionId: 'tx-snap'
+	});
+	assert.ok(longSnap.snapshot_tambahan);
+	assert.ok(longSnap.snapshot_tambahan.length <= 2048);
+	assert.doesNotThrow(() => JSON.parse(longSnap.snapshot_tambahan!));
+
+	// currentCatalogTotal must use harga_jumbo for jumbo portions.
+	const catalogTotal = currentCatalogTotal(
+		[
+			{
+				source: { product_id: jumboProduct.id, porsi: 'jumbo', jumlah: 2, add_on_ids: [] },
+				productId: jumboProduct.id,
+				addOnIds: [],
+				jumlah: 2
+			}
+		],
+		new Map([[jumboProduct.id, jumboProduct]]),
+		new Map()
+	);
+	assert.equal(catalogTotal, 30_000);
 }
 
 console.log('Hardening regression tests passed.');
