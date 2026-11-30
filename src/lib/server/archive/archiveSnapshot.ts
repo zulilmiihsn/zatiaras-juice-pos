@@ -5,15 +5,13 @@
  */
 
 import { sha256Hex } from './archiveService';
+import { DomainError } from '../domainError';
 
 /** Error domain arsip yang membawa status HTTP; route memetakan ke respons. */
-export class ArchiveUseCaseError extends Error {
-	readonly status: number;
-
+export class ArchiveUseCaseError extends DomainError {
 	constructor(status: number, message: string) {
-		super(message);
+		super(status, message);
 		this.name = 'ArchiveUseCaseError';
-		this.status = status;
 	}
 }
 

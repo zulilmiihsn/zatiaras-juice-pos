@@ -4,7 +4,7 @@ import { requireBranch, type BranchContext } from '$lib/server/branchResolver';
 import { toCursorPage } from '$lib/server/dataPagination';
 import { getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { newMutationToken, claimLedgerStatement, batchClaimChanges } from '$lib/server/ledgerCas';
-import { error as kitError } from '@sveltejs/kit';
+import { DomainError } from '$lib/server/domainError';
 
 export type SessionUser = App.Locals['authSession'];
 
@@ -116,9 +116,9 @@ export async function voidTransaksiKasir(
 			.bind(branch, transactionId)
 			.first()) as { transaction_id?: string } | null;
 		if (marker) return { ok: true, duplicate: true };
-		throw kitError(404, 'Transaksi POS tidak ditemukan');
+		throw new DomainError(404, 'Transaksi POS tidak ditemukan');
 	}
-	if (headers.length > 1) throw kitError(409, 'Transaksi legacy tidak konsisten');
+	if (headers.length > 1) throw new DomainError(409, 'Transaksi legacy tidak konsisten');
 	const header = headers[0];
 	const expectedRevision = Number(header.revision ?? 0);
 	const restoredFromArchive =
@@ -133,7 +133,7 @@ export async function voidTransaksiKasir(
 			.bind(branch, transactionId)
 			.all()
 	).results || []) as Array<{ produk_id: string | null; jumlah: number }>;
-	if (itemRows.length === 0) throw kitError(404, 'Transaksi POS tidak ditemukan');
+	if (itemRows.length === 0) throw new DomainError(404, 'Transaksi POS tidak ditemukan');
 
 	const branchId = requireBranch(branch);
 	const mutationToken = newMutationToken();
@@ -144,7 +144,7 @@ export async function voidTransaksiKasir(
 		{ headerId: header.id, mutationToken }
 	);
 	if (!summaryReversal.found) {
-		throw kitError(409, 'Transaksi POS tidak konsisten dengan buku kas');
+		throw new DomainError(409, 'Transaksi POS tidak konsisten dengan buku kas');
 	}
 
 	const productMutationRows = restoredFromArchive
@@ -322,7 +322,7 @@ export async function voidTransaksiKasir(
 			.bind(branch, transactionId)
 			.first()) as { transaction_id?: string } | null;
 		if (marker) return { ok: true, duplicate: true };
-		throw kitError(409, 'Transaksi berubah bersamaan. Muat ulang lalu coba lagi.');
+		throw new DomainError(409, 'Transaksi berubah bersamaan. Muat ulang lalu coba lagi.');
 	}
 
 	await publish(platform, branch, 'transaksi_kasir', 'delete', { transaction_id: transactionId });

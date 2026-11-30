@@ -25,7 +25,7 @@ import { consumePosRateLimit } from './posRateLimit';
 import { buildOrderCreatedStatement } from '../orderNotifications/repository';
 import { resolveCheckoutNotificationOrigin } from '../orderNotifications/useCase';
 import { kickOrderNotifications } from '../orderNotifications/delivery';
-import { loadStockPolicy } from '../stockPolicy';
+import { loadStockPolicy } from '../stock/stockPolicy';
 import type {
 	CheckoutCapabilities,
 	CheckoutResult,

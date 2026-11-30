@@ -5,7 +5,7 @@
  */
 
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
-import type { BranchContext } from './branchResolver';
+import type { BranchContext } from '../branchResolver';
 import {
 	acquireArchiveJob,
 	deterministicSummaryId,

@@ -1,5 +1,6 @@
 import { error as kitError } from '@sveltejs/kit';
 import { branchContext, normalizeBranch, type BranchContext } from '$lib/server/branchResolver';
+import { DomainError } from '$lib/server/domainError';
 
 type AppLocals = App.Locals;
 
@@ -13,8 +14,15 @@ export function requireAuthSession(locals: AppLocals) {
 
 export function requireSessionBranch(locals: AppLocals, requestedBranch?: unknown): BranchContext {
 	const session = requireAuthSession(locals);
-	const sessionBranch = normalizeBranch(session.branch);
-	const requested = requestedBranch ? normalizeBranch(requestedBranch) : sessionBranch;
+	let sessionBranch;
+	let requested;
+	try {
+		sessionBranch = normalizeBranch(session.branch);
+		requested = requestedBranch ? normalizeBranch(requestedBranch) : sessionBranch;
+	} catch (cause) {
+		if (cause instanceof DomainError) throw kitError(cause.status, cause.message);
+		throw cause;
+	}
 
 	if (requested !== sessionBranch && session.role !== 'admin') {
 		throw kitError(403, 'Branch tidak sesuai session');

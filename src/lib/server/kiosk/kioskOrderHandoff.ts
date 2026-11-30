@@ -1,7 +1,7 @@
 import type { D1Database, DurableObjectStorage } from '@cloudflare/workers-types';
 import { formatDateYmdWita } from '$lib/utils/dateTime';
 import { seedKioskInventory, type KioskInventorySeed } from './kioskInventory';
-import type { BranchContext } from './branchResolver';
+import type { BranchContext } from '../branchResolver';
 
 /** Read only after legacy allocation is fenced; an open legacy shift aborts preparation. */
 export async function readKioskOrderHandoff(db: D1Database, branch: BranchContext, now: number) {

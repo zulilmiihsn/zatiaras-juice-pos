@@ -18,7 +18,7 @@ import { filterQueueOrders } from '../lib/utils/orderQueueLocal';
 import { signPosPricingToken } from '../lib/server/posPricingToken';
 import { decodeReceiptSnapshot } from '../lib/utils/receiptSnapshot';
 import { voidTransaksiKasir } from '../lib/server/services/transaksiKasirService';
-import { previewArchive, runArchive } from '../lib/server/archiveUseCase';
+import { previewArchive, runArchive } from '../lib/server/archive/archiveUseCase';
 import { createTestD1 } from './helpers/testD1';
 
 const { db, close } = await createTestD1();

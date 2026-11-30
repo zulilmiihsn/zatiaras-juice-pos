@@ -1,6 +1,6 @@
 import { json, error as kitError } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
-import { parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
 import {
 	getPengaturanForBranch,
 	insertPengaturanRowsForBranch,
@@ -16,8 +16,12 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
 
-	const rows = await getPengaturanForBranch(platform, branch);
-	return json(rows);
+	try {
+		const rows = await getPengaturanForBranch(platform, branch);
+		return json(rows);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const POST: RequestHandler = async ({ request, platform, locals }) => {
@@ -30,8 +34,12 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 
 	const requestedRows = Array.isArray(body.payload) ? body.payload : [body.payload];
 
-	const result = await insertPengaturanRowsForBranch(platform, branch, session, requestedRows);
-	return json(result);
+	try {
+		const result = await insertPengaturanRowsForBranch(platform, branch, session, requestedRows);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
@@ -44,12 +52,16 @@ export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
 
 	const idStr = String(body.where!.id);
 
-	const result = await updatePengaturanRowForBranch(
-		platform,
-		branch,
-		session,
-		idStr,
-		body.payload as Record<string, unknown>
-	);
-	return json(result);
+	try {
+		const result = await updatePengaturanRowForBranch(
+			platform,
+			branch,
+			session,
+			idStr,
+			body.payload as Record<string, unknown>
+		);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

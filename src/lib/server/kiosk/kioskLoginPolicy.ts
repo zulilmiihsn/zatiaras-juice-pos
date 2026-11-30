@@ -1,5 +1,5 @@
-import { getD1Database, normalizeBranch, type BranchId } from './branchResolver';
-import { isD1DailyLimit } from './d1DailyLimit';
+import { getD1Database, normalizeBranch, type BranchId } from '../branchResolver';
+import { isD1DailyLimit } from '../d1DailyLimit';
 
 export function includesKioskBranch(config: string | undefined, branch: BranchId): boolean {
 	return config?.split(',').some((value) => value.trim() === branch) ?? false;

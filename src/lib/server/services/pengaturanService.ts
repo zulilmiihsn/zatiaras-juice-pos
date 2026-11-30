@@ -4,7 +4,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { sanitizeUpdatePayload } from '$lib/server/resourceRouteHelpers';
-import { error as kitError } from '@sveltejs/kit';
+import { DomainError } from '$lib/server/domainError';
 
 export type Database = ReturnType<typeof getDb>;
 export type SessionUser = App.Locals['authSession'];
@@ -61,10 +61,10 @@ export async function insertPengaturanRows(
 	requestedRows: Array<Record<string, unknown>>
 ) {
 	if (requestedRows.some(containsPinFields)) {
-		throw kitError(400, 'PIN hanya dapat diubah melalui endpoint keamanan');
+		throw new DomainError(400, 'PIN hanya dapat diubah melalui endpoint keamanan');
 	}
 	if (requestedRows.some(containsProtectedDetailFields)) {
-		throw kitError(400, 'Kolom kunci/nilai/pajak hanya via endpoint khusus');
+		throw new DomainError(400, 'Kolom kunci/nilai/pajak hanya via endpoint khusus');
 	}
 
 	// Satu baris utama per cabang (index unik parsial idx_pengaturan_branch_main), jadi hanya
@@ -81,7 +81,7 @@ export async function insertPengaturanRows(
 		.onConflictDoNothing()
 		.returning({ id: pengaturan.id });
 	if (inserted.length === 0) {
-		throw kitError(409, 'Pengaturan cabang sudah ada. Muat ulang halaman lalu coba lagi.');
+		throw new DomainError(409, 'Pengaturan cabang sudah ada. Muat ulang halaman lalu coba lagi.');
 	}
 
 	await publish(platform, branch, 'pengaturan', 'insert', { id });
@@ -103,14 +103,14 @@ export async function updatePengaturanRow(
 	payload: Record<string, unknown>
 ) {
 	if (containsProtectedDetailFields(payload)) {
-		throw kitError(400, 'PIN/kunci/nilai hanya via endpoint khusus');
+		throw new DomainError(400, 'PIN/kunci/nilai hanya via endpoint khusus');
 	}
 
 	const clean = sanitizeUpdatePayload(payload as Record<string, unknown>);
 	const fields = Object.entries(clean).filter(
 		([k, v]) => DETAIL_UPDATE_ALLOW.has(k) && v !== undefined
 	);
-	if (fields.length === 0) throw kitError(400, 'Tidak ada field detail valid');
+	if (fields.length === 0) throw new DomainError(400, 'Tidak ada field detail valid');
 
 	const setClause = fields.map(([k]) => `${k} = ?`).join(', ');
 	const values = fields.map(([, v]) =>
@@ -125,7 +125,7 @@ export async function updatePengaturanRow(
 		.run()) as unknown as { meta?: { changes?: number }; success?: boolean };
 
 	const changes = Number(result?.meta?.changes ?? 0);
-	if (!changes) throw kitError(404, 'Pengaturan cabang tidak ditemukan');
+	if (!changes) throw new DomainError(404, 'Pengaturan cabang tidak ditemukan');
 
 	await publish(platform, branch, 'pengaturan', 'update', { id });
 	await auditDataChange(rawDb, branch, session, 'pengaturan', 'update', id, {

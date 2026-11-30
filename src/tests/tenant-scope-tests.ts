@@ -50,14 +50,14 @@ const TENANT_TABLES = new Set([
 /** Pencarian id acak (UUID) tanpa cabang: aman karena tidak dapat ditebak/enumerasi. */
 const ALLOWLIST: Array<{ file: string; snippet: string; reason: string }> = [
 	{
-		file: 'lib/server/archiveService.ts',
+		file: 'lib/server/archive/archiveService.ts',
 		snippet: 'SELECT * FROM archive_jobs WHERE id = ?',
 		reason:
 			'read-own-write tepat setelah INSERT job UUID milik sendiri (acquireArchiveJob); ' +
 			'tidak ada enumerasi lintas tenant karena id 128-bit acak'
 	},
 	{
-		file: 'lib/server/archiveService.ts',
+		file: 'lib/server/archive/archiveService.ts',
 		snippet: 'UPDATE archive_jobs SET status =',
 		reason:
 			'transisi status/lease hanya sah pada pasangan UUID job 128-bit + owner_token 128-bit aktif'

@@ -1,8 +1,9 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { auditDataChange, getRawDb, publish } from '$lib/server/dataApiHelpers';
-import type { StockPolicyActor } from '$lib/server/stockPolicy';
+import type { StockPolicyActor } from '$lib/server/stock/stockPolicy';
 import { isOwnerRole } from '$lib/utils/roles';
+import { DomainError } from '$lib/server/domainError';
 
 type OfflineReviewStatus =
 	| 'pending'
@@ -28,12 +29,13 @@ export type OfflineReviewRow = {
 	consumed_at: string | null;
 };
 
-export class OfflineReviewError extends Error {
-	constructor(
-		message: string,
-		readonly status: 400 | 403 | 404 | 409
-	) {
-		super(message);
+export class OfflineReviewError extends DomainError {
+	override readonly status: 400 | 403 | 404 | 409;
+
+	constructor(message: string, status: 400 | 403 | 404 | 409) {
+		super(status, message);
+		this.name = 'OfflineReviewError';
+		this.status = status;
 	}
 }
 

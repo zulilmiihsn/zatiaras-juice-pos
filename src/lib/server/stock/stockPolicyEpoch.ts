@@ -1,12 +1,14 @@
+import { DomainError } from '../domainError';
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 const EPOCH_VERSION = 1;
 const DOMAIN = 'stock-policy-epoch:v1';
 
-class StockPolicyEpochError extends Error {
-	constructor(message: string) {
-		super(message);
+class StockPolicyEpochError extends DomainError {
+	constructor(message: string, status = 400) {
+		super(status, message);
 		this.name = 'StockPolicyEpochError';
 	}
 }
@@ -27,7 +29,7 @@ function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
 function getSecret(env: App.Platform['env'] | undefined): string {
 	const secret = (env as Record<string, unknown> | undefined)?.POS_PRICE_SIGNING_KEY;
 	if (typeof secret !== 'string' || secret.trim().length < 32) {
-		throw new StockPolicyEpochError('Kunci tanda tangan kebijakan stok belum dikonfigurasi');
+		throw new StockPolicyEpochError('Kunci tanda tangan kebijakan stok belum dikonfigurasi', 503);
 	}
 	return secret.trim();
 }

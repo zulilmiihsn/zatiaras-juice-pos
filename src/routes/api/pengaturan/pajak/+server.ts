@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { TAX_CONTRACT_VERSION } from '$lib/tax/engine';
 import {
 	loadTaxEnvelopeForBranch,
@@ -10,15 +10,19 @@ import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
-	const stored = await loadTaxEnvelopeForBranch(platform, branch);
-	return json({
-		ok: true,
-		schema_version: TAX_CONTRACT_VERSION,
-		revision: stored.revision,
-		settings: stored.settings,
-		// Kompatibel reader lama: bentuk legacy tunggal.
-		data: stored.legacy
-	});
+	try {
+		const stored = await loadTaxEnvelopeForBranch(platform, branch);
+		return json({
+			ok: true,
+			schema_version: TAX_CONTRACT_VERSION,
+			revision: stored.revision,
+			settings: stored.settings,
+			// Kompatibel reader lama: bentuk legacy tunggal.
+			data: stored.legacy
+		});
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const PUT: RequestHandler = async ({ request, platform, locals }) => {
@@ -28,6 +32,10 @@ export const PUT: RequestHandler = async ({ request, platform, locals }) => {
 	const session = locals.authSession!;
 	requireAnyRole(session.role, ['pemilik']);
 
-	const result = await saveTaxConfigForBranch(platform, branch, session, body);
-	return json(result);
+	try {
+		const result = await saveTaxConfigForBranch(platform, branch, session, body);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

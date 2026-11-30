@@ -1,35 +1,85 @@
-import { and, desc, eq } from 'drizzle-orm';
-import { error as kitError } from '@sveltejs/kit';
-import { tambahan } from '$lib/database/schema';
-import { assertCatalogFields, makeResourceRoute } from '$lib/server/resourceRouteHelpers';
+import { error as kitError, json } from '@sveltejs/kit';
+import { requireAnyRole, requireSessionBranch } from '$lib/server/apiAuth';
+import { payloadRows } from '$lib/server/dataApiHelpers';
+import { parseDataLimit } from '$lib/server/dataPagination';
+import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import {
+	deleteTambahanRowForBranch,
+	getTambahanListForBranch,
+	insertTambahanRowsForBranch,
+	updateTambahanRowForBranch
+} from '$lib/server/services/catalogService';
+import type { RequestHandler } from './$types';
 
 /**
  * /api/tambahan — CRUD ekstra tenant-scoped.
- * Auth, audit, dan realtime ditangani makeResourceRoute.
+ * Route tipis: auth + parse + respons; SQL di catalogService via BranchContext.
  */
-export const { GET, POST, PATCH, DELETE } = makeResourceRoute({
-	resource: 'tambahan',
-	read: async ({ db, branch }, limit) =>
-		db
-			.select()
-			.from(tambahan)
-			.where(eq(tambahan.cabang_id, branch))
-			.orderBy(desc(tambahan.created_at))
-			.limit(limit),
-	insert: async ({ db }, rows) => {
-		for (const row of rows) assertCatalogFields(row, { requireName: true });
-		await db.insert(tambahan).values(rows as (typeof tambahan.$inferInsert)[]);
-	},
-	update: async ({ db, branch }, body) => {
-		if (!body.where?.id) throw kitError(400, 'Payload / id tidak valid');
-		assertCatalogFields(body.payload as Record<string, unknown>, { requireName: false });
-		await db
-			.update(tambahan)
-			.set(body.payload as Partial<typeof tambahan.$inferInsert>)
-			.where(and(eq(tambahan.cabang_id, branch), eq(tambahan.id, String(body.where.id))));
-		return { entityId: body.where.id, publishExtra: { id: body.where.id } };
-	},
-	remove: async ({ db, branch }, id) => {
-		await db.delete(tambahan).where(and(eq(tambahan.cabang_id, branch), eq(tambahan.id, id)));
+export const GET: RequestHandler = async ({ url, platform, locals }) => {
+	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
+	const limit = parseDataLimit(url.searchParams.get('limit'));
+	try {
+		return json(await getTambahanListForBranch(platform, branch, limit));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
 	}
-});
+};
+
+export const POST: RequestHandler = async ({ request, platform, locals }) => {
+	const branch = requireSessionBranch(locals);
+	const session = locals.authSession!;
+	requireAnyRole(session.role, ['pemilik']);
+
+	const body = await parseBody<WriteBody>(request);
+	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
+
+	try {
+		const rows = payloadRows(body.payload, branch);
+		return json(await insertTambahanRowsForBranch(platform, branch, session, rows));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+};
+
+export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
+	const branch = requireSessionBranch(locals);
+	const session = locals.authSession!;
+	requireAnyRole(session.role, ['pemilik']);
+
+	const body = await parseBody<WriteBody>(request);
+	if (!body?.payload || typeof body.payload !== 'object' || Array.isArray(body.payload)) {
+		throw kitError(400, 'Payload tidak valid');
+	}
+	if (typeof body.where?.id !== 'string' || !body.where.id.trim()) {
+		throw kitError(400, 'Payload / id tidak valid');
+	}
+
+	try {
+		return json(
+			await updateTambahanRowForBranch(
+				platform,
+				branch,
+				session,
+				body.where.id,
+				body.payload as Record<string, unknown>
+			)
+		);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+};
+
+export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
+	const branch = requireSessionBranch(locals);
+	const session = locals.authSession!;
+	requireAnyRole(session.role, ['pemilik']);
+
+	const id = url.searchParams.get('id');
+	if (!id) throw kitError(400, 'id diperlukan');
+
+	try {
+		return json(await deleteTambahanRowForBranch(platform, branch, session, id));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+};

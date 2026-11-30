@@ -6,7 +6,8 @@ import { refreshSessionCookie } from '$lib/server/sessionRenewal';
 import {
 	branchFromObservation,
 	recordErrorEvent,
-	recordRequestMetric
+	recordRequestMetric,
+	shouldSampleRequestMetric
 } from '$lib/server/observability';
 import { CSRF_COOKIE, isCsrfProtectedRequest } from '$lib/server/csrfPolicy';
 import { constantTimeEqual } from '$lib/server/secureCompare';
@@ -122,17 +123,28 @@ export const handle: Handle = async ({ event, resolve }) => {
 	applySecurityHeaders(response);
 
 	if (event.url.pathname.startsWith('/api/')) {
-		const metric = recordRequestMetric(event.platform, observedBranch, {
-			method: event.request.method,
-			path: event.url.pathname,
-			status: response.status,
-			durationMs: Date.now() - startedAt,
-			dbMeta: response.headers.get('x-d1-meta'),
-			session: event.locals.authSession
-		});
-		// Metrik tak boleh menambah latensi respons; runtime menunggunya sesudah respons terkirim.
-		if (event.platform?.context) event.platform.context.waitUntil(metric);
-		else await metric;
+		const durationMs = Date.now() - startedAt;
+		const sampleRate = (event.platform?.env as Record<string, unknown> | undefined)
+			?.REQUEST_METRICS_SAMPLE_RATE;
+		if (
+			shouldSampleRequestMetric({
+				status: response.status,
+				durationMs,
+				sampleRate
+			})
+		) {
+			const metric = recordRequestMetric(event.platform, observedBranch, {
+				method: event.request.method,
+				path: event.url.pathname,
+				status: response.status,
+				durationMs,
+				dbMeta: response.headers.get('x-d1-meta'),
+				session: event.locals.authSession
+			});
+			// Metrik tak boleh menambah latensi respons; runtime menunggunya sesudah respons terkirim.
+			if (event.platform?.context) event.platform.context.waitUntil(metric);
+			else await metric;
+		}
 	}
 
 	return response;

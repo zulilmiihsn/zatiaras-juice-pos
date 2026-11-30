@@ -1,6 +1,6 @@
 import { MS_PER_HOUR } from '$lib/constants/time';
 import { isPosCatalogSnapshot } from '$lib/types/posCatalog';
-import type { BranchId } from './branchResolver';
+import type { BranchId } from '../branchResolver';
 
 import type { DurableObjectStorage } from '@cloudflare/workers-types';
 

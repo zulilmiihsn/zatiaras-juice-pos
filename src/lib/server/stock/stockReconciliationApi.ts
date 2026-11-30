@@ -1,9 +1,7 @@
 import { error as kitError } from '@sveltejs/kit';
 import { isOwnerRole } from '$lib/utils/roles';
-import {
-	StockReconciliationError,
-	type StockReconciliationCountInput
-} from '$lib/server/stockReconciliation';
+import { DomainError } from '$lib/server/domainError';
+import { type StockReconciliationCountInput } from '$lib/server/stock/stockReconciliation';
 
 function exactObject(
 	value: unknown,
@@ -91,6 +89,6 @@ export function requireReconciliationOwner(role: string): void {
 }
 
 export function mapReconciliationError(error: unknown): never {
-	if (error instanceof StockReconciliationError) throw kitError(error.status, error.message);
+	if (error instanceof DomainError) throw kitError(error.status, error.message);
 	throw error;
 }

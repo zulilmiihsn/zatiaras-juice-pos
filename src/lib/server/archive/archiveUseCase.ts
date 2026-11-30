@@ -11,8 +11,8 @@
  */
 
 import type { D1Database } from '@cloudflare/workers-types';
-import type { BranchContext } from './branchResolver';
-import { getRawDb } from './dataApiHelpers';
+import type { BranchContext } from '../branchResolver';
+import { getRawDb } from '../dataApiHelpers';
 import { countEligibleRows, cutoffForYear, getCompletedJobForYear } from './archiveService';
 import { ArchiveUseCaseError } from './archiveSnapshot';
 import {

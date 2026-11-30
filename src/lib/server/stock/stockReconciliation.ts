@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { auditDataChange, getRawDb, publish } from '$lib/server/dataApiHelpers';
-import { loadStockPolicy, type StockPolicyActor } from '$lib/server/stockPolicy';
+import { loadStockPolicy, type StockPolicyActor } from '$lib/server/stock/stockPolicy';
 import { roundFourDecimals } from '$lib/utils/ingredientCost';
 import { isOwnerRole } from '$lib/utils/roles';
+import { DomainError } from '$lib/server/domainError';
 
 type StockReconciliationStatus = 'draft' | 'ready' | 'applied' | 'cancelled';
 type StockReconciliationEntityType = 'produk' | 'bahan';
@@ -62,12 +63,13 @@ type JobRow = Omit<StockReconciliationJob, 'items'>;
 const MAX_COUNT_CHUNK = 100;
 const MARKER_SEPARATOR = '\u001f';
 
-export class StockReconciliationError extends Error {
-	constructor(
-		message: string,
-		readonly status: 400 | 404 | 409
-	) {
-		super(message);
+export class StockReconciliationError extends DomainError {
+	override readonly status: 400 | 404 | 409;
+
+	constructor(message: string, status: 400 | 404 | 409) {
+		super(status, message);
+		this.name = 'StockReconciliationError';
+		this.status = status;
 	}
 }
 

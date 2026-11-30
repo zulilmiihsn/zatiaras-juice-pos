@@ -13,6 +13,8 @@
  *   dari perilaku route lama agar parity terjaga.
  */
 
+import { DomainError } from './domainError';
+
 export interface AiChatMessage {
 	role: 'system' | 'user' | 'assistant';
 	content: string;
@@ -32,9 +34,8 @@ type AiGatewayErrorCode =
 	/** Budget pemilik Rp 0; model/tool berbayar ditolak sebelum request. */
 	| 'PAID_AI_REFUSED';
 
-export class AiGatewayError extends Error {
-	readonly code: AiGatewayErrorCode;
-	readonly status?: number;
+export class AiGatewayError extends DomainError {
+	override readonly code: AiGatewayErrorCode;
 	readonly model?: string;
 
 	constructor(
@@ -42,10 +43,17 @@ export class AiGatewayError extends Error {
 		message: string,
 		options?: { status?: number; model?: string }
 	) {
-		super(message);
+		const fallbackStatus =
+			code === 'UPSTREAM_TIMEOUT'
+				? 504
+				: code === 'CLIENT_ABORTED'
+					? 499
+					: code === 'PAID_AI_REFUSED'
+						? 500
+						: 502;
+		super(options?.status ?? fallbackStatus, message, { code });
 		this.name = 'AiGatewayError';
 		this.code = code;
-		this.status = options?.status;
 		this.model = options?.model;
 	}
 }

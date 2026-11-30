@@ -1,11 +1,7 @@
 import { json, error as kitError } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
-import {
-	executePurchaseForBranch,
-	PurchaseUseCaseError,
-	type PurchaseInput
-} from '$lib/server/purchaseUseCase';
+import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
+import { executePurchaseForBranch, type PurchaseInput } from '$lib/server/purchaseUseCase';
 import type { RequestHandler } from './$types';
 
 /**
@@ -32,7 +28,6 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 		const result = await executePurchaseForBranch(platform, branch, session, body.payload);
 		return json(result);
 	} catch (error) {
-		if (error instanceof PurchaseUseCaseError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

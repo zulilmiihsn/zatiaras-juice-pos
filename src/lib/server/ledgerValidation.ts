@@ -13,13 +13,12 @@
 import { decodeMoneyAmount, normalizeMoney } from '$lib/utils/currency';
 import { decodeLedgerRevision } from '$lib/utils/ledgerRevision';
 import { pickColumns } from './payloadFields';
+import { DomainError } from './domainError';
 
-export class LedgerValidationError extends Error {
-	readonly status: number;
+export class LedgerValidationError extends DomainError {
 	constructor(message: string, status = 400) {
-		super(message);
+		super(status, message);
 		this.name = 'LedgerValidationError';
-		this.status = status;
 	}
 }
 

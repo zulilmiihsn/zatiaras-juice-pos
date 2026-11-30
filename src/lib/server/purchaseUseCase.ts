@@ -22,15 +22,14 @@ import {
 	LedgerValidationError
 } from './ledgerValidation';
 import { decodeDecimalNumber } from '$lib/utils/currency';
-import { loadStockPolicy } from './stockPolicy';
+import { loadStockPolicy } from './stock/stockPolicy';
 import { auditDataChange, publish } from './dataApiHelpers';
+import { DomainError } from './domainError';
 
-export class PurchaseUseCaseError extends Error {
-	readonly status: number;
+export class PurchaseUseCaseError extends DomainError {
 	constructor(status: number, message: string) {
-		super(message);
+		super(status, message);
 		this.name = 'PurchaseUseCaseError';
-		this.status = status;
 	}
 }
 
