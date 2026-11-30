@@ -10,6 +10,9 @@ static/
 .tmp-quality/
 .tmp-pwa/
 .tmp-chrome-offline/
+.pnpm-store/
+build-logs/
+.superpowers/
 .claude/settings.local.json
 
 # Generated Android wrapper outputs; keep twa/twa-manifest.json checked.
