@@ -1,10 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { loginAsOwner } from './helpers';
 import {
 	checkoutUatOrder,
 	cleanupTransaction,
 	routeQueueFixtures,
-	selectTab
+	selectTab,
+	type UatOrder
 } from './antreanHelpers';
 
 test('search keeps pagination reachable when only the next page matches', async ({ page }) => {
@@ -58,7 +59,7 @@ test('empty status recovery preserves appended queue pages and offline snapshot'
 		const before = queue.items.map((card) => card.idempotency_key);
 		await queue.retryStatusSync();
 		const userId = readOfflineSessionSnapshot()?.user?.id;
-		const cached = userId ? await loadQueueSnapshot('samarinda', userId) : null;
+		const cached = typeof userId === 'string' ? await loadQueueSnapshot('samarinda', userId) : null;
 		return {
 			cold,
 			recovered,

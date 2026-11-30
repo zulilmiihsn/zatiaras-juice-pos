@@ -672,7 +672,8 @@ test('legacy status intent without a token is staged and replayed', async ({ pag
 			target: 'done',
 			expected_revision: 0
 		});
-		expect(staged?.intent_id).toBeTruthy();
+		const stagedSnapshot = staged as { intent_id?: string } | null;
+		expect(stagedSnapshot?.intent_id).toBeTruthy();
 		// Target commit can be visible before the response is consumed and local IDB acknowledgement finishes.
 		await expect
 			.poll(() =>

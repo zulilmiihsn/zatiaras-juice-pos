@@ -152,7 +152,7 @@ export async function csrfMutate(
 	page: Page,
 	method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
 	path: string,
-	data: unknown
+	data?: unknown
 ) {
 	for (let attempt = 0; attempt < 2; attempt++) {
 		// Cache-buster: token GET tak boleh disajikan dari cache HTTP.

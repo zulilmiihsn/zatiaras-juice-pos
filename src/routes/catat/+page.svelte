@@ -74,10 +74,7 @@
 		</div>
 	</PageHeader>
 
-	<main
-		aria-label="Halaman catat pemasukan pengeluaran"
-		class="page-content relative z-20 -mt-6 min-h-0 w-full max-w-full flex-1 overflow-x-hidden px-4 pb-24 md:pb-28"
-	>
+	<main aria-label="Halaman catat pemasukan pengeluaran" class="page-content page-sheet-body">
 		<div class="mx-auto flex w-full max-w-5xl flex-1 flex-col">
 			<!-- 2-Column Responsive Grid on Tablet (1-col on Mobile) -->
 			<div class="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-start md:gap-6">
@@ -164,32 +161,32 @@
 								<div class="mt-2.5 grid w-full grid-cols-3 gap-1.5 md:gap-2">
 									<button
 										type="button"
-										class="w-full cursor-pointer rounded-full border border-slate-200/90 bg-white py-2 text-xs font-bold text-slate-700 shadow-xs transition-all hover:border-pink-300 hover:text-pink-600 active:scale-95 md:py-2.5"
+										class="btn-chip-nominal"
 										onclick={s.handleSetTemplateNominal(5000)}>+ Rp 5.000</button
 									>
 									<button
 										type="button"
-										class="w-full cursor-pointer rounded-full border border-slate-200/90 bg-white py-2 text-xs font-bold text-slate-700 shadow-xs transition-all hover:border-pink-300 hover:text-pink-600 active:scale-95 md:py-2.5"
+										class="btn-chip-nominal"
 										onclick={s.handleSetTemplateNominal(10000)}>+ Rp 10.000</button
 									>
 									<button
 										type="button"
-										class="w-full cursor-pointer rounded-full border border-slate-200/90 bg-white py-2 text-xs font-bold text-slate-700 shadow-xs transition-all hover:border-pink-300 hover:text-pink-600 active:scale-95 md:py-2.5"
+										class="btn-chip-nominal"
 										onclick={s.handleSetTemplateNominal(20000)}>+ Rp 20.000</button
 									>
 									<button
 										type="button"
-										class="w-full cursor-pointer rounded-full border border-slate-200/90 bg-white py-2 text-xs font-bold text-slate-700 shadow-xs transition-all hover:border-pink-300 hover:text-pink-600 active:scale-95 md:py-2.5"
+										class="btn-chip-nominal"
 										onclick={s.handleSetTemplateNominal(50000)}>+ Rp 50.000</button
 									>
 									<button
 										type="button"
-										class="w-full cursor-pointer rounded-full border border-slate-200/90 bg-white py-2 text-xs font-bold text-slate-700 shadow-xs transition-all hover:border-pink-300 hover:text-pink-600 active:scale-95 md:py-2.5"
+										class="btn-chip-nominal"
 										onclick={s.handleSetTemplateNominal(100000)}>+ Rp 100.000</button
 									>
 									<button
 										type="button"
-										class="w-full cursor-pointer rounded-full border border-slate-200/90 bg-white py-2 text-xs font-bold text-slate-700 shadow-xs transition-all hover:border-pink-300 hover:text-pink-600 active:scale-95 md:py-2.5"
+										class="btn-chip-nominal"
 										onclick={s.handleSetTemplateNominal(200000)}>+ Rp 200.000</button
 									>
 								</div>

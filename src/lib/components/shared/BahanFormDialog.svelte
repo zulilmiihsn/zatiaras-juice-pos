@@ -121,12 +121,7 @@
 					Kelola master bahan baku dan biaya pembelian
 				</p>
 			</div>
-			<button
-				type="button"
-				class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-pink-50 text-pink-500 transition-all hover:bg-pink-100 hover:text-pink-700 active:scale-90"
-				onclick={onClose}
-				aria-label="Tutup modal"
-			>
+			<button type="button" class="btn-icon-pink" onclick={onClose} aria-label="Tutup modal">
 				<X class="h-4 w-4" />
 			</button>
 		</div>
@@ -480,20 +475,10 @@
 		</div>
 	{:else}
 		<div class="flex shrink-0 gap-3 border-t border-slate-100 bg-white p-5">
-			<button
-				type="submit"
-				form={formId}
-				class="flex-1 cursor-pointer rounded-full bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 text-xs font-bold text-white shadow-md shadow-pink-500/25 transition-all hover:opacity-95 active:scale-95"
-			>
+			<button type="submit" form={formId} class="btn-modal-primary">
 				{submitLabel}
 			</button>
-			<button
-				type="button"
-				class="flex-1 cursor-pointer rounded-full border border-slate-200/90 bg-white py-3 text-xs font-bold text-slate-700 transition-all hover:bg-slate-50 active:scale-95"
-				onclick={onClose}
-			>
-				Batal
-			</button>
+			<button type="button" class="btn-modal-secondary" onclick={onClose}> Batal </button>
 		</div>
 	{/if}
 </AppModal>

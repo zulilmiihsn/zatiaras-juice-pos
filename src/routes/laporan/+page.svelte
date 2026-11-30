@@ -117,10 +117,7 @@
 		</div>
 	</PageHeader>
 
-	<main
-		aria-label="Halaman laporan keuangan"
-		class="page-content relative z-20 -mt-6 min-h-0 w-full max-w-full flex-1 overflow-x-hidden px-4 pb-24 md:pb-28"
-	>
+	<main aria-label="Halaman laporan keuangan" class="page-content page-sheet-body">
 		<div class="mx-auto flex w-full max-w-5xl flex-1 flex-col pb-8 md:pb-12">
 			<!-- Ringkasan Keuangan (Laba Bersih, Pemasukan, Pengeluaran) -->
 			<LaporanSummaryCards
@@ -177,9 +174,7 @@
 >
 	<div class="mb-5 flex items-center justify-between border-b border-pink-100/70 pb-3.5">
 		<div class="flex items-center gap-3">
-			<div
-				class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-200/80 bg-gradient-to-br from-pink-600 via-pink-500 to-rose-500 text-white shadow-sm shadow-pink-500/20"
-			>
+			<div class="icon-badge-gradient">
 				<Calendar class="h-4.5 w-4.5 stroke-[2.2]" />
 			</div>
 			<div>
@@ -189,7 +184,7 @@
 		</div>
 		<button
 			type="button"
-			class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-pink-50 text-pink-500 transition-colors hover:bg-pink-100 hover:text-pink-700 active:scale-95"
+			class="btn-icon-pink"
 			onclick={() => (s.showDatePicker = false)}
 			aria-label="Tutup date picker"
 		>
@@ -238,9 +233,7 @@
 >
 	<div class="mb-5 flex items-center justify-between border-b border-pink-100/70 pb-3.5">
 		<div class="flex items-center gap-3">
-			<div
-				class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-200/80 bg-gradient-to-br from-pink-600 via-pink-500 to-rose-500 text-white shadow-sm shadow-pink-500/20"
-			>
+			<div class="icon-badge-gradient">
 				<Calendar class="h-4.5 w-4.5 stroke-[2.2]" />
 			</div>
 			<div>
@@ -250,7 +243,7 @@
 		</div>
 		<button
 			type="button"
-			class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-pink-50 text-pink-500 transition-colors hover:bg-pink-100 hover:text-pink-700 active:scale-95"
+			class="btn-icon-pink"
 			onclick={() => (s.showEndDatePicker = false)}
 			aria-label="Tutup end date picker"
 		>

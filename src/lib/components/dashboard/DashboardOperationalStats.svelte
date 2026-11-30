@@ -39,9 +39,7 @@
 	</div>
 	<div class="grid grid-cols-2 gap-3 sm:grid-cols-2">
 		<!-- Card 1: Rata-rata per Transaksi -->
-		<div
-			class="soft-float-card flex flex-col justify-between p-3.5 transition-all duration-200 hover:shadow-md active:scale-[0.99] sm:p-4.5"
-		>
+		<div class="soft-float-card stat-tile-card">
 			<div class="flex items-center justify-between">
 				<span class="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
 					Rata-Rata Nota
@@ -63,9 +61,7 @@
 		</div>
 
 		<!-- Card 2: Volume Cup per Nota -->
-		<div
-			class="soft-float-card flex flex-col justify-between p-3.5 transition-all duration-200 hover:shadow-md active:scale-[0.99] sm:p-4.5"
-		>
+		<div class="soft-float-card stat-tile-card">
 			<div class="flex items-center justify-between">
 				<span class="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
 					Volume Cup
@@ -86,9 +82,7 @@
 		</div>
 
 		<!-- Card 3: Jam Paling Ramai -->
-		<div
-			class="soft-float-card flex flex-col justify-between p-3.5 transition-all duration-200 hover:shadow-md active:scale-[0.99] sm:p-4.5"
-		>
+		<div class="soft-float-card stat-tile-card">
 			<div class="flex items-center justify-between">
 				<span class="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
 					Jam Ramai
@@ -108,9 +102,7 @@
 		</div>
 
 		<!-- Card 4: Rasio Pembayaran (QRIS vs Tunai) -->
-		<div
-			class="soft-float-card flex flex-col justify-between p-3.5 transition-all duration-200 hover:shadow-md active:scale-[0.99] sm:p-4.5"
-		>
+		<div class="soft-float-card stat-tile-card">
 			<div class="flex items-center justify-between">
 				<span class="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
 					Metode Bayar

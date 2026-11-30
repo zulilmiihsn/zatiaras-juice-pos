@@ -96,7 +96,7 @@
 				<input
 					type="text"
 					aria-label="Cari bahan baku"
-					class="min-h-[44px] w-full rounded-full border border-slate-200/80 bg-white/95 py-2.5 pr-4 pl-10 text-sm text-slate-900 shadow-xs backdrop-blur-md transition-all duration-200 outline-none placeholder:text-slate-400 focus:border-pink-500 focus:ring-4 focus:ring-pink-500/20 md:text-base"
+					class="search-input-pill"
 					placeholder="Cari bahan baku, buah, kemasan..."
 					bind:value={searchBahan}
 				/>

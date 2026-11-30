@@ -346,7 +346,7 @@ test('AI update binds displayed live revision; valid once, stale409, cancel and 
 			const forged = await service.applyRecommendations([rec], {
 				recommendations: [rec],
 				updates: {}
-			});
+			} as unknown as Parameters<typeof service.applyRecommendations>[1]);
 			const cancelled = await service.prepareRecommendations([rec]);
 			service.cancelConsent(cancelled);
 			const afterCancel = await service.applyRecommendations([rec], cancelled);

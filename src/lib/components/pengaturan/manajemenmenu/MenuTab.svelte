@@ -108,9 +108,7 @@
 					{/each}
 				</div>
 			{:else if filteredMenus.length === 0}
-				<div
-					class="pointer-events-none flex min-h-[40dvh] flex-col items-center justify-center py-12 text-center"
-				>
+				<div class="empty-state-center">
 					<div
 						class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-pink-500 shadow-xs ring-1 ring-slate-200/60"
 					>
