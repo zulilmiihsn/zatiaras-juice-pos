@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 /**
- * Realtime Fanout & Multi-Subscriber Invariant Verification (RT-001 / QA-002)
+ * Realtime Fanout & Multi-Subscriber Invariant Verification
  */
 
 type RealtimeCallback = (data: unknown) => void;

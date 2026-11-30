@@ -67,7 +67,6 @@ class MemoryCache {
 		const entry = this.cache.get(key);
 		if (!entry) return null;
 
-		// Check if expired
 		if (Date.now() - entry.timestamp > entry.ttl) {
 			this.cache.delete(key);
 			return null;
@@ -155,7 +154,6 @@ class IndexedDBCache {
 		try {
 			const entry = await getCache(key, cacheStore);
 			if (!entry) return null;
-			// Check if expired
 			if (Date.now() - entry.timestamp > entry.ttl) {
 				await delCache(key, cacheStore);
 				return null;

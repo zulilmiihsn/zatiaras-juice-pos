@@ -1,8 +1,6 @@
 /**
- * ⚖️ UNIT CONVERSION & MEASUREMENT ENGINE (F&B / JUICE POS)
- *
- * Mendukung konversi presisi antara satuan beli/kulakan grosir
- * dan satuan resep/takaran saji (gram, kg, ml, liter, sdm, sdt, pump, pcs, pack, dll).
+ * Engine konversi satuan beli/kulakan grosir ke satuan resep/takaran saji
+ * (gram, kg, ml, liter, sdm, sdt, pump, pcs, pack, dll).
  */
 
 export type UnitCategory = 'berat' | 'cairan' | 'kemasan' | 'unit';
