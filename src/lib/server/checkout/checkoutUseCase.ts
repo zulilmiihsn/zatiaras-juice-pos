@@ -41,6 +41,7 @@ import {
 	checkoutItemCountError,
 	normalizeMoney,
 	normalizePaymentMethod,
+	roundMoney,
 	sanitizeShortText,
 	summarizeD1Meta,
 	uniqueStrings
@@ -307,7 +308,7 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 
 	const totalAmount = items.reduce((sum, item) => sum + item.nominal, 0);
 	const totalQty = items.reduce((sum, item) => sum + item.jumlah, 0);
-	const totalHpp = items.reduce((sum, item) => sum + (item.nominal_hpp || 0), 0);
+	const totalHpp = roundMoney(items.reduce((sum, item) => sum + (item.nominal_hpp || 0), 0));
 	if (totalAmount !== normalizeMoney(quote.total_amount) || totalQty !== quote.total_qty) {
 		fail(409, 'Total quote berubah. Verifikasi ulang pembayaran.');
 	}

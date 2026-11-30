@@ -14,7 +14,13 @@ import {
 // OpenRouter / AI Model configuration (env). Daftar fallback model,
 // timeout, dan retry dimiliki $lib/server/aiGateway; orkestrasi AI di aiChatUseCase.
 // Env dibaca di route (modul use case bebas $env agar suite unit tsx jalan).
-const OPENROUTER_API_URL = env.AI_BASE_URL || 'https://openrouter.ai/api/v1/chat/completions';
+function getOpenRouterApiUrl(platform: App.Platform | undefined): string {
+	return (
+		((platform?.env as Record<string, unknown> | undefined)?.AI_BASE_URL as string) ||
+		env.AI_BASE_URL ||
+		'https://openrouter.ai/api/v1/chat/completions'
+	);
+}
 
 function getOpenRouterApiKey(platform: App.Platform | undefined): string | undefined {
 	return (
@@ -67,7 +73,7 @@ export const POST: RequestHandler = async (event) => {
 		const deps = {
 			apiKey: getOpenRouterApiKey(event.platform) || '',
 			model: getOpenRouterModel(event.platform),
-			url: OPENROUTER_API_URL,
+			url: getOpenRouterApiUrl(event.platform),
 			clientSignal: event.request.signal
 		};
 		const result = await handleAnalyzeTransaction(event.platform, branch, body, deps);
@@ -84,7 +90,7 @@ export const POST: RequestHandler = async (event) => {
 		deps: {
 			apiKey: getOpenRouterApiKey(event.platform) || '',
 			model: getOpenRouterModel(event.platform),
-			url: OPENROUTER_API_URL
+			url: getOpenRouterApiUrl(event.platform)
 		},
 		chatModel: getOpenRouterModel(event.platform),
 		clientSignal: event.request.signal

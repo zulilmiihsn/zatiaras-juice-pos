@@ -41,6 +41,72 @@ export function selectRecipe<T extends { porsi?: string | null }>(all: T[], jumb
 	return regular.length ? regular : all;
 }
 
+/**
+ * Serialize JSON array within maxLength while always returning syntactically valid JSON
+ * (never slicing mid-string).
+ */
+function serializeBoundedArrayJson(items: unknown[], maxLength: number): string {
+	const full = JSON.stringify(items);
+	if (full.length <= maxLength) return full;
+	const kept: unknown[] = [];
+	for (const item of items) {
+		const candidate = JSON.stringify([...kept, item]);
+		if (candidate.length > maxLength) break;
+		kept.push(item);
+	}
+	return JSON.stringify(kept);
+}
+
+/**
+ * Serialize HPP snapshot object within maxLength while keeping valid JSON.
+ */
+function serializeBoundedHppSnapshot(
+	payload: {
+		product_id: string | null;
+		product_name: string;
+		porsi: 'jumbo' | 'reguler';
+		jumlah: number;
+		hpp_per_item: number;
+		nominal_hpp: number;
+		ingredients: Array<{
+			bahan_id: string;
+			nama: string;
+			satuan: string;
+			jumlah_per_item: number;
+			biaya_per_satuan: number;
+		}>;
+	},
+	maxLength: number
+): string {
+	const full = JSON.stringify(payload);
+	if (full.length <= maxLength) return full;
+	const keptIngredients: typeof payload.ingredients = [];
+	for (const ingredient of payload.ingredients) {
+		const candidate = JSON.stringify({
+			...payload,
+			ingredients: [...keptIngredients, ingredient],
+			truncated: true
+		});
+		if (candidate.length > maxLength) break;
+		keptIngredients.push(ingredient);
+	}
+	const bounded = JSON.stringify({
+		...payload,
+		ingredients: keptIngredients,
+		truncated: true
+	});
+	if (bounded.length <= maxLength) return bounded;
+	return JSON.stringify({
+		product_id: payload.product_id,
+		porsi: payload.porsi,
+		jumlah: payload.jumlah,
+		hpp_per_item: payload.hpp_per_item,
+		nominal_hpp: payload.nominal_hpp,
+		ingredients: [],
+		truncated: true
+	});
+}
+
 export function computeItemFinancials(params: ComputeItemParams): ComputedTransactionItem {
 	const {
 		input,
@@ -70,12 +136,20 @@ export function computeItemFinancials(params: ComputeItemParams): ComputedTransa
 
 	let productName: string;
 	let productPrice: number;
-	let hppSnapshot: string | null = null;
+	let isJumbo = false;
 	let hppAmount = 0;
+	let hasTrackedHpp = false;
+	const hppIngredients: Array<{
+		bahan_id: string;
+		nama: string;
+		satuan: string;
+		jumlah_per_item: number;
+		biaya_per_satuan: number;
+	}> = [];
 
 	if (productId) {
 		const product = productsById.get(productId)!;
-		const isJumbo = (item.porsi || '').toLowerCase() === 'jumbo';
+		isJumbo = (item.porsi || '').toLowerCase() === 'jumbo';
 		const defaultPrice = isJumbo ? (product.harga_jumbo ?? product.harga) : product.harga;
 		const rawName = input.pricingSnapshot?.product_name ?? product.nama;
 		const cleanBaseName = rawName.replace(/\s*\((?:Jumbo|Reguler)\)/gi, '').trim();
@@ -99,32 +173,24 @@ export function computeItemFinancials(params: ComputeItemParams): ComputedTransa
 			if (!recipe.length) {
 				throw new CheckoutDomainError(409, `Resep bahan belum diatur untuk ${productName}`);
 			}
-			const hppIngredients = recipe.map((ingredient) => {
+			hasTrackedHpp = true;
+			for (const ingredient of recipe) {
 				const deductionQty = Number(
 					ingredient.jumlah_dasar_per_item ?? ingredient.jumlah_per_item ?? 0
 				);
-				return {
+				hppIngredients.push({
 					bahan_id: ingredient.bahan_id,
 					nama: ingredient.bahan_name,
 					satuan: ingredient.satuan,
 					jumlah_per_item: normalizeCost(deductionQty),
 					biaya_per_satuan: normalizeCost(ingredient.biaya_per_satuan)
-				};
-			});
+				});
+			}
 			const hppPerItem = hppIngredients.reduce(
 				(sum, ingredient) => sum + ingredient.jumlah_per_item * ingredient.biaya_per_satuan,
 				0
 			);
 			hppAmount = roundMoney(hppPerItem * jumlah);
-			hppSnapshot = JSON.stringify({
-				product_id: productId,
-				product_name: productName,
-				porsi: isJumbo ? 'jumbo' : 'reguler',
-				jumlah,
-				hpp_per_item: roundMoney(hppPerItem),
-				nominal_hpp: hppAmount,
-				ingredients: hppIngredients
-			}).slice(0, 4096);
 			for (const ingredient of inventoryApplication === 'apply' ? recipe : []) {
 				const current = ingredientDeductions.get(ingredient.bahan_id) || {
 					nama: ingredient.bahan_name,
@@ -150,11 +216,20 @@ export function computeItemFinancials(params: ComputeItemParams): ComputedTransa
 	if (ingredientTrackingAvailable && addOns.length > 0) {
 		for (const addOn of addOns) {
 			const row = addOnsById.get(String(addOn.id));
-			if (row?.bahan_id && Number(row.jumlah_dasar_per_item ?? row.jumlah_bahan ?? 0) > 0) {
-				const deductionQty = Number(row.jumlah_dasar_per_item ?? row.jumlah_bahan ?? 0);
-				const unitCost = Number(row.bahan_biaya_per_satuan || 0);
+			const rawDeductionQty = Number(row?.jumlah_dasar_per_item ?? row?.jumlah_bahan ?? 0);
+			if (row?.bahan_id && Number.isFinite(rawDeductionQty) && rawDeductionQty > 0) {
+				const deductionQty = normalizeCost(rawDeductionQty);
+				const unitCost = Math.max(0, normalizeCost(row.bahan_biaya_per_satuan || 0));
 				const addOnHpp = roundMoney(deductionQty * unitCost * jumlah);
-				hppAmount += addOnHpp;
+				hppAmount = roundMoney(hppAmount + addOnHpp);
+				hasTrackedHpp = true;
+				hppIngredients.push({
+					bahan_id: String(row.bahan_id),
+					nama: `+ ${row.bahan_nama || row.nama}`,
+					satuan: row.bahan_satuan || row.satuan_resep || 'gram',
+					jumlah_per_item: deductionQty,
+					biaya_per_satuan: unitCost
+				});
 
 				if (inventoryApplication === 'apply') {
 					const current = ingredientDeductions.get(String(row.bahan_id)) || {
@@ -172,6 +247,21 @@ export function computeItemFinancials(params: ComputeItemParams): ComputedTransa
 		}
 	}
 
+	const hppSnapshot = hasTrackedHpp
+		? serializeBoundedHppSnapshot(
+				{
+					product_id: productId,
+					product_name: productName,
+					porsi: isJumbo ? 'jumbo' : 'reguler',
+					jumlah,
+					hpp_per_item: jumlah > 0 ? roundMoney(hppAmount / jumlah) : 0,
+					nominal_hpp: hppAmount,
+					ingredients: hppIngredients
+				},
+				4096
+			)
+		: null;
+
 	const unitPrice = productPrice + addOnTotal;
 	return {
 		id: crypto.randomUUID(),
@@ -184,7 +274,7 @@ export function computeItemFinancials(params: ComputeItemParams): ComputedTransa
 		product_name: productName,
 		harga_dasar: productPrice,
 		total_tambahan: addOnTotal,
-		snapshot_tambahan: addOnSnapshot.length ? JSON.stringify(addOnSnapshot).slice(0, 2048) : null,
+		snapshot_tambahan: addOnSnapshot.length ? serializeBoundedArrayJson(addOnSnapshot, 2048) : null,
 		gula,
 		es,
 		catatan,

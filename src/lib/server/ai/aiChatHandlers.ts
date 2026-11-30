@@ -144,7 +144,16 @@ export async function handleAnalyzeTransaction(
 				recommendations: analysis.recommendations
 			}
 		};
-	} catch {
+	} catch (error) {
+		if (error instanceof AiGatewayError) {
+			console.error('[aichat:analyze]', error.code, redactForLog(error.message));
+			return fail(publicAiErrorStatus(error), {
+				success: false,
+				error: publicAiErrorMessage(error),
+				code: error.code === 'PAID_AI_REFUSED' ? 'SERVICE_UNAVAILABLE' : 'SERVER_ERROR'
+			});
+		}
+		console.error('[aichat:analyze]', redactForLog(error));
 		return fail(500, {
 			success: false,
 			error: 'Terjadi kesalahan saat menganalisis transaksi',
