@@ -1,15 +1,12 @@
 <script lang="ts">
 	import { isOwnerRole, isKasirRole, isStaffRole } from '$lib/utils/roles';
 	import '../app.css';
-	import Topbar from '$lib/components/shared/TopBar.svelte';
 	import AppNav from '$lib/components/shared/AppNav.svelte';
 	import PwaUpdateBanner from '$lib/components/shared/PwaUpdateBanner.svelte';
 	import { page } from '$app/state';
 	import { browser } from '$app/environment';
 	import { onMount, onDestroy, untrack, type Snippet } from 'svelte';
 	import { goto, invalidateAll, onNavigate } from '$app/navigation';
-	import Download from '@lucide/svelte/icons/download';
-	import { posGridView } from '$lib/stores/posGridView.svelte';
 	import { userRole, userProfile } from '$lib/stores/userRole.svelte';
 	import { transactionService } from '$lib/services/transactionService';
 	import PinModal from '$lib/components/shared/PinModal.svelte';

@@ -8,7 +8,6 @@
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import { userRole } from '$lib/stores/userRole.svelte';
-	import DropdownSheet from '$lib/components/shared/DropdownSheet.svelte';
 	import { createToastManager } from '$lib/utils/ui';
 	import { ErrorHandler } from '$lib/utils/errorHandling';
 	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
@@ -37,7 +36,6 @@
 
 	let showDetailModal = $state(false);
 	let selectedTransaksi = $state<HistoryItem | null>(null);
-	let showDropdownPayment = $state(false);
 	const paymentOptions = [
 		{ value: 'tunai', label: 'Tunai' },
 		{ value: 'qris', label: 'QRIS/Non-Tunai' }

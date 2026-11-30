@@ -11,7 +11,6 @@
 	import Scale from '@lucide/svelte/icons/scale';
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Info from '@lucide/svelte/icons/info';
 	import Save from '@lucide/svelte/icons/save';
 	import { formatRupiah, handleRupiahInput } from '$lib/utils/currency';
@@ -19,12 +18,12 @@
 
 	let {
 		hppForm = $bindable(),
-		hppSettings,
+		hppSettings: _hppSettings,
 		menus,
 		getOverheadMonthly,
-		getOverheadPerItem,
+		getOverheadPerItem: _getOverheadPerItem,
 		getProductRecipeCost,
-		getProductHpp,
+		getProductHpp: _getProductHpp,
 		getProductMargin,
 		addHppExpenseItem,
 		removeHppExpenseItem,
@@ -508,7 +507,7 @@
 
 					<!-- Dynamic Expenses List -->
 					<div class="flex flex-col gap-3">
-						{#each hppForm.rincian_biaya as item, idx (item.id)}
+						{#each hppForm.rincian_biaya as item (item.id)}
 							<div
 								class="group flex flex-col items-stretch gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3 transition-all hover:border-pink-200 hover:bg-white hover:shadow-2xs sm:flex-row sm:items-center sm:p-3.5"
 							>

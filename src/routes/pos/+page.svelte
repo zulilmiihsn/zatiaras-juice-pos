@@ -76,7 +76,7 @@
 					onclick={s.handleSelectCategoryAll}>Semua</button
 				>
 				{#if (s.categories ?? []).length === 0 && s.pos.isLoadingProducts}
-					{#each Array(4) as _, i}
+					{#each Array(4) as _, _i}
 						<div
 							class="h-[44px] min-w-[96px] shrink-0 animate-pulse rounded-full bg-white/80"
 						></div>
