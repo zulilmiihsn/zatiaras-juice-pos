@@ -40,19 +40,21 @@ async function readDownload(download: import('@playwright/test').Download): Prom
 // Wait for hydration before changing dates; SSR controls do not yet own state.
 async function openArchiveConfirm(page: Page) {
 	await page.goto('/pengaturan/pemilik/arsip');
-	await expect(page.getByRole('button', { name: 'Periksa Periode Arsip' })).toBeVisible({
+	await expect(page.getByRole('button', { name: 'Tinjau periode' })).toBeVisible({
 		timeout: 60_000
 	});
 	await expect(page.locator('.page-content[data-hydrated="true"]')).toBeVisible();
 	await page.locator('#thn').selectOption('2024');
-	await expect(page.getByLabel('Tanggal mulai')).toHaveValue('2024-01-01');
-	await expect(page.getByLabel('Tanggal akhir')).toHaveValue('2024-12-31');
-	await page.getByRole('button', { name: 'Periksa Periode Arsip' }).click();
+	await expect(page.getByLabel('Tanggal mulai')).toHaveCount(0);
+	await expect(page.getByLabel('Tanggal akhir')).toHaveCount(0);
+	await expect(page.getByText('Rentang: 2024-01-01 sampai 2024-12-31 (WITA)')).toBeVisible();
+	await page.getByRole('button', { name: 'Tinjau periode' }).click();
 	await expect(page.getByText(/Periode.*sampai.*WITA/)).toBeVisible({ timeout: 10_000 });
+	await expect(page.getByRole('heading', { name: 'Tinjau arsip' })).toBeFocused();
 	await expect(page.locator('#archive-confirm-retention')).toContainText('24 jam setelah diunggah');
-	await expect(page.getByRole('button', { name: 'Ya, Lanjutkan' })).toHaveAccessibleDescription(
-		/hilang permanen/
-	);
+	await expect(
+		page.getByRole('button', { name: 'Arsipkan transaksi' })
+	).toHaveAccessibleDescription(/hilang permanen/);
 }
 
 // Tutup sesi toko seed agar prekondisi arsip lolos.
@@ -104,15 +106,21 @@ test('archive retry download returns identical bytes', async ({ page }) => {
 	await seedOldRow(page, 'dl-seed-1', 12000);
 	await openArchiveConfirm(page);
 	await page.getByRole('button', { name: 'Batal', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Tinjau periode' })).toBeFocused();
+	await page.getByLabel('Periode', { exact: true }).selectOption('custom');
 	await page.getByLabel('Tanggal mulai').fill('2024-06-01');
 	await page.getByLabel('Tanggal akhir').fill('2024-06-01');
-	await page.getByRole('button', { name: 'Periksa Periode Arsip' }).click();
+	await page.getByRole('button', { name: 'Tinjau periode' }).click();
 	await expect(page.getByText(/Periode.*2024-06-01 sampai 2024-06-01/)).toBeVisible();
 	for (const width of [390, 1280]) {
 		await page.setViewportSize({ width, height: 844 });
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
 			true
 		);
+		for (const name of ['Batal', 'Arsipkan transaksi']) {
+			const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+			expect(box?.height).toBeGreaterThanOrEqual(44);
+		}
 		await page.screenshot({
 			path: test.info().outputPath(`archive-period-${width}.png`),
 			fullPage: true
@@ -125,7 +133,7 @@ test('archive retry download returns identical bytes', async ({ page }) => {
 	const nativeDownload = page.waitForResponse((response) =>
 		response.url().includes('/api/archive/download?')
 	);
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	const committedResponse = await committed;
 	expect(committedResponse.request().postDataJSON()).toEqual({
 		from: '2024-06-01',
@@ -157,14 +165,14 @@ test('lost response recovers via resumed download', async ({ page }) => {
 	await closeOpenSession(page);
 	await seedOldRow(page, 'dl-seed-2', 13000);
 	await openArchiveConfirm(page);
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	await expect(page.getByText(/baris.*berhasil diarsipkan/).first()).toBeVisible({
 		timeout: 120000
 	});
 
 	await page.reload();
 	await openArchiveConfirm(page);
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	await expect(page.getByText(/baris.*berhasil diarsipkan/).first()).toBeVisible({
 		timeout: 120000
 	});
@@ -185,7 +193,7 @@ test('failed download is labeled failed, not downloaded', async ({ page }) => {
 		initialDownloadAttempts++;
 		return route.abort();
 	});
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	await expect(page.getByText(/baris.*berhasil diarsipkan/).first()).toBeVisible({
 		timeout: 120000
 	});
@@ -302,7 +310,7 @@ test('archive auto-continues partial calls and downloads every part', async ({ p
 		await route.fulfill({ body: JSON.stringify({ job: jobId }), contentType: 'application/json' });
 	});
 	await openArchiveConfirm(page);
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	await expect(page.getByText('3500 baris', { exact: false })).toBeVisible({ timeout: 60_000 });
 	expect(calls).toBe(3);
 	expect(downloaded).toEqual(['j1', 'j2', 'j3', 'j4']);
@@ -335,7 +343,7 @@ test('archive mid-loop failure keeps archived parts visible', async ({ page }) =
 		route.fulfill({ body: '{}', contentType: 'application/json' })
 	);
 	await openArchiveConfirm(page);
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	await expect(page.getByText('2000 baris', { exact: false })).toBeVisible({ timeout: 60_000 });
 	await expect(
 		page.getByRole('alert').filter({ hasText: 'Lease arsip sedang dipakai.' })

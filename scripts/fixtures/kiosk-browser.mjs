@@ -129,11 +129,27 @@ export async function exerciseKioskBrowser({
 			await page.getByPlaceholder('Masukkan password').fill(password);
 			await page.getByRole('button', { name: 'Masuk', exact: true }).click();
 			await expect(page).toHaveURL(origin + '/');
+			let mode = { shift: 'closed', pending: 2, paused: false };
+			await page.route('**/api/perangkat-kasir', (route) =>
+				route.request().method() === 'GET' ? route.fulfill({ json: mode }) : route.continue()
+			);
 			await page.goto(origin + '/pengaturan');
-			await expect(page.getByRole('region', { name: 'Mode cadangan kasir' })).toBeVisible();
+			const card = page.getByRole('region', { name: 'Mode cadangan kasir' });
+			await expect(card.getByText('Aktif', { exact: true })).toBeVisible();
+			await expect(card.getByText('Tutup', { exact: true })).toBeVisible();
+			await expect(card.getByText('2', { exact: true })).toBeVisible();
+			await expect(card.getByRole('button', { name: 'Aktifkan mode cadangan' })).toHaveCount(0);
+			const refresh = card.getByRole('button', { name: 'Periksa status', exact: true });
+			mode = { shift: 'uninitialized', pending: 0, paused: false };
+			await refresh.click();
+			await expect(card.getByRole('button', { name: 'Aktifkan mode cadangan' })).toBeDisabled();
+			mode = { shift: 'closed', pending: 0, paused: true };
+			await refresh.click();
+			await expect(card.getByText('Dijeda', { exact: true })).toBeVisible();
+			await expect(card.getByRole('button', { name: 'Aktifkan mode cadangan' })).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Daftarkan HP ini' })).toHaveCount(0);
-			await page.getByText('Pengaturan mode cadangan', { exact: true }).click();
-			await page.getByText('Pemeliharaan', { exact: true }).click();
+			await card.getByText('Pemeliharaan', { exact: true }).click();
+			await expect(card.getByRole('button', { name: 'Perbarui katalog kios' })).toBeVisible();
 			await expect(page.getByRole('button', { name: 'Kembali ke kasir lama' })).toHaveCount(0);
 			const csrf = await page.request.get(origin + '/api/csrf');
 			expect(csrf.ok()).toBe(true);

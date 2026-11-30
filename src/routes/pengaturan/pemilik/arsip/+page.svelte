@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import HeaderBackButton from '$lib/components/shared/HeaderBackButton.svelte';
@@ -11,7 +11,7 @@
 	import { formatDateYmdWita } from '$lib/utils/dateTime';
 
 	const archiveExpiryWarning =
-		'Di produksi, arsip cloud dapat terhapus otomatis mulai 24 jam setelah diunggah. Unduh dan simpan semua file sebelum batas itu. Tanpa salinan, detail transaksi yang sudah keluar dari database aktif bisa hilang permanen.';
+		'Arsip cloud produksi bisa terhapus otomatis mulai 24 jam setelah diunggah. Unduh dan simpan semua file sebelum batas itu. Detail transaksi yang sudah keluar dari database aktif bisa hilang permanen tanpa salinan.';
 	const today = formatDateYmdWita(new Date());
 	const currentYear = Number(today.slice(0, 4));
 	const years = Array.from({ length: currentYear - 2019 }, (_, i) => currentYear - i);
@@ -28,6 +28,8 @@
 	} | null>(null);
 	let previewError = $state('');
 	let previewLoading = $state(false);
+	let reviewHeading = $state<HTMLHeadingElement>();
+	let reviewButton = $state<HTMLButtonElement>();
 	const validRange = $derived(Boolean(from && through && from <= through && through <= today));
 	function changePeriod() {
 		preview = null;
@@ -49,6 +51,8 @@
 			if (selected !== `${from}/${through}` || destroyed) return;
 			preview = data;
 			showConfirm = true;
+			await tick();
+			reviewHeading?.focus();
 		} catch (error) {
 			previewError = error instanceof Error ? error.message : 'Gagal memeriksa periode arsip';
 		} finally {
@@ -57,6 +61,11 @@
 	}
 	let loading = $state(false);
 	let showConfirm = $state(false);
+	async function cancelReview() {
+		showConfirm = false;
+		await tick();
+		reviewButton?.focus();
+	}
 	let result = $state<{
 		ok: boolean;
 		count: number;
@@ -209,7 +218,7 @@
 			<div class="soft-float-card p-5">
 				<div class="mb-3 flex items-center gap-3">
 					<div
-						class="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600"
+						class="flex h-11 w-11 items-center justify-center rounded-2xl bg-pink-50 text-pink-600"
 					>
 						<Archive class="h-6 w-6 stroke-[2.2]" />
 					</div>
@@ -218,25 +227,15 @@
 						<p class="text-xs text-slate-400">Simpan detail transaksi sebagai arsip JSON</p>
 					</div>
 				</div>
-				<ul class="space-y-1.5 text-xs text-slate-600">
-					<li class="flex gap-2">
-						<span class="font-bold text-emerald-500">•</span> Transaksi lama diunduh sebagai file
-						<b>.json</b> + disimpan ke cloud
-					</li>
-					<li class="flex gap-2">
-						<span class="font-bold text-emerald-500">•</span> Untuk pemulihan, simpan file unduhan di
-						luar aplikasi
-					</li>
-					<li class="flex gap-2">
-						<span class="font-bold text-emerald-500">•</span> Setelah itu dihapus dari database aktif
-						agar ruang lega
-					</li>
-					<li class="flex gap-2">
-						<span class="font-bold text-emerald-500">•</span> <b>Laporan & ringkasan</b> tetap utuh
-					</li>
+				<ul
+					class="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600 marker:text-pink-500"
+				>
+					<li>Detail transaksi dipindahkan dari database aktif ke file <strong>JSON</strong>.</li>
+					<li>Ringkasan laporan tetap tersedia.</li>
 				</ul>
-				<p class="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
-					{archiveExpiryWarning}
+				<p class="mt-4 rounded-xl bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
+					<strong>Simpan file sebelum 24 jam.</strong> Arsip cloud produksi bisa terhapus otomatis setelah
+					batas ini.
 				</p>
 			</div>
 
@@ -253,7 +252,7 @@
 					bind:value={period}
 					onchange={changePeriod}
 					disabled={!hydrated || loading || previewLoading}
-					class="mb-4 w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-base focus:border-emerald-500 focus:outline-none disabled:opacity-60"
+					class="mb-4 min-h-11 w-full rounded-xl border-2 border-pink-100 px-4 py-3 text-base focus:border-pink-500 focus:outline-none disabled:opacity-60"
 				>
 					{#each years as y}
 						<option value={String(y)}
@@ -262,50 +261,55 @@
 					{/each}
 					<option value="custom">Rentang tanggal sendiri</option>
 				</select>
-				<fieldset
-					disabled={loading || previewLoading}
-					class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
-				>
-					<div>
-						<label for="archive-from" class="mb-2 block text-xs font-bold text-slate-700"
-							>Tanggal mulai</label
-						>
-						<input
-							id="archive-from"
-							type="date"
-							min="2020-01-01"
-							max={through || today}
-							bind:value={from}
-							onchange={() => {
-								period = 'custom';
-								preview = null;
-								showConfirm = false;
-							}}
-							class="w-full min-w-0 rounded-xl border-2 border-pink-100 bg-pink-50/30 px-3 py-3 text-sm text-slate-800 outline-none focus:border-pink-500"
-						/>
-					</div>
-					<div>
-						<label for="archive-through" class="mb-2 block text-xs font-bold text-slate-700"
-							>Tanggal akhir</label
-						>
-						<input
-							id="archive-through"
-							type="date"
-							min={from || '2020-01-01'}
-							max={today}
-							bind:value={through}
-							onchange={() => {
-								period = 'custom';
-								preview = null;
-								showConfirm = false;
-							}}
-							class="w-full min-w-0 rounded-xl border-2 border-pink-100 bg-pink-50/30 px-3 py-3 text-sm text-slate-800 outline-none focus:border-pink-500"
-						/>
-					</div>
-				</fieldset>
-				<p class="mb-4 rounded-xl bg-pink-50 px-3 py-3 text-xs leading-relaxed text-pink-800">
-					Tutup sesi toko dan pastikan antrean offline seluruh perangkat cabang sudah tersinkron
-					sebelum mengarsipkan.
+				{#if period === 'custom'}
+					<fieldset
+						disabled={!hydrated || loading || previewLoading}
+						class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
+					>
+						<div>
+							<label for="archive-from" class="mb-2 block text-xs font-bold text-slate-700"
+								>Tanggal mulai</label
+							>
+							<input
+								id="archive-from"
+								type="date"
+								min="2020-01-01"
+								max={through || today}
+								bind:value={from}
+								onchange={() => {
+									period = 'custom';
+									preview = null;
+									showConfirm = false;
+								}}
+								class="w-full min-w-0 rounded-xl border-2 border-pink-100 bg-pink-50/30 px-3 py-3 text-sm text-slate-800 outline-none focus:border-pink-500"
+							/>
+						</div>
+						<div>
+							<label for="archive-through" class="mb-2 block text-xs font-bold text-slate-700"
+								>Tanggal akhir</label
+							>
+							<input
+								id="archive-through"
+								type="date"
+								min={from || '2020-01-01'}
+								max={today}
+								bind:value={through}
+								onchange={() => {
+									period = 'custom';
+									preview = null;
+									showConfirm = false;
+								}}
+								class="w-full min-w-0 rounded-xl border-2 border-pink-100 bg-pink-50/30 px-3 py-3 text-sm text-slate-800 outline-none focus:border-pink-500"
+							/>
+						</div>
+					</fieldset>
+				{:else}
+					<p class="mb-4 rounded-xl bg-pink-50 px-3 py-2 text-sm font-semibold text-slate-700">
+						Rentang: {from} sampai {through} (WITA)
+					</p>
+				{/if}
+				<p class="mb-4 text-sm leading-relaxed text-slate-600">
+					Sebelum mengarsipkan, tutup shift dan sinkronkan antrean offline di semua HP cabang.
 				</p>
 				{#if !validRange}<p role="alert" class="mb-3 text-xs text-rose-600">
 						Pilih tanggal awal dan akhir yang valid, paling lambat hari ini.
@@ -313,20 +317,32 @@
 				{#if previewError}<p role="alert" class="mb-3 text-xs text-rose-600">{previewError}</p>{/if}
 				{#if !showConfirm}
 					<button
+						bind:this={reviewButton}
 						onclick={reviewArchive}
 						disabled={!hydrated || loading || previewLoading || !validRange}
-						class="flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-r from-pink-600 to-rose-500 px-4 py-3 text-sm font-bold text-white shadow-md shadow-pink-500/20 transition-all hover:brightness-105 active:scale-98 disabled:opacity-50"
+						class="btn-brand-primary min-h-11 w-full gap-2 px-4 text-sm"
 					>
 						<Download class="h-4 w-4" />
 						{#if loading}
 							Mengarsipkan...
 						{:else}
-							{previewLoading ? 'Memeriksa periode…' : 'Periksa Periode Arsip'}
+							{previewLoading ? 'Memeriksa periode…' : 'Tinjau periode'}
 						{/if}
 					</button>
 				{:else}
-					<div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-center">
-						<p class="mb-3 text-xs text-amber-800">
+					<section
+						class="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4"
+						aria-labelledby="archive-review-title"
+					>
+						<h3
+							id="archive-review-title"
+							bind:this={reviewHeading}
+							tabindex="-1"
+							class="text-sm font-bold text-slate-900"
+						>
+							Tinjau arsip
+						</h3>
+						<p class="text-sm leading-relaxed text-slate-700">
 							Periode <b>{from} sampai {through} (WITA)</b>: {preview?.counts.buku_kas ?? 0} transaksi
 							dan {preview?.counts.transaksi_kasir ?? 0} detail kasir. Salinan diverifikasi di cloud sebelum
 							data aktif dihapus.
@@ -334,13 +350,13 @@
 									>Selesaikan {preview.pending_orders} pesanan Antrean terlebih dahulu.</span
 								>{/if}
 						</p>
-						<p id="archive-confirm-retention" class="mb-3 text-xs font-semibold text-amber-900">
+						<p id="archive-confirm-retention" class="text-sm leading-relaxed text-amber-900">
 							{archiveExpiryWarning}
 						</p>
 						<div class="flex gap-2">
 							<button
-								onclick={() => (showConfirm = false)}
-								class="flex-1 cursor-pointer rounded-lg border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+								onclick={cancelReview}
+								class="btn-brand-secondary min-h-11 flex-1 px-3 text-sm"
 							>
 								Batal
 							</button>
@@ -348,12 +364,12 @@
 								onclick={doArchive}
 								aria-describedby="archive-confirm-retention"
 								disabled={!preview || preview.pending_orders > 0}
-								class="flex-1 cursor-pointer rounded-lg bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-700"
+								class="min-h-11 flex-1 cursor-pointer rounded-xl bg-red-700 px-3 text-sm font-bold text-white hover:bg-red-800 focus-visible:ring-2 focus-visible:ring-red-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
 							>
-								Ya, Lanjutkan
+								Arsipkan transaksi
 							</button>
 						</div>
-					</div>
+					</section>
 				{/if}
 			</div>
 		</div>
@@ -391,7 +407,7 @@
 										onclick={() =>
 											downloadJob(result?.job_id as string, result?.filename || 'arsip.json')}
 										disabled={downloadState === 'downloading'}
-										class="cursor-pointer rounded-full bg-emerald-600 px-4 py-2 text-xs font-black text-white transition-all hover:bg-emerald-700 active:scale-95 disabled:opacity-50"
+										class="btn-brand-primary min-h-11 px-4 text-sm"
 									>
 										{downloadState === 'downloading'
 											? 'Mengunduh…'
@@ -415,7 +431,7 @@
 											type="button"
 											onclick={() => downloadJob(part.jobId, part.filename)}
 											disabled={downloadState === 'downloading'}
-											class="cursor-pointer rounded-full bg-white px-3 py-1.5 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200 transition-all hover:bg-emerald-100 active:scale-95 disabled:opacity-50"
+											class="btn-brand-secondary min-h-11 max-w-full px-3 text-sm break-all"
 										>
 											Unduh {part.filename}
 										</button>
