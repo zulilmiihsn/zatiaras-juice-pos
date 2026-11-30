@@ -73,6 +73,7 @@
 	isFirst: boolean
 )}
 	<button
+		type="button"
 		class="{isFirst
 			? 'mb-1'
 			: 'mt-2.5 mb-1'} flex w-full items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 sm:text-sm"
@@ -136,6 +137,7 @@
 		class="overflow-hidden rounded-[24px] border-2 border-emerald-100 bg-white p-3.5 shadow-sm transition-all sm:p-4"
 	>
 		<button
+			type="button"
 			class="flex w-full items-center justify-between rounded-xl py-0.5 text-sm font-black text-emerald-900 sm:text-base"
 			onclick={() => (showPemasukan = !showPemasukan)}
 		>
@@ -193,6 +195,7 @@
 		class="overflow-hidden rounded-2xl border-2 border-rose-100 bg-white p-3.5 shadow-sm transition-all sm:p-4"
 	>
 		<button
+			type="button"
 			class="flex w-full items-center justify-between rounded-xl py-0.5 text-sm font-black text-rose-900 sm:text-base"
 			onclick={() => (showPengeluaran = !showPengeluaran)}
 		>

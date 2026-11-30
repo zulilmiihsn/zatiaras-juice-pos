@@ -1,9 +1,8 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount } from 'svelte';
 	import DropdownSheet from '$lib/components/shared/DropdownSheet.svelte';
 	import NotifModal from '$lib/components/shared/NotifModal.svelte';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 	import { createCatatState } from '$lib/stores/catatState.svelte';
 	import { formatRupiah } from '$lib/utils/currency';
 	import History from '@lucide/svelte/icons/history';
@@ -13,8 +12,6 @@
 	import FileText from '@lucide/svelte/icons/file-text';
 
 	const s = createCatatState();
-
-	onDestroy(() => s.dispose());
 
 	onMount(async () => {
 		await s.init();
@@ -30,14 +27,6 @@
 		}
 	}
 </script>
-
-<!-- Toast Notification -->
-<ToastNotification
-	show={s.toastManager.showToast}
-	message={s.toastManager.toastMessage}
-	type={s.toastManager.toastType}
-	position="top"
-/>
 
 <NotifModal
 	show={s.showNotifModal}
@@ -66,7 +55,7 @@
 					? 'text-pink-700'
 					: 'text-white'}"
 				type="button"
-				aria-current={s.mode === 'pemasukan' ? 'page' : undefined}
+				aria-pressed={s.mode === 'pemasukan'}
 				onclick={s.handleSetPemasukan}
 			>
 				+ Pemasukan
@@ -77,7 +66,7 @@
 					? 'text-rose-700'
 					: 'text-white'}"
 				type="button"
-				aria-current={s.mode === 'pengeluaran' ? 'page' : undefined}
+				aria-pressed={s.mode === 'pengeluaran'}
 				onclick={s.handleSetPengeluaran}
 			>
 				- Pengeluaran

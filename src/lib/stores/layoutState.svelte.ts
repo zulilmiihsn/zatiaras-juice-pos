@@ -12,7 +12,7 @@ import {
 } from '$lib/utils/offline';
 import type { PendingTransaction } from '$lib/utils/offlineQueue';
 import type { Workbox } from 'workbox-window';
-import { createToastManager } from '$lib/utils/ui';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { createPwaUpdater, startPwaUpdateChecks, type PwaUpdateState } from '$lib/utils/pwaUpdater';
 
 export function createLayoutState() {
@@ -24,7 +24,6 @@ export function createLayoutState() {
 	let pendingFailedCount = $state(0);
 	let pendingTransactions = $state<PendingTransaction[]>([]);
 	let isPendingSyncing = $state(false);
-	const toastManager = createToastManager();
 	let pwaWorkbox: Workbox | null = null;
 	let pwaRegistration: ServiceWorkerRegistration | null = null;
 	let stopPwaUpdateChecks: (() => void) | null = null;
@@ -166,10 +165,7 @@ export function createLayoutState() {
 			updatePending();
 		};
 		const onPendingSynced = () => {
-			toastManager.showToastNotification(
-				'Transaksi offline berhasil dikirim ke server!',
-				'success'
-			);
+			showToast('Transaksi offline berhasil dikirim ke server!', 'success');
 			updatePending();
 		};
 		const onPendingSyncStart = () => {
@@ -226,7 +222,6 @@ export function createLayoutState() {
 			return pwaState === 'retry';
 		},
 		updatePwa: () => pwaUpdater.apply(),
-		toastManager,
 		dispose: () => {
 			for (const disposeListener of windowListenerDisposers) disposeListener();
 			windowListenerDisposers = [];
@@ -237,7 +232,6 @@ export function createLayoutState() {
 			stopPwaUpdateChecks = null;
 			pwaWorkbox = null;
 			pwaRegistration = null;
-			toastManager.dispose();
 		},
 		setupPwa,
 		setupWindowListeners,

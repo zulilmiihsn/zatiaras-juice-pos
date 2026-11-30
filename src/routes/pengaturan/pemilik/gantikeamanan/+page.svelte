@@ -1,9 +1,8 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
-	import { onDestroy, onMount } from 'svelte';
+	import { onMount } from 'svelte';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import HeaderBackButton from '$lib/components/shared/HeaderBackButton.svelte';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 	import { createSecuritySettingsState } from '$lib/stores/securitySettingsState.svelte';
 
 	import CredentialsCard from '$lib/components/pengaturan/keamanan/CredentialsCard.svelte';
@@ -12,7 +11,6 @@
 
 	const s = createSecuritySettingsState();
 	onMount(s.mount);
-	onDestroy(s.destroy);
 </script>
 
 <div class="page-content bg-canvas flex min-h-dvh flex-col pb-20">
@@ -49,13 +47,3 @@
 		</div>
 	</div>
 </div>
-
-<!-- Toast Notification -->
-{#if s.toastManager.showToast}
-	<ToastNotification
-		show={s.toastManager.showToast}
-		message={s.toastManager.toastMessage}
-		type={s.toastManager.toastType}
-		position="top"
-	/>
-{/if}

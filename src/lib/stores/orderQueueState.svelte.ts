@@ -1,13 +1,10 @@
 import { browser } from '$app/environment';
-import { getOfflineSessionBranch, readOfflineSessionSnapshot } from '$lib/auth/offlineSession';
 import { realtimeManager } from '$lib/realtime/realtimeManager';
 import { fetchOrderQueue } from '$lib/services/orderQueueService';
 import { syncOrderStatusIntents } from '$lib/services/orderQueueSync';
 import { syncPendingTransactions } from '$lib/services/offlineSync';
-import { userProfile } from '$lib/stores/userRole.svelte';
 import { getPendingTransactions } from '$lib/utils/offline';
 import {
-	buildLocalCardFromPending,
 	clearOtherQueueSnapshots,
 	filterQueueOrders,
 	loadQueueSnapshot,
@@ -24,210 +21,20 @@ import type {
 	OrderQueueItem,
 	PreparationState
 } from '$lib/server/orderQueue/types';
+import { orderQueueBadge, type CountSource } from '$lib/stores/orderQueueBadgeState.svelte';
+import {
+	CONFLICT_STATUS_MESSAGE,
+	currentBranch,
+	currentUserId,
+	FAILED_STATUS_MESSAGE,
+	mergePages,
+	OFFLINE_STATUS_MESSAGE,
+	scopeKey,
+	SESSION_STATUS_MESSAGE,
+	sortPending
+} from '$lib/stores/orderQueueStoreHelpers';
 
-function currentBranch(): string | null {
-	if (!browser) return null;
-	return getOfflineSessionBranch(readOfflineSessionSnapshot());
-}
-
-function currentUserId(): string | null {
-	try {
-		const profile = userProfile.value as { id?: unknown; username?: unknown } | null;
-		if (profile && typeof profile.id === 'string' && profile.id) return profile.id;
-		if (profile && typeof profile.username === 'string' && profile.username)
-			return profile.username;
-		const snapshot = readOfflineSessionSnapshot();
-		const user = snapshot?.user;
-		if (user && typeof user.id === 'string' && user.id) return user.id;
-		if (user && typeof user.username === 'string' && user.username) return user.username;
-	} catch {
-		return null;
-	}
-	return null;
-}
-
-const OFFLINE_STATUS_MESSAGE =
-	'Status tersimpan di perangkat ini. Sinkronkan saat koneksi kembali.';
-const FAILED_STATUS_MESSAGE =
-	'Sebagian status belum tersinkron. Tekan Sinkronkan status untuk mencoba lagi.';
-const CONFLICT_STATUS_MESSAGE =
-	'Pesanan berubah di perangkat lain atau sudah tidak tersedia. Daftar telah dimuat ulang; periksa statusnya.';
-const SESSION_STATUS_MESSAGE = 'Masuk kembali saat online untuk menyinkronkan status pesanan.';
-
-type CountSource = 'server' | 'cached' | 'unknown';
-let pendingCount = $state(0);
-let countSource = $state<CountSource>('unknown');
-let countFailed = $state(false);
-let badgeStarted = false;
-let badgeDisposers: Array<() => void> = [];
-let badgeRequested = 0;
-let badgePromise: Promise<void> | null = null;
-
-function setUnknownCount(): void {
-	pendingCount = 0;
-	countSource = 'unknown';
-	countFailed = true;
-}
-
-async function recomputeBadge(): Promise<void> {
-	const branch = currentBranch();
-	const userId = currentUserId();
-	if (!branch || !userId) {
-		setUnknownCount();
-		return;
-	}
-	const [snapshot, intents, pendingTransactions] = await Promise.all([
-		loadQueueSnapshot(branch, userId),
-		loadStatusIntents(branch),
-		getPendingTransactions()
-	]);
-	if (currentBranch() !== branch || currentUserId() !== userId) {
-		setUnknownCount();
-		void refreshOrderQueueBadge();
-		return;
-	}
-	const pendings = pendingTransactions as Array<Record<string, unknown>>;
-	const localCards = pendings
-		.map((item) => buildLocalCardFromPending(item, branch))
-		.filter((card): card is UiOrder => card !== null);
-	const activeIntents = intents.filter((intent) => intent.userId === userId);
-	const hasOverlay = localCards.length > 0 || activeIntents.length > 0;
-	if (!navigator.onLine) {
-		const cachedCards = mergeQueueWithLocal(
-			snapshot?.items ?? [],
-			pendings,
-			activeIntents,
-			branch,
-			userId
-		);
-		const hasData =
-			snapshot !== null ||
-			localCards.length > 0 ||
-			activeIntents.some((intent) => intent.card !== undefined);
-		if (!hasData) {
-			setUnknownCount();
-			return;
-		}
-		pendingCount = cachedCards.filter((card) => card.preparation_state !== 'done').length;
-		countSource = 'cached';
-		countFailed = false;
-		return;
-	}
-	if (!hasOverlay) {
-		const response = await fetchOrderQueue('pending', { limit: 1 });
-		if (currentBranch() !== branch || currentUserId() !== userId) {
-			setUnknownCount();
-			void refreshOrderQueueBadge();
-			return;
-		}
-		pendingCount = response.pending_count;
-		countSource = 'server';
-		countFailed = false;
-		return;
-	}
-	const cachedCards = mergeQueueWithLocal(
-		snapshot?.items ?? [],
-		pendings,
-		activeIntents,
-		branch,
-		userId
-	);
-	const hasData =
-		snapshot !== null ||
-		localCards.length > 0 ||
-		activeIntents.some((intent) => intent.card !== undefined);
-	if (!hasData) {
-		setUnknownCount();
-		return;
-	}
-	pendingCount = cachedCards.filter((card) => card.preparation_state !== 'done').length;
-	countSource = 'cached';
-	countFailed = false;
-}
-
-function refreshOrderQueueBadge(): Promise<void> {
-	if (!browser) return Promise.resolve();
-	badgeRequested++;
-	if (badgePromise) return badgePromise;
-	const refresh = async (): Promise<void> => {
-		for (;;) {
-			const generation = badgeRequested;
-			try {
-				await recomputeBadge();
-			} catch {
-				setUnknownCount();
-			}
-			await Promise.resolve();
-			if (generation === badgeRequested) {
-				badgePromise = null;
-				return;
-			}
-		}
-	};
-	badgePromise = Promise.resolve().then(refresh);
-	return badgePromise;
-}
-
-function startBadge(): void {
-	if (!browser || badgeStarted) return;
-	badgeStarted = true;
-	const refresh = () => void refreshOrderQueueBadge();
-	badgeDisposers.push(
-		realtimeManager.subscribe('buku_kas', refresh),
-		realtimeManager.subscribe('transaksi_kasir', refresh)
-	);
-	window.addEventListener('online', refresh);
-	window.addEventListener('offline', refresh);
-	window.addEventListener('pending-synced', refresh);
-	window.addEventListener('antrean-synced', refresh);
-	window.addEventListener('antrean-conflict', refresh);
-	window.addEventListener('pending-changed', refresh);
-	window.addEventListener('auth-session-refreshed', refresh);
-	badgeDisposers.push(() => {
-		window.removeEventListener('offline', refresh);
-		window.removeEventListener('online', refresh);
-		window.removeEventListener('pending-synced', refresh);
-		window.removeEventListener('antrean-synced', refresh);
-		window.removeEventListener('antrean-conflict', refresh);
-		window.removeEventListener('auth-session-refreshed', refresh);
-		window.removeEventListener('pending-changed', refresh);
-	});
-	void refreshOrderQueueBadge();
-}
-
-export const orderQueueBadge = {
-	get count(): number {
-		startBadge();
-		return pendingCount;
-	},
-	get countSource(): CountSource {
-		return countSource;
-	},
-	get failed(): boolean {
-		return countFailed;
-	},
-	refresh: refreshOrderQueueBadge,
-	dispose(): void {
-		for (const dispose of badgeDisposers) dispose();
-		badgeDisposers = [];
-		badgeStarted = false;
-	}
-};
-
-function sortPending(items: OrderQueueItem[]): OrderQueueItem[] {
-	return [...items].sort((a, b) => {
-		if (a.waktu !== b.waktu) return a.waktu < b.waktu ? -1 : 1;
-		const aId = a.buku_kas_id || a.idempotency_key;
-		const bId = b.buku_kas_id || b.idempotency_key;
-		return aId < bId ? -1 : aId > bId ? 1 : 0;
-	});
-}
-
-function mergePages(existing: OrderQueueItem[], next: OrderQueueItem[]): OrderQueueItem[] {
-	const byKey = new Map(existing.map((item) => [item.idempotency_key, item]));
-	for (const item of next) byKey.set(item.idempotency_key, item);
-	return [...byKey.values()];
-}
+export { orderQueueBadge, type CountSource };
 
 export function createOrderQueueState() {
 	let items = $state<UiOrder[]>([]);
@@ -254,10 +61,6 @@ export function createOrderQueueState() {
 	let statusRetryInFlight: Promise<void> | null = null;
 	const loadedDtos = new Map<PreparationState, OrderQueueItem[]>();
 
-	function scopeKey(branch: string, userId: string): string {
-		return `${branch}\u0000${userId}`;
-	}
-
 	function viewIsCurrent(
 		gen: number,
 		tab: PreparationState,
@@ -275,6 +78,7 @@ export function createOrderQueueState() {
 	function loadedServerItems(): OrderQueueItem[] {
 		return loadedDtos.get(activeTab) ?? [];
 	}
+
 	async function includeLegacyIntentCards(
 		serverItems: OrderQueueItem[],
 		intents: StatusIntent[],
@@ -294,6 +98,7 @@ export function createOrderQueueState() {
 		);
 		return [...serverItems, ...fallbackItems];
 	}
+
 	async function rebuildVisible(): Promise<void> {
 		const branch = currentBranch();
 		const userId = currentUserId();
@@ -369,8 +174,9 @@ export function createOrderQueueState() {
 		pendingStatusCount = intents.length;
 		hasMore = page.hasMore;
 		nextCursor = page.nextCursor;
-		void refreshOrderQueueBadge();
+		void orderQueueBadge.refresh();
 	}
+
 	async function loadFromLocal(
 		tab: PreparationState,
 		gen: number,
@@ -399,7 +205,7 @@ export function createOrderQueueState() {
 		pendingStatusCount = intents.length;
 		hasMore = false;
 		nextCursor = null;
-		void refreshOrderQueueBadge();
+		void orderQueueBadge.refresh();
 	}
 
 	async function load(tab: PreparationState = activeTab, append = false): Promise<void> {
@@ -500,14 +306,14 @@ export function createOrderQueueState() {
 			) {
 				await load(activeTab);
 			}
-			await refreshOrderQueueBadge();
+			await orderQueueBadge.refresh();
 		} catch (error) {
 			statusSyncMessage =
 				error instanceof Error && error.message === SESSION_STATUS_MESSAGE
 					? SESSION_STATUS_MESSAGE
 					: STATUS_STORAGE_MESSAGE;
 			pendingStatusCount = -1;
-			await refreshOrderQueueBadge();
+			await orderQueueBadge.refresh();
 		} finally {
 			statusSyncing = false;
 		}
@@ -555,7 +361,7 @@ export function createOrderQueueState() {
 				}
 			});
 			await rebuildVisible();
-			await refreshOrderQueueBadge();
+			await orderQueueBadge.refresh();
 			if (!navigator.onLine) {
 				statusSyncMessage = OFFLINE_STATUS_MESSAGE;
 				return;
@@ -582,7 +388,7 @@ export function createOrderQueueState() {
 
 	function handleReload(): void {
 		void load(activeTab);
-		void refreshOrderQueueBadge();
+		void orderQueueBadge.refresh();
 	}
 
 	function start(): void {
@@ -639,7 +445,7 @@ export function createOrderQueueState() {
 		disposers.push(() => window.removeEventListener('focus', onFocus));
 		if (navigator.onLine) void retryStatusSync();
 		else void load(activeTab);
-		void refreshOrderQueueBadge();
+		void orderQueueBadge.refresh();
 	}
 
 	function dispose(): void {
@@ -685,10 +491,10 @@ export function createOrderQueueState() {
 			return pendingStatusCount;
 		},
 		get countSource() {
-			return countSource;
+			return orderQueueBadge.countSource;
 		},
 		get countFailed() {
-			return countFailed;
+			return orderQueueBadge.failed;
 		},
 		get activeTab() {
 			return activeTab;
@@ -700,7 +506,7 @@ export function createOrderQueueState() {
 			return syncing;
 		},
 		get pendingCount() {
-			return pendingCount;
+			return orderQueueBadge.count;
 		},
 		get isOnline() {
 			return isOnlineState;

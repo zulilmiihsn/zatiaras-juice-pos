@@ -9,16 +9,29 @@
 		open: boolean;
 		title: string;
 		description: string;
+		titleId?: string;
+		confirmLabel?: string;
+		cancelLabel?: string;
 		onCancel: () => void;
 		onConfirm: () => void;
 	}
 
-	const { open, title, description, onCancel, onConfirm }: Props = $props();
+	const {
+		open,
+		title,
+		description,
+		titleId,
+		confirmLabel = 'Hapus',
+		cancelLabel = 'Batal',
+		onCancel,
+		onConfirm
+	}: Props = $props();
 </script>
 
 <AppModal
 	{open}
-	label={title}
+	labelledby={titleId}
+	label={titleId ? undefined : title}
 	size="xs"
 	align="center"
 	zClass="z-alert"
@@ -31,18 +44,18 @@
 	>
 		<Trash2 class="h-6 w-6 stroke-[2.2]" />
 	</div>
-	<h2 class="mb-1.5 text-center text-base font-black text-slate-900">{title}</h2>
+	<h2 id={titleId} class="mb-1.5 text-center text-base font-black text-slate-900">{title}</h2>
 	<p class="mb-5 text-center text-xs font-medium text-slate-500">{description}</p>
 	<div class="flex w-full gap-2.5">
 		<button
 			type="button"
 			class="flex-1 cursor-pointer rounded-full border border-slate-200/90 bg-white py-2.5 text-xs font-bold text-slate-700 transition-all hover:bg-slate-50 active:scale-95"
-			onclick={onCancel}>Batal</button
+			onclick={onCancel}>{cancelLabel}</button
 		>
 		<button
 			type="button"
 			class="flex-1 cursor-pointer rounded-full bg-rose-500 py-2.5 text-xs font-bold text-white shadow-md shadow-rose-500/20 transition-all hover:bg-rose-600 active:scale-95"
-			onclick={onConfirm}>Hapus</button
+			onclick={onConfirm}>{confirmLabel}</button
 		>
 	</div>
 </AppModal>

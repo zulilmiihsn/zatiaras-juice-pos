@@ -259,6 +259,7 @@
 					/>
 					<input
 						type="text"
+						aria-label="Cari menu resep HPP"
 						class="min-h-[44px] w-full rounded-full border border-slate-200/80 bg-white/95 py-2.5 pr-4 pl-10 text-xs font-medium text-slate-900 shadow-xs backdrop-blur-md transition-all placeholder:text-slate-400 focus:border-pink-500 focus:ring-4 focus:ring-pink-500/20 focus:outline-none sm:text-sm"
 						placeholder="Cari menu resep..."
 						bind:value={searchHppKeyword}
@@ -515,6 +516,7 @@
 								<div class="min-w-0 flex-1">
 									<input
 										type="text"
+										aria-label="Nama pos biaya"
 										class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-800 transition-all placeholder:font-medium placeholder:text-slate-400 focus:border-pink-500 focus:ring-2 focus:ring-pink-500/20 focus:outline-none sm:text-sm"
 										placeholder="Nama biaya (mis: Sewa, Listrik...)"
 										bind:value={item.nama}
@@ -530,6 +532,7 @@
 										>
 										<input
 											type="text"
+											aria-label="Nominal pos biaya"
 											class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-3 pl-9 text-right text-xs font-extrabold text-slate-900 transition-all placeholder:font-medium placeholder:text-slate-400 focus:border-pink-500 focus:ring-2 focus:ring-pink-500/20 focus:outline-none sm:text-sm"
 											placeholder="0"
 											bind:value={item.nominal}

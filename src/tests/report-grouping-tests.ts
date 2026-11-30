@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
 import { groupReportTransactions } from '$lib/utils/reportGrouping';
+import {
+	PDF_COLORS,
+	buildCashFlowSectionRows,
+	buildLedgerTransactionRows,
+	buildProfitLossSummaryRows,
+	getRowFirstCellText,
+	groupRecordsByName
+} from '$lib/services/reportPdfTables';
 import type { BukuKasRecord } from '$lib/types/laporan';
 
 function record(
@@ -107,5 +115,81 @@ assert.deepEqual(groupReportTransactions(fixture), {
 	]);
 	assert.equal(g.netTunai, 70_000);
 	assert.equal(g.netTotal, 70_000);
+}
+
+// reportPdfTables: grouping, cash flow section rows, summary rows, and ledger rows.
+{
+	const grouped = groupRecordsByName([
+		{ ...record('1', 'in', 'pendapatan_usaha', 'tunai', 15_000), deskripsi: 'Jus Alpukat' },
+		{ ...record('2', 'in', 'pendapatan_usaha', 'qris', 25_000), deskripsi: 'Jus Alpukat' },
+		{ ...record('3', 'in', 'pendapatan_usaha', 'tunai', 10_000), catatan: 'Jus Jeruk' }
+	]);
+	assert.deepEqual(grouped, [
+		{ name: 'Jus Alpukat', tunai: 15_000, qris: 25_000, total: 40_000 },
+		{ name: 'Jus Jeruk', tunai: 10_000, qris: 0, total: 10_000 }
+	]);
+
+	const cashRows = buildCashFlowSectionRows({
+		titleA: 'A. Pendapatan',
+		emptyTextA: 'Kosong A',
+		recordsTunaiA: [
+			{ ...record('1', 'in', 'pendapatan_usaha', 'tunai', 15_000), deskripsi: 'Jus Alpukat' }
+		],
+		recordsQrisA: [
+			{ ...record('2', 'in', 'pendapatan_usaha', 'qris', 25_000), deskripsi: 'Jus Alpukat' }
+		],
+		subtotalLabelA: 'Subtotal A',
+		titleB: 'B. Lainnya',
+		emptyTextB: 'Kosong B',
+		recordsTunaiB: [],
+		recordsQrisB: [],
+		subtotalLabelB: 'Subtotal B',
+		grandTotalTunai: 15_000,
+		grandTotalQris: 25_000,
+		grandTotalNominal: 40_000,
+		grandTotalLabel: 'TOTAL',
+		colDark: PDF_COLORS.dark,
+		colMuted: PDF_COLORS.muted
+	});
+	assert.equal(getRowFirstCellText({ row: { raw: cashRows[0] } }), 'A. Pendapatan');
+	assert.equal(getRowFirstCellText({ row: { raw: cashRows[1] } }), '  • Jus Alpukat');
+	assert.equal(getRowFirstCellText({ row: { raw: cashRows[2] } }), 'Subtotal A');
+	assert.equal(getRowFirstCellText({ row: { raw: cashRows[4] } }), 'Kosong B');
+	assert.equal(getRowFirstCellText({ row: { raw: cashRows[6] } }), 'TOTAL');
+
+	const groups = groupReportTransactions([
+		record('1', 'in', 'pendapatan_usaha', 'tunai', 100_000),
+		record('2', 'out', 'beban_usaha', 'qris', 30_000)
+	]);
+	const summaryRows = buildProfitLossSummaryRows(
+		groups,
+		{
+			pendapatan: 100_000,
+			pengeluaran: 30_000,
+			saldo: 69_500,
+			labaKotor: 70_000,
+			pajak: 500,
+			labaBersih: 69_500,
+			taxLabel: 'PPh Final 0,5%'
+		},
+		70_000,
+		500,
+		69_500
+	);
+	assert.equal(summaryRows[0][0], 'Total Penerimaan Kas (A)');
+	assert.equal(summaryRows[summaryRows.length - 1][0], 'Estimasi Setelah Simulasi Pajak');
+
+	const ledgerRows = buildLedgerTransactionRows([
+		{
+			...record('1', 'out', 'beban_usaha', 'tunai', 12_500),
+			waktu: '2026-06-29T01:00:00.000Z',
+			deskripsi: 'Es batu'
+		}
+	]);
+	assert.equal(ledgerRows.length, 1);
+	assert.equal(ledgerRows[0][1], 'KELUAR');
+	assert.equal(ledgerRows[0][2], 'Beban Usaha');
+	assert.equal(ledgerRows[0][3], 'Es batu');
+	assert.equal(ledgerRows[0][4], 'TUNAI');
 }
 console.log('Report grouping one-pass output matches legacy filters.');

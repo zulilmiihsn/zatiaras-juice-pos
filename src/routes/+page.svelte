@@ -3,9 +3,10 @@
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { browser } from '$app/environment';
-	import { userRole, userProfile, setUserRole } from '$lib/stores/userRole.svelte';
+	import { userRole, userProfile } from '$lib/stores/userRole.svelte';
+	import { hydrateSessionRole } from '$lib/services/sessionService';
 	import { branchLabel } from '$lib/utils/branches';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
+	import { showToast } from '$lib/stores/toastState.svelte';
 	import { securitySettings } from '$lib/stores/securitySettings.svelte';
 	import { requestPinAccess } from '$lib/services/pinAccessService';
 	import DashboardMetrics from '$lib/components/dashboard/DashboardMetrics.svelte';
@@ -18,7 +19,6 @@
 	import DashboardCashFlow from '$lib/components/dashboard/DashboardCashFlow.svelte';
 	import DashboardOperationalStats from '$lib/components/dashboard/DashboardOperationalStats.svelte';
 	import DashboardBestSellers from '$lib/components/dashboard/DashboardBestSellers.svelte';
-	import { createToastManager } from '$lib/utils/ui';
 	import { readActiveShift, getSesiSummary } from '$lib/services/sesiTokoService';
 	import { transactionService } from '$lib/services/transactionService';
 	import { formatRupiah } from '$lib/utils/currency';
@@ -47,27 +47,11 @@
 
 		// Jika role belum ada di store, validasi dari session backend.
 		if (!currentUserRole) {
-			const res = await fetch('/api/session');
-			if (res.ok) {
-				const session = await res.json();
-				if (session?.user) setUserRole(session.user.role, session.user);
-			}
+			await hydrateSessionRole();
 		}
 	});
 
 	let modalAwal = $state<number | null>(null);
-
-	// Toast notification — use shared createToastManager
-	const toastManager = createToastManager();
-	onDestroy(() => toastManager.dispose());
-
-	// Shim for local callers that expect showToastNotification(msg, type)
-	function showToastNotification(
-		message: string,
-		type: 'success' | 'error' | 'warning' | 'info' = 'success'
-	) {
-		toastManager.showToastNotification(message, type);
-	}
 
 	let showTokoModal = $state(false);
 	let isBukaToko = $state(true); // true: buka toko, false: tutup toko
@@ -204,7 +188,7 @@
 		// Non-kasir atau PIN belum disetup langsung buka modal (auto-bypass)
 		cekSesiToko().then(() => {
 			if (!statusTokoDiketahui) {
-				showToastNotification('Status kios belum bisa diperiksa. Coba cek lagi.', 'warning');
+				showToast('Status kios belum bisa diperiksa. Coba cek lagi.', 'warning');
 				return;
 			}
 			isBukaToko = !tokoAktifLocal;
@@ -212,14 +196,6 @@
 		});
 	}
 </script>
-
-<!-- Toast Notification -->
-<ToastNotification
-	show={toastManager.showToast}
-	message={toastManager.toastMessage}
-	type={toastManager.toastType}
-	position="top"
-/>
 
 <!-- Modal Buka/Tutup Toko -->
 <TokoModal bind:show={showTokoModal} {isBukaToko} {sesiAktif} onTokoStatusChanged={cekSesiToko} />

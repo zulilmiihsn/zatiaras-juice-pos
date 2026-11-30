@@ -1,7 +1,6 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
-	import { onDestroy } from 'svelte';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
+	import { showToast } from '$lib/stores/toastState.svelte';
 	import LaporanFilter from '$lib/components/laporan/LaporanFilter.svelte';
 	import LaporanSummaryCards from '$lib/components/laporan/LaporanSummaryCards.svelte';
 	import LaporanLabaRugiCard from '$lib/components/laporan/LaporanLabaRugiCard.svelte';
@@ -17,7 +16,6 @@
 
 	const s = createLaporanState();
 	let isExporting = $state(false);
-	onDestroy(() => s.dispose());
 
 	async function handleExportPdf() {
 		if (isExporting) return;
@@ -34,27 +32,14 @@
 				reportGroups: s.reportGroups,
 				transactions: s.laporan
 			});
-			s.toastManager.showToastNotification('Laporan PDF berhasil diunduh!', 'success');
+			showToast('Laporan PDF berhasil diunduh!', 'success');
 		} catch (err: unknown) {
-			s.toastManager.showToastNotification(
-				err instanceof Error ? err.message : 'Gagal membuat file PDF.',
-				'error'
-			);
+			showToast(err instanceof Error ? err.message : 'Gagal membuat file PDF.', 'error');
 		} finally {
 			isExporting = false;
 		}
 	}
 </script>
-
-<!-- Toast Notification -->
-{#if s.toastManager.showToast}
-	<ToastNotification
-		show={s.toastManager.showToast}
-		message={s.toastManager.toastMessage}
-		type={s.toastManager.toastType}
-		position="top"
-	/>
-{/if}
 
 <div class="bg-canvas flex min-h-full w-full max-w-full flex-col overflow-x-hidden">
 	<PageHeader title="Laporan Keuangan" subtitle="Ringkasan omzet, modal, pengeluaran & laba bersih">
@@ -62,6 +47,7 @@
 		<div class="relative z-10 flex w-full items-center gap-2 md:mx-auto md:max-w-xl">
 			<!-- Button Filter Icon -->
 			<button
+				type="button"
 				class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/40 bg-white/25 text-white shadow-xs backdrop-blur-xl transition-all hover:bg-white/40 active:scale-95"
 				onclick={() => (s.showFilter = true)}
 				aria-label="Filter laporan"
@@ -71,6 +57,7 @@
 
 			<!-- Button Filter Tanggal Start -->
 			<button
+				type="button"
 				class="flex h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white/95 px-3 text-xs font-bold text-slate-800 shadow-sm backdrop-blur-md transition-all hover:bg-white active:scale-95"
 				onclick={s.openDatePicker}
 			>
@@ -91,6 +78,7 @@
 
 			<!-- Button Filter Tanggal End -->
 			<button
+				type="button"
 				class="flex h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white/95 px-3 text-xs font-bold text-slate-800 shadow-sm backdrop-blur-md transition-all hover:bg-white active:scale-95"
 				onclick={s.openEndDatePicker}
 			>
@@ -111,6 +99,7 @@
 
 			<!-- Button Download PDF -->
 			<button
+				type="button"
 				class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/40 bg-white/25 text-white shadow-xs backdrop-blur-xl transition-all hover:bg-white/40 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
 				onclick={handleExportPdf}
 				disabled={isExporting}

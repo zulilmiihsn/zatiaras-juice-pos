@@ -164,7 +164,7 @@
 		border-radius: 28px 28px 0 0;
 		box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.16);
 		min-height: 120px;
-		max-height: 88vh;
+		max-height: 88dvh;
 		display: flex;
 		flex-direction: column;
 		height: auto;
@@ -173,7 +173,7 @@
 	@media (min-width: 768px) {
 		.modal-sheet {
 			max-width: 620px;
-			max-height: 85vh;
+			max-height: 85dvh;
 			border-radius: 28px 28px 0 0;
 		}
 	}

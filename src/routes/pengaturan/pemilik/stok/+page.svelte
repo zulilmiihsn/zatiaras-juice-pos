@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
-	import { onDestroy, onMount } from 'svelte';
+	import { onMount } from 'svelte';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import Volume2 from '@lucide/svelte/icons/volume-2';
@@ -16,7 +16,6 @@
 
 	const s = createOwnerStockState();
 	onMount(s.mount);
-	onDestroy(s.destroy);
 </script>
 
 <div class="page-content bg-canvas flex min-h-dvh flex-col pb-20">

@@ -9,11 +9,12 @@ import {
 import { securityUtils } from '$lib/utils/security';
 import { getNowWita, getTodayWita, witaToUtcISO, witaToUtcRange } from '$lib/utils/dateTime';
 import { formatRupiah } from '$lib/utils/currency';
-import { userRole, setUserRole } from '$lib/stores/userRole.svelte';
+import { userRole } from '$lib/stores/userRole.svelte';
+import { hydrateSessionRole } from '$lib/services/sessionService';
 import { addPendingTransaction } from '$lib/utils/offline';
 import { transactionService } from '$lib/services/transactionService';
 import { cacheOrchestrator } from '$lib/utils/cacheOrchestrator';
-import { createToastManager } from '$lib/utils/ui';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { getSesiAktif } from '$lib/services/sesiTokoService';
 import type { TokoSession } from '$lib/types';
 import type { NotifModalType } from '$lib/types';
@@ -53,8 +54,6 @@ export function createCatatState() {
 	// (dedup id server cegah ganda saat status ambigu). Sukses membersihkan;
 	// isi sama yang disengaja sesudah sukses = transaksi baru dengan ID baru.
 	let lastFailed: { fp: string; id: string } | null = null;
-
-	const toastManager = createToastManager();
 
 	const jenisPemasukan = [
 		{ value: 'pendapatan_usaha', label: 'Pendapatan Usaha' },
@@ -115,11 +114,7 @@ export function createCatatState() {
 
 	async function init() {
 		if (!currentUserRole) {
-			const res = await fetch('/api/session');
-			if (res.ok) {
-				const session = await res.json();
-				if (session?.user) setUserRole(session.user.role, session.user);
-			}
+			await hydrateSessionRole();
 		}
 		date = getLocalDateString();
 		time = getLocalTimeString();
@@ -323,7 +318,7 @@ export function createCatatState() {
 				} catch {
 					// The save succeeded; recent-transaction refresh can be retried independently.
 				}
-				toastManager.showToastNotification(
+				showToast(
 					result.status === 'queued'
 						? 'Transaksi antre, menunggu sinkronisasi.'
 						: 'Transaksi berhasil dicatat!',
@@ -456,8 +451,6 @@ export function createCatatState() {
 			return isSubmitting;
 		},
 		loadRecentTransactions,
-		toastManager,
-		dispose: () => toastManager.dispose(),
 		jenisPemasukan,
 		jenisPengeluaran,
 		init,

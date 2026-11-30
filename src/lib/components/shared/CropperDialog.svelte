@@ -213,6 +213,7 @@
 		</div>
 		<input
 			type="range"
+			aria-label="Perbesar gambar"
 			min={minZoom}
 			max={maxZoom}
 			step="0.01"

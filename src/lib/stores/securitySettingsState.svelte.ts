@@ -4,7 +4,7 @@ import { isOwnerRole } from '$lib/utils/roles';
 import { goto } from '$app/navigation';
 import { userRole, userProfile } from '$lib/stores/userRole.svelte';
 import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
-import { createToastManager } from '$lib/utils/ui';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 import { getApiErrorMessage, reportApiFailure } from '$lib/utils/errorHandling';
 import { transactionService } from '$lib/services/transactionService';
@@ -61,11 +61,6 @@ export function createSecuritySettingsState() {
 	let showNewPin = $state(false);
 	let showConfirmPin = $state(false);
 
-	const toastManager = createToastManager();
-	function destroy(): void {
-		toastManager.dispose();
-	}
-
 	async function mount(): Promise<void> {
 		if (!isOwnerRole(userRole.value)) {
 			goto('/unauthorized');
@@ -85,10 +80,7 @@ export function createSecuritySettingsState() {
 		} catch (error) {
 			// Jangan tampilkan default (PIN "belum diatur") seolah data server.
 			console.error('[gantikeamanan] muat pengaturan gagal:', error);
-			toastManager.showToastNotification(
-				'Pengaturan keamanan gagal dimuat. Muat ulang halaman sebelum mengubah.',
-				'error'
-			);
+			showToast('Pengaturan keamanan gagal dimuat. Muat ulang halaman sebelum mengubah.', 'error');
 			return;
 		}
 		if (data) {
@@ -160,10 +152,7 @@ export function createSecuritySettingsState() {
 				return;
 			}
 			userPassError = '';
-			toastManager.showToastNotification(
-				data.message || 'Kredensial Pemilik berhasil diperbarui!',
-				'success'
-			);
+			showToast(data.message || 'Kredensial Pemilik berhasil diperbarui!', 'success');
 			if (wantsUsername) {
 				oldUsername = newUsername.trim();
 				newUsername = '';
@@ -235,10 +224,7 @@ export function createSecuritySettingsState() {
 				return;
 			}
 			kasirUserPassError = '';
-			toastManager.showToastNotification(
-				data.message || 'Kredensial Kasir berhasil diperbarui!',
-				'success'
-			);
+			showToast(data.message || 'Kredensial Kasir berhasil diperbarui!', 'success');
 			if (wantsUsername) {
 				kasirOldUsername = kasirNewUsername.trim();
 				kasirNewUsername = '';
@@ -286,7 +272,7 @@ export function createSecuritySettingsState() {
 				pinError = getApiErrorMessage(payload, response.status, 'Gagal menyimpan PIN.');
 				return;
 			}
-			toastManager.showToastNotification('PIN Keamanan berhasil disimpan!', 'success');
+			showToast('PIN Keamanan berhasil disimpan!', 'success');
 			oldPin = '';
 			newPin = '';
 			confirmPin = '';
@@ -315,10 +301,7 @@ export function createSecuritySettingsState() {
 
 	async function saveLockedPages() {
 		if (!pengaturanKeamananId) {
-			toastManager.showToastNotification(
-				'Pengaturan keamanan belum termuat. Muat ulang halaman lalu coba lagi.',
-				'error'
-			);
+			showToast('Pengaturan keamanan belum termuat. Muat ulang halaman lalu coba lagi.', 'error');
 			return;
 		}
 		isSavingPages = true;
@@ -333,14 +316,14 @@ export function createSecuritySettingsState() {
 				lockedPages: pinConfigured ? lockedPages : [],
 				pinConfigured
 			});
-			toastManager.showToastNotification(
+			showToast(
 				pinConfigured
 					? 'Pengaturan halaman terkunci berhasil disimpan!'
 					: 'Pengaturan halaman disimpan. Proteksi aktif setelah PIN diatur.',
 				'success'
 			);
 		} catch (error) {
-			toastManager.showToastNotification(
+			showToast(
 				'Gagal menyimpan pengaturan: ' + (error instanceof Error ? error.message : String(error)),
 				'error'
 			);
@@ -533,14 +516,12 @@ export function createSecuritySettingsState() {
 		set showConfirmPin(value) {
 			showConfirmPin = value;
 		},
-		toastManager,
 		handleChangeUserPass,
 		handleChangeUserPassKasir,
 		savePinSettings,
 		togglePageLock,
 		saveLockedPages,
-		mount,
-		destroy
+		mount
 	};
 }
 

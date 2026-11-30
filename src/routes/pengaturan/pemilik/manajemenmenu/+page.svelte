@@ -1,6 +1,5 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
-	import { onDestroy } from 'svelte';
 	import { createManajemenmenuState } from '$lib/stores/manajemenmenuState.svelte';
 	import { parseQuantityInput } from '$lib/utils/currency';
 
@@ -17,17 +16,15 @@
 	import KategoriFormModal from '$lib/components/pengaturan/manajemenmenu/KategoriFormModal.svelte';
 	import EkstraFormModal from '$lib/components/pengaturan/manajemenmenu/EkstraFormModal.svelte';
 	import MenuFormModal from '$lib/components/pengaturan/manajemenmenu/MenuFormModal.svelte';
-	import BahanFormModal from '$lib/components/pengaturan/manajemenmenu/BahanFormModal.svelte';
+	import BahanFormDialog from '$lib/components/shared/BahanFormDialog.svelte';
 	import MutasiBahanModal from '$lib/components/pengaturan/manajemenmenu/MutasiBahanModal.svelte';
 
 	// Modal
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 	import CropperDialog from '$lib/components/shared/CropperDialog.svelte';
 	import DeleteConfirmDialog from '$lib/components/shared/DeleteConfirmDialog.svelte';
 	import HeaderBackButton from '$lib/components/shared/HeaderBackButton.svelte';
 
 	const s = createManajemenmenuState();
-	onDestroy(() => s.dispose());
 
 	const selectedEkstraBahan = $derived(
 		s.bahanList.find((b) => String(b.id) === String(s.ekstraForm.bahan_id))
@@ -49,15 +46,6 @@
 		return baseQty * unitCost;
 	});
 </script>
-
-{#if s.toastManager.showToast}
-	<ToastNotification
-		show={s.toastManager.showToast}
-		message={s.toastManager.toastMessage}
-		type={s.toastManager.toastType}
-		position="top"
-	/>
-{/if}
 
 <div class="page-content bg-canvas min-h-dvh pb-24">
 	<div class="mb-3">
@@ -165,6 +153,7 @@
 	{#if s.activeTab === 'menu'}
 		<div class="z-fab fixed right-4 bottom-6 sm:hidden">
 			<button
+				type="button"
 				class="group flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95"
 				onclick={() => s.openMenuForm()}
 				aria-label="Tambah Menu"
@@ -178,6 +167,7 @@
 	{:else if s.activeTab === 'kategori'}
 		<div class="z-fab fixed right-4 bottom-6 sm:hidden">
 			<button
+				type="button"
 				class="group flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95"
 				onclick={() => s.openKategoriForm(null)}
 				aria-label="Tambah Kategori"
@@ -193,6 +183,7 @@
 	{:else if s.activeTab === 'ekstra'}
 		<div class="z-fab fixed right-4 bottom-6 sm:hidden">
 			<button
+				type="button"
 				class="group flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95"
 				onclick={() => s.openEkstraForm()}
 				aria-label="Tambah Tambahan"
@@ -208,6 +199,7 @@
 	{:else if s.activeTab === 'bahan'}
 		<div class="z-fab fixed right-4 bottom-6 sm:hidden">
 			<button
+				type="button"
 				class="group flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95"
 				onclick={() => s.openBahanForm()}
 				aria-label="Tambah Bahan"
@@ -222,7 +214,7 @@
 	{/if}
 
 	<!-- Konten tab dengan transisi geser -->
-	<div class="relative min-h-[50vh]">
+	<div class="relative min-h-[50dvh]">
 		{#if s.activeTab === 'menu'}
 			<MenuTab
 				bind:searchKeyword={s.searchKeyword}
@@ -309,7 +301,19 @@
 	/>
 
 	<!-- Modal tambah/edit bahan -->
-	<BahanFormModal {s} />
+	<BahanFormDialog
+		open={s.showBahanForm}
+		editId={s.editBahanId}
+		editingBahan={s.editingBahan}
+		bind:bahanForm={s.bahanForm}
+		availableCategoryOptions={s.availableCategoryOptions}
+		variant="menu"
+		onClose={s.closeBahanForm}
+		onSubmit={(e) => {
+			e.preventDefault();
+			s.saveBahan();
+		}}
+	/>
 
 	<MutasiBahanModal {s} />
 
@@ -347,16 +351,6 @@
 		onCancel={s.cancelDeleteBahan}
 		onConfirm={s.doDeleteBahan}
 	/>
-
-	<!-- Notifikasi floating (toast) -->
-	{#if s.showNotifModal}
-		<ToastNotification
-			show={s.showNotifModal}
-			message={s.notifModalMsg}
-			type={s.notifModalType === 'error' ? 'error' : 'success'}
-			position="top"
-		/>
-	{/if}
 
 	<!-- Komponen upload/crop gambar menu -->
 	{#if s.showCropperDialog}

@@ -14,7 +14,7 @@ import { printReceiptUnified } from '$lib/services/printerEngine';
 import { addPendingTransaction } from '$lib/utils/offline';
 import { ErrorHandler, parseApiError } from '$lib/utils/errorHandling';
 import { formatRupiah } from '$lib/utils/currency';
-import { createToastManager } from '$lib/utils/ui';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { transactionService } from '$lib/services/transactionService';
 import { cacheOrchestrator } from '$lib/utils/cacheOrchestrator';
 import { refreshBus } from '$lib/utils/refreshBus';
@@ -42,7 +42,6 @@ import type { CartItem } from '$lib/types/cart';
 import type { NotifModalType } from '$lib/types';
 
 export function createBayarState() {
-	const toastManager = createToastManager();
 	let cart = $state<CartItem[]>([]);
 	let customerName = $state('');
 	let paymentMethod = $state('');
@@ -122,7 +121,7 @@ export function createBayarState() {
 	}
 
 	function showErrorNotif(message: string) {
-		toastManager.showToastNotification(message, 'error');
+		showToast(message, 'error');
 	}
 
 	function generateTransactionCode() {
@@ -533,12 +532,9 @@ export function createBayarState() {
 					queuedOffline: transactionQueuedOffline
 				})
 			);
-			toastManager.showToastNotification(
-				'Perintah cetak terkirim. Periksa hasil pada printer.',
-				'success'
-			);
+			showToast('Perintah cetak terkirim. Periksa hasil pada printer.', 'success');
 		} catch (error) {
-			toastManager.showToastNotification(
+			showToast(
 				error instanceof Error ? error.message : 'Gagal mengirim struk ke printer.',
 				'error'
 			);
@@ -643,7 +639,6 @@ export function createBayarState() {
 		get transactionQueuedOffline() {
 			return transactionQueuedOffline;
 		},
-		toastManager,
 		get showNotifModal() {
 			return showNotifModal;
 		},

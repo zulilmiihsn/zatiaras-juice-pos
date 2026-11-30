@@ -20,6 +20,7 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import WifiOff from '@lucide/svelte/icons/wifi-off';
 	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
+	import { toastState, hideToast } from '$lib/stores/toastState.svelte';
 	import { createLayoutState } from '$lib/stores/layoutState.svelte';
 	import {
 		verifyPagePin,
@@ -329,13 +330,14 @@
 	onRemove={layoutSt.removeOnePendingTransaction}
 />
 
-{#if layoutSt.toastManager.showToast}
-	<ToastNotification
-		show={layoutSt.toastManager.showToast}
-		message={layoutSt.toastManager.toastMessage}
-		type={layoutSt.toastManager.toastType}
-	/>
-{/if}
+<ToastNotification
+	bind:show={toastState.show}
+	message={toastState.message}
+	type={toastState.type}
+	duration={toastState.duration}
+	position={toastState.position}
+	onDismiss={hideToast}
+/>
 
 {#if showNav}
 	<div class="page-transition bg-canvas flex min-h-dvh flex-col">
@@ -390,18 +392,6 @@
 </svelte:head>
 
 <style>
-	@keyframes fade-in {
-		from {
-			opacity: 0;
-		}
-		to {
-			opacity: 1;
-		}
-	}
-	.animate-fade-in {
-		animation: fade-in 0.4s ease;
-	}
-
 	:global(html) {
 		touch-action: manipulation;
 		-webkit-text-size-adjust: 100%;
@@ -410,17 +400,5 @@
 	:global(body) {
 		touch-action: manipulation;
 		-webkit-touch-callout: none;
-		-webkit-user-select: none;
-		-khtml-user-select: none;
-		-moz-user-select: none;
-		-ms-user-select: none;
-		user-select: none;
-	}
-	:global(input, textarea, [contenteditable]) {
-		-webkit-user-select: text;
-		-khtml-user-select: text;
-		-moz-user-select: text;
-		-ms-user-select: text;
-		user-select: text;
 	}
 </style>

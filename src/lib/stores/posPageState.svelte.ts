@@ -5,6 +5,7 @@ import { goto } from '$app/navigation';
 import { createPosState, type PosProduct, type PosAddOn } from '$lib/stores/posState.svelte';
 import { posCart } from '$lib/stores/posCart.svelte';
 import { userRole } from '$lib/stores/userRole.svelte';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { productService } from '$lib/services/productService';
 import { getSesiAktif } from '$lib/services/sesiTokoService';
 import {
@@ -392,17 +393,11 @@ export function createPosPageState() {
 		if (jumlah > 1) jumlah--;
 	}
 
-	let showToast = $state(false);
-	let toastMessage = $state('');
-	let toastType = $state<'success' | 'error' | 'warning' | 'info'>('success');
-
 	function showToastNotif(
 		message: string,
 		type: 'success' | 'error' | 'warning' | 'info' = 'success'
 	) {
-		toastMessage = message;
-		toastType = type;
-		showToast = true;
+		showToast(message, type);
 	}
 
 	function clearCart() {
@@ -514,18 +509,6 @@ export function createPosPageState() {
 		},
 		set showCartModal(value) {
 			showCartModal = value;
-		},
-		get showToast() {
-			return showToast;
-		},
-		set showToast(value) {
-			showToast = value;
-		},
-		get toastMessage() {
-			return toastMessage;
-		},
-		get toastType() {
-			return toastType;
 		},
 		get skeletonCount() {
 			return skeletonCount;
