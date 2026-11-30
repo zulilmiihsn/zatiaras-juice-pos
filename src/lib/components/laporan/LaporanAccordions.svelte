@@ -4,7 +4,7 @@
 	import { formatRupiah } from '$lib/utils/currency';
 
 	let {
-		isLoadingReport,
+		isLoadingReport: _isLoadingReport,
 		totalQrisPemasukan,
 		totalTunaiPemasukan,
 		totalQrisPengeluaran,

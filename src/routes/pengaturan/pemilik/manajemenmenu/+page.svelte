@@ -1,30 +1,12 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
 	import { onDestroy } from 'svelte';
-	import { fly } from 'svelte/transition';
-	import { goto } from '$app/navigation';
 	import { createManajemenmenuState } from '$lib/stores/manajemenmenuState.svelte';
-	import { formatRupiah, parseQuantityInput } from '$lib/utils/currency';
-	import { calculateEffectiveUnitCost } from '$lib/utils/ingredientCost';
+	import { parseQuantityInput } from '$lib/utils/currency';
 
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Plus from '@lucide/svelte/icons/plus';
-	import Pizza from '@lucide/svelte/icons/pizza';
-	import CupIcon from '$lib/components/icons/CupIcon.svelte';
-	import UtensilsCrossed from '@lucide/svelte/icons/utensils-crossed';
-	import Package from '@lucide/svelte/icons/package';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import X from '@lucide/svelte/icons/x';
-	import {
-		getCompatibleUnits,
-		UNIT_CATEGORIES,
-		ALL_UNITS,
-		convertToBaseUnit,
-		safeConvertToBaseUnit,
-		formatQuantity,
-		type UnitCategory
-	} from '$lib/utils/unitConversion';
+	import { getCompatibleUnits, safeConvertToBaseUnit } from '$lib/utils/unitConversion';
 
 	// Sub Komponen Tab
 	import MenuTab from '$lib/components/pengaturan/manajemenmenu/MenuTab.svelte';
@@ -41,7 +23,6 @@
 	// Modal
 	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 	import CropperDialog from '$lib/components/shared/CropperDialog.svelte';
-	import AppModal from '$lib/components/shared/AppModal.svelte';
 	import DeleteConfirmDialog from '$lib/components/shared/DeleteConfirmDialog.svelte';
 	import HeaderBackButton from '$lib/components/shared/HeaderBackButton.svelte';
 

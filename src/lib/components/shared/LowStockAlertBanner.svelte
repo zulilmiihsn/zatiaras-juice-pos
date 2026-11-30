@@ -9,7 +9,7 @@
 		lowStockItems = [] as Ingredient[],
 		onDismiss = () => {},
 		onFilterClick = null as (() => void) | null,
-		isSticky = true
+		isSticky: _isSticky = true
 	}: {
 		lowStockItems: Ingredient[];
 		onDismiss?: () => void;

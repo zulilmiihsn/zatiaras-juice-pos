@@ -34,11 +34,6 @@
 	let showDetailModal = $state(false);
 	let selectedTransaksi = $state<HistoryItem | null>(null);
 
-	const paymentOptions = [
-		{ value: 'tunai', label: 'Tunai' },
-		{ value: 'qris', label: 'QRIS/Non-Tunai' }
-	];
-
 	// Toast management
 	const toastManager = createToastManager();
 	onDestroy(() => toastManager.dispose());

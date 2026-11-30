@@ -175,7 +175,7 @@ export default defineConfig({
 	],
 	build: {
 		rollupOptions: {
-			external: ['bcryptjs', 'bcrypt', 'crypto', 'fs', 'path', 'os'],
+			external: ['bcryptjs', 'crypto', 'fs', 'path', 'os'],
 			output: {
 				manualChunks(id) {
 					if (id.includes('/node_modules/svelte/')) return 'vendor-svelte';
@@ -196,7 +196,7 @@ export default defineConfig({
 	},
 	optimizeDeps: {
 		include: ['idb-keyval', 'pako', 'workbox-window'],
-		exclude: ['svelte', 'bcryptjs', 'bcrypt', 'crypto', 'fs', 'path', 'os', '@lucide/svelte']
+		exclude: ['svelte', 'bcryptjs', 'crypto', 'fs', 'path', 'os', '@lucide/svelte']
 	},
 	server: {
 		watch: {

@@ -71,10 +71,6 @@
 
 	let showTokoModal = $state(false);
 	let isBukaToko = $state(true); // true: buka toko, false: tutup toko
-	// Verifikasi PIN untuk aksi kasir (buka/tutup)
-	let modalAwalInput = $state('');
-	let pinInputToko = $state('');
-	let pinErrorToko = $state('');
 	let tokoAktifLocal = $state(false);
 	let statusTokoDiketahui = $state(false);
 	let sesiAktif = $state<TokoSession | null>(null);
@@ -215,22 +211,6 @@
 			showTokoModal = true;
 		});
 	}
-
-	let hideTopbar = $state(false);
-	let topbarRef = $state<HTMLDivElement | null>(null);
-	let sentinelRef = $state<HTMLDivElement | null>(null);
-	onMount(() => {
-		// Observer untuk sticky topbar
-		if (sentinelRef && topbarRef) {
-			const observer = new window.IntersectionObserver(
-				(entries) => {
-					hideTopbar = !entries[0].isIntersecting;
-				},
-				{ threshold: 0 }
-			);
-			observer.observe(sentinelRef);
-		}
-	});
 </script>
 
 <!-- Toast Notification -->

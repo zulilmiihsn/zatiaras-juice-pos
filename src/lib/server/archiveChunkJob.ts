@@ -325,7 +325,7 @@ function buildFinalizeStatements(
 		rawDb
 			.prepare(
 				`UPDATE archive_jobs SET status = 'completed', object_key = ?, checksum = ?, counts = ?, updated_at = ?
-				 WHERE id = ? AND owner_token = ? AND status = 'finalizing'`
+				 WHERE id = ? AND cabang_id = ? AND owner_token = ? AND status = 'finalizing'`
 			)
 			.bind(
 				key,
@@ -338,6 +338,7 @@ function buildFinalizeStatements(
 				}),
 				new Date().toISOString(),
 				archiveJobId,
+				branch,
 				finalizeToken
 			)
 	);

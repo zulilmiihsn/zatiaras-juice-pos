@@ -38,8 +38,10 @@ const countMatches = (re) => {
 	return n;
 };
 
-const anyCount = countMatches(/:\s*any\b|<any\b|\bas\s+any\b/g);
-const emptyCatch = countMatches(/catch\s*{\s*}/g);
+const anyCount = countMatches(
+	/:\s*any\b|<any\b|,\s*any(?=\s*[>,)])|\|\s*any\b|=\s*any(?=\s*[;,\n|>])|\bas\s+any\b/g
+);
+const emptyCatch = countMatches(/catch\s*(?:\([^)]*\))?\s*\{\s*\}/g);
 
 const routeDbImports = files
 	.filter((f) => {
