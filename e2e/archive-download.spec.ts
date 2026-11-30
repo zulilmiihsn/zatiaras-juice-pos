@@ -1,35 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync, promises as fs, readFileSync } from 'node:fs';
-import { csrfMutate, ownerUsernameForTest } from './helpers';
-
-function readUatPassword(): string {
-	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
-	const password = existsSync('.env')
-		? readFileSync('.env', 'utf8')
-				.split(/\r?\n/)
-				.find((line) => line.startsWith('UAT_PASSWORD='))
-				?.slice('UAT_PASSWORD='.length)
-				.trim()
-		: '';
-	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
-	return password;
-}
-
-async function loginAsOwner(page: Page, title: string) {
-	await page.goto('/login');
-	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
-	await page.getByLabel('Pilih Cabang').selectOption('samarinda');
-	await page.getByPlaceholder('Masukkan username').fill(ownerUsernameForTest(title));
-	await page.getByPlaceholder('Masukkan password').fill(readUatPassword());
-	const loginResponse = page.waitForResponse(
-		(response) =>
-			response.url().endsWith('/api/veriflogin') && response.request().method() === 'POST'
-	);
-	await page.getByRole('button', { name: 'Masuk', exact: true }).click();
-	const response = await loginResponse;
-	expect(response.ok()).toBe(true);
-	await expect(page).toHaveURL(/\/$/, { timeout: 60_000 });
-}
+import { csrfMutate, loginAsOwner } from './helpers';
 
 async function readDownload(download: import('@playwright/test').Download): Promise<string> {
 	const path = await download.path();

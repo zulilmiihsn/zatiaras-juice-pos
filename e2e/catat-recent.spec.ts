@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { csrfMutate, csrfPost, ownerUsernameForTest } from './helpers';
+import { csrfMutate, csrfPost, loginAsOwner } from './helpers';
 
 const BEFORE_WITA_MIDNIGHT = '2026-07-01T15:59:50.000Z';
 const AFTER_WITA_MIDNIGHT = '2026-07-01T16:00:05.000Z';
@@ -19,34 +18,6 @@ function assertDayBounds(rawUrl: string, start: string, end: string) {
 	const params = new URL(rawUrl).searchParams;
 	expect(params.get('start')).toBe(start);
 	expect(params.get('end')).toBe(end);
-}
-
-function readUatPassword(): string {
-	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
-	const password = existsSync('.env')
-		? readFileSync('.env', 'utf8')
-				.split(/\r?\n/)
-				.find((line) => line.startsWith('UAT_PASSWORD='))
-				?.slice('UAT_PASSWORD='.length)
-				.trim()
-		: '';
-	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
-	return password;
-}
-
-async function loginAsOwner(page: Page, title: string) {
-	await page.goto('/login');
-	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
-	await page.getByLabel('Pilih Cabang').selectOption('samarinda');
-	await page.getByPlaceholder('Masukkan username').fill(ownerUsernameForTest(title));
-	await page.getByPlaceholder('Masukkan password').fill(readUatPassword());
-	const loginResponse = page.waitForResponse(
-		(response) =>
-			response.url().endsWith('/api/veriflogin') && response.request().method() === 'POST'
-	);
-	await page.getByRole('button', { name: 'Masuk', exact: true }).click();
-	expect((await loginResponse).ok()).toBe(true);
-	await expect(page).toHaveURL(/\/$/);
 }
 
 async function dismissWarningModal(page: Page): Promise<void> {

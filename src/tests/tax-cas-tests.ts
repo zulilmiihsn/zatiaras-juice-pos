@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { validateTaxSettings } from '../lib/tax/engine.js';
 
-// R04: dua penulis expected revision sama -> satu menang, satu 409 (changes 0).
+// Dua penulis expected revision sama -> satu menang, satu 409 (changes 0).
 const db = new DatabaseSync(':memory:');
 db.exec(
 	'CREATE TABLE pengaturan (id TEXT PRIMARY KEY, cabang_id TEXT, kunci TEXT, nilai TEXT, updated_at TEXT)'

@@ -1,22 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { ownerUsernameForTest } from './helpers';
-
-function readUatPassword(): string {
-	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
-	if (!existsSync('.env')) throw new Error('UAT_PASSWORD tidak tersedia');
-	const password = readFileSync('.env', 'utf8')
-		.split(/\r?\n/)
-		.find((line) => line.startsWith('UAT_PASSWORD='))
-		?.slice('UAT_PASSWORD='.length)
-		.trim();
-	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
-	return password;
-}
-
-async function loginAsOwner(page: Page) {
-	return loginAs(page, ownerUsernameForTest(test.info().title));
-}
+import { loginAsOwner, readUatPassword } from './helpers';
 
 async function loginAs(page: Page, username: string) {
 	await page.goto('/login');

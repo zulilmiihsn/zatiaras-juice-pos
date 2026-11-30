@@ -1,6 +1,38 @@
-import type { Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
 // Browser runs share one local IP; spread logins across isolated UAT owners below the per-user limit.
-export { ownerUsernameForTest } from '../scripts/e2e-environment.mjs';
+import { ownerUsernameForTest } from '../scripts/e2e-environment.mjs';
+export { ownerUsernameForTest };
+
+export function readUatPassword(): string {
+	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
+	const password = existsSync('.env')
+		? readFileSync('.env', 'utf8')
+				.split(/\r?\n/)
+				.find((line) => line.startsWith('UAT_PASSWORD='))
+				?.slice('UAT_PASSWORD='.length)
+				.trim()
+		: '';
+	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
+	return password;
+}
+
+export async function loginAsOwner(page: Page, title?: string): Promise<void> {
+	const testTitle = title ?? test.info().title;
+	await page.goto('/login');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
+	await page.getByLabel('Pilih Cabang').selectOption('samarinda');
+	await page.getByPlaceholder('Masukkan username').fill(ownerUsernameForTest(testTitle));
+	await page.getByPlaceholder('Masukkan password').fill(readUatPassword());
+	const loginResponse = page.waitForResponse(
+		(response) =>
+			response.url().endsWith('/api/veriflogin') && response.request().method() === 'POST'
+	);
+	await page.getByRole('button', { name: 'Masuk', exact: true }).click();
+	const response = await loginResponse;
+	expect(response.ok(), `Login UI gagal: ${response.status()} ${await response.text()}`).toBe(true);
+	await expect(page).toHaveURL(/\/$/, { timeout: 60_000 });
+}
 
 /** Measure the painted background, since iOS scroll locking fixes body in the viewport. */
 export async function prepareBackgroundScrollProbe(page: Page): Promise<void> {

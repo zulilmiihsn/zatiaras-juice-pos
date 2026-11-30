@@ -103,7 +103,7 @@ const base = [
 	);
 }
 
-// R06: query YTD wajib gagal -> laporan gagal, bukan pajak 0.
+// Query YTD wajib gagal -> laporan gagal, bukan pajak 0.
 {
 	const db = mockDb([
 		{ match: /ringkasan_penjualan_harian/, first: { gross: 40000 } },
@@ -118,7 +118,7 @@ const base = [
 	);
 }
 
-// F12+F13: POS 40rb + manual 10rb, tarif 0,5% -> pajak 250, breakdown+label kanonik.
+// POS 40rb + manual 10rb, tarif 0,5% -> pajak 250, breakdown+label kanonik.
 {
 	const taxRow = {
 		nilai: JSON.stringify({

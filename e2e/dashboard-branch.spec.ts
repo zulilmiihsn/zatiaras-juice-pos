@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { csrfPost } from './helpers';
+import { csrfPost, readUatPassword } from './helpers';
 
 test('cashier settings history uses the live scoped order endpoint and keeps owner routes restricted', async ({
 	page
@@ -30,19 +29,6 @@ test('cashier settings history uses the live scoped order endpoint and keeps own
 	await page.goto('/pengaturan/pemilik/riwayat');
 	await expect(page).toHaveURL(/\/unauthorized$/);
 });
-
-function readUatPassword(): string {
-	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
-	const password = existsSync('.env')
-		? readFileSync('.env', 'utf8')
-				.split(/\r?\n/)
-				.find((line) => line.startsWith('UAT_PASSWORD='))
-				?.slice('UAT_PASSWORD='.length)
-				.trim()
-		: '';
-	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
-	return password;
-}
 
 async function loginBranch(page: Page, branch: string, username: string) {
 	await page.goto('/login');

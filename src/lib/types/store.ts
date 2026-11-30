@@ -1,12 +1,6 @@
 /**
- * 🏪 STORE & SESSION TYPE DEFINITIONS
- *
- * Tipe-tipe untuk state management dan session toko.
+ * Definisi tipe state management dan sesi toko.
  */
-
-// ============================================================================
-// 🏬 TOKO SESSION
-// ============================================================================
 
 /**
  * Representasi sesi toko aktif dari tabel `sesi_toko`.

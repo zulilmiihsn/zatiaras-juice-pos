@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Tenant-scope guard (DATA-01/04).
+ * Tenant-scope guard.
  * Setiap raw SQL di server yang menyentuh tabel tenant WAJIB memuat
  * predicate `cabang_id`. Pengecualian terdokumentasi di ALLOWLIST.
  */

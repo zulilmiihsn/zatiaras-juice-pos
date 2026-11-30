@@ -1,5 +1,7 @@
 # Konsistensi frontend
 
+> **Arsip historis.** Dokumen pelacakan lama; ratchet aktif dijaga di `src/tests/frontend-consistency-guard-tests.ts` dan `scripts/frontend-consistency.mjs`.
+
 Tanggal mulai: 21 Oktober 2026. Pemindaian baca-saja terhadap 91 file `.svelte`
 dan store menemukan pola yang berbeda-beda cara penulisannya. Tujuan dokumen ini:
 setiap pola punya satu cara di seluruh aplikasi, dikerjakan per kartu oleh agent

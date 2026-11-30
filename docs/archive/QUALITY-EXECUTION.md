@@ -1,5 +1,7 @@
 # Pelaksanaan roadmap kualitas
 
+> **Arsip historis.** Log pelaksanaan historis; jangan dijadikan daftar instruksi aktif.
+
 Tanggal mulai: 19 Oktober 2026. Target mengikuti rubrik tetap pada
 [roadmap 9,8](QUALITY-ROADMAP-9-8.md). Bukti lokal, runtime workerd, dan CI
 dibedakan di bawah. Penerimaan rilis tetap memerlukan CI hijau pada SHA

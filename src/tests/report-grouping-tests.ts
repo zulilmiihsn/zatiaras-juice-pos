@@ -107,7 +107,7 @@ assert.deepEqual(groupReportTransactions(fixture), {
 	...legacyGroup(fixture),
 	...netOf(legacyGroup(fixture))
 });
-// F24: 100rb masuk / 30rb keluar tunai, tax 0 -> kas 70rb (bukan 130rb volume).
+// 100rb masuk / 30rb keluar tunai, tax 0 -> kas 70rb (bukan 130rb volume).
 {
 	const g = groupReportTransactions([
 		record('in1', 'in', 'pendapatan_usaha', 'tunai', 100_000),

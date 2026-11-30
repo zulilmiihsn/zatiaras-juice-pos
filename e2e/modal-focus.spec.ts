@@ -1,40 +1,10 @@
-import { expect, test, type Page, type Locator } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
 	backgroundScrollProbe,
 	gotoHydrated,
-	ownerUsernameForTest,
+	loginAsOwner,
 	prepareBackgroundScrollProbe
 } from './helpers';
-
-function readUatPassword(): string {
-	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
-	const password = existsSync('.env')
-		? readFileSync('.env', 'utf8')
-				.split(/\r?\n/)
-				.find((line) => line.startsWith('UAT_PASSWORD='))
-				?.slice('UAT_PASSWORD='.length)
-				.trim()
-		: '';
-	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
-	return password;
-}
-
-async function loginAsOwner(page: Page) {
-	await page.goto('/login');
-	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
-	await page.getByLabel('Pilih Cabang').selectOption('samarinda');
-	await page.getByPlaceholder('Masukkan username').fill(ownerUsernameForTest(test.info().title));
-	await page.getByPlaceholder('Masukkan password').fill(readUatPassword());
-	const loginResponse = page.waitForResponse(
-		(response) =>
-			response.url().endsWith('/api/veriflogin') && response.request().method() === 'POST'
-	);
-	await page.getByRole('button', { name: 'Masuk', exact: true }).click();
-	const response = await loginResponse;
-	expect(response.ok()).toBe(true);
-	await expect(page).toHaveURL(/\/$/);
-}
 
 async function dialogContainsFocus(page: Page, dialogName: string): Promise<boolean> {
 	return page.evaluate((name) => {
