@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { promises as fs } from 'node:fs';
 import { csrfMutate, loginAsOwner } from './helpers';
 
 async function readDownload(download: import('@playwright/test').Download): Promise<string> {

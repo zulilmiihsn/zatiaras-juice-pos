@@ -36,7 +36,12 @@ class PendingSyncError extends Error {
 	}
 }
 
-let pendingSync: { branch: string; promise: Promise<void> } | null = null;
+let pendingSync: {
+	branch: string;
+	force: boolean;
+	queueIds: Set<string> | undefined;
+	promise: Promise<void>;
+} | null = null;
 let pendingSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function assertSyncResponse(response: Response, label: string): Promise<void> {
@@ -167,18 +172,28 @@ export async function syncPendingTransactions(
 	) {
 		return;
 	}
+	const reqForce = Boolean(options.force);
+	const queueIds = options.queueIds?.length ? new Set(options.queueIds) : undefined;
 	if (pendingSync) {
 		const current = pendingSync;
-		const hasExplicitRetry = Boolean(options.force || options.queueIds?.length);
-		if (current.branch === activeBranch && !hasExplicitRetry) return current.promise;
+		const queueCovered =
+			!current.queueIds ||
+			(queueIds ? [...queueIds].every((id) => current.queueIds!.has(id)) : false);
+		if (current.branch === activeBranch && (!reqForce || current.force) && queueCovered) {
+			return current.promise;
+		}
 		await current.promise;
 		if (getOfflineSessionBranch(readOfflineSessionSnapshot()) !== activeBranch) return;
 		return syncPendingTransactions(options);
 	}
-	const queueIds = options.queueIds?.length ? new Set(options.queueIds) : undefined;
-	const flight = { branch: activeBranch, promise: Promise.resolve() };
+	const flight = {
+		branch: activeBranch,
+		force: reqForce,
+		queueIds,
+		promise: Promise.resolve()
+	};
 	flight.promise = Promise.resolve()
-		.then(() => runPendingTransactionSync(activeBranch, Boolean(options.force), queueIds))
+		.then(() => runPendingTransactionSync(activeBranch, reqForce, queueIds))
 		.finally(() => {
 			if (pendingSync === flight) pendingSync = null;
 		});
