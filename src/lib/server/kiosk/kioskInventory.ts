@@ -1,9 +1,9 @@
 import type { D1Database, DurableObjectTransaction } from '@cloudflare/workers-types';
-import type { BranchContext } from './branchResolver';
-import { loadStockPolicy, type StockPolicyMode } from './stockPolicy';
-import { CheckoutDomainError } from './checkout/utils';
-import { selectRecipe } from './checkout/financials';
-import type { PosTransactionItemInput } from './checkout/types';
+import type { BranchContext } from '../branchResolver';
+import { loadStockPolicy, type StockPolicyMode } from '../stock/stockPolicy';
+import { CheckoutDomainError } from '../checkout/utils';
+import { selectRecipe } from '../checkout/financials';
+import type { PosTransactionItemInput } from '../checkout/types';
 
 const MODE = 'inventory:mode';
 type IngredientUse = { ingredientId: string; amount: number };

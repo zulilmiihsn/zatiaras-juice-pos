@@ -1,5 +1,5 @@
 import { json, error as kitError } from '@sveltejs/kit';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { env } from '$env/dynamic/private';
 import { requireAnyRole, requireAuthSession } from '$lib/server/apiAuth';
 import { HppParseError, hppBranchDb, parseHppText } from '$lib/server/hppParseUseCase';
@@ -20,11 +20,11 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		throw kitError(503, 'AI belum aktif. Minta pemilik mengisi kunci AI atau input bahan manual.');
 	}
 
-	const { rawDb } = hppBranchDb(
-		platform?.env as Record<string, unknown> | undefined,
-		session.branch
-	);
 	try {
+		const { rawDb } = hppBranchDb(
+			platform?.env as Record<string, unknown> | undefined,
+			session.branch
+		);
 		const items = await parseHppText({
 			rawDb,
 			session: { userId: session.userId, role: session.role, branch: session.branch ?? '' },
@@ -55,6 +55,6 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 			}
 			throw kitError(502, error.message);
 		}
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

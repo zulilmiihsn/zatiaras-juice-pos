@@ -1,6 +1,7 @@
 import { json, error as kitError } from '@sveltejs/kit';
 import { requireAuthSession, requireAnyRole, requireSessionBranch } from '$lib/server/apiAuth';
 import { decodeDataCursor, parseDataLimit } from '$lib/server/dataPagination';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { getOrderHistoryForBranch } from '$lib/server/services/bukuKasService';
 import type { RequestHandler } from './$types';
 
@@ -26,17 +27,21 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	if (pagination !== null && pagination !== 'cursor') throw kitError(400, 'Pagination tidak valid');
 	const limit = parseDataLimit(url.searchParams.get('limit'), 50, 200);
 	const cursor = decodeDataCursor(url.searchParams.get('cursor'));
-	const result = await getOrderHistoryForBranch(
-		platform,
-		branch,
-		{
-			rentang: url.searchParams.get('rentang'),
-			search: url.searchParams.get('search'),
-			metode: url.searchParams.get('metode')
-		},
-		limit,
-		cursor,
-		pagination === 'cursor' || cursor !== null
-	);
-	return json(result.isPage ? result.page : result.rows);
+	try {
+		const result = await getOrderHistoryForBranch(
+			platform,
+			branch,
+			{
+				rentang: url.searchParams.get('rentang'),
+				search: url.searchParams.get('search'),
+				metode: url.searchParams.get('metode')
+			},
+			limit,
+			cursor,
+			pagination === 'cursor' || cursor !== null
+		);
+		return json(result.isPage ? result.page : result.rows);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

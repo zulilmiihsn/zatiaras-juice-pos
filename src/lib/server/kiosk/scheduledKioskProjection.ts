@@ -1,4 +1,4 @@
-import type { BranchId } from './branchResolver';
+import type { BranchId } from '../branchResolver';
 
 export async function drainConfiguredKioskBranch(env: Record<string, unknown>, branch: BranchId) {
 	const configured = env.KIOSK_PROJECTION_BRANCHES;

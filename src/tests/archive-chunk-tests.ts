@@ -7,7 +7,7 @@ import {
 	ARCHIVE_MAX_CHUNKS_PER_CALL,
 	runArchive,
 	type ArchiveResult
-} from '../lib/server/archiveUseCase';
+} from '../lib/server/archive/archiveUseCase';
 import { branchContext } from '../lib/server/branchResolver';
 
 // Chunk arsip bounded + resume tanpa OOM/duplikasi/kehilangan.

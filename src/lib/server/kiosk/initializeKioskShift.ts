@@ -1,5 +1,5 @@
 import type { D1Database, DurableObjectStorage } from '@cloudflare/workers-types';
-import type { BranchContext } from './branchResolver';
+import type { BranchContext } from '../branchResolver';
 import { KIOSK_CATALOG_KEY, readKioskCatalog } from './kioskCatalog';
 import { KIOSK_SHIFT_PIN } from './kioskShiftPin';
 import { readKioskOrderHandoff } from './kioskOrderHandoff';

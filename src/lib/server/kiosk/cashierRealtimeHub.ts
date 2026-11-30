@@ -4,10 +4,10 @@ import {
 	readCoordinatedShift
 } from './coordinatedShift';
 import type { DurableObjectStorage, SqlStorage } from '@cloudflare/workers-types';
-import { branchContext, getD1Database, normalizeBranch } from './branchResolver';
+import { branchContext, getD1Database, normalizeBranch } from '../branchResolver';
 import { isPosCatalogSnapshot } from '$lib/types/posCatalog';
-import { recordCoordinatedSale } from './checkout/coordinatedSale';
-import { CheckoutDomainError, normalizePaymentMethod } from './checkout/utils';
+import { recordCoordinatedSale } from '../checkout/coordinatedSale';
+import { CheckoutDomainError, normalizePaymentMethod } from '../checkout/utils';
 import {
 	KIOSK_CATALOG_KEY,
 	readKioskCatalog,
@@ -24,7 +24,7 @@ import { readKioskInventorySeed } from './kioskInventory';
 import { readKioskOrderHandoff, seedKioskOrderHandoff } from './kioskOrderHandoff';
 import { drainKioskProjection } from './kioskD1Projection';
 import { CoordinatedCashierAuth } from './coordinatedCashierAuth';
-import { RealtimeDurableObject as RealtimeHub } from './realtimeDurableObject.js';
+import { RealtimeDurableObject as RealtimeHub } from '../realtimeDurableObject.js';
 
 /** The worker's public fetch does not forward these operations; only server bindings have access. */
 export class RealtimeDurableObject extends RealtimeHub {

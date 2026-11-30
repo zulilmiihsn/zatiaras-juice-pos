@@ -1,5 +1,5 @@
 import type { DurableObjectStorage } from '@cloudflare/workers-types';
-import { getD1Database, type BranchContext } from './branchResolver';
+import { getD1Database, type BranchContext } from '../branchResolver';
 import { KIOSK_SHIFT_PIN } from './kioskShiftPin';
 
 /** Stop the coordinator before releasing the D1 fence. An interrupted rollback stays paused. */

@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { domainErrorResponse, isDomainError } from '$lib/server/domainError';
 import { readJsonBody, RequestBodyError } from '$lib/server/requestBody';
 import { env } from '$env/dynamic/private';
 import type { RequestHandler } from './$types';
@@ -39,14 +40,14 @@ function getOpenRouterModel(platform: App.Platform | undefined): string {
 	);
 }
 
-/** Body chat AI; error dipetakan ke bentuk respons AI (`error` + `code`). */
+/** Body chat AI; error dipetakan ke bentuk respons terstandar (`message`, `code`, + alias `error`). */
 async function readAiBody(request: Request): Promise<unknown> {
 	try {
 		return await readJsonBody(request);
 	} catch (cause) {
 		if (!(cause instanceof RequestBodyError)) throw cause;
 		return json(
-			{ success: false, error: cause.message, code: cause.code },
+			{ success: false, code: cause.code, message: cause.message, error: cause.message },
 			{ status: cause.status }
 		);
 	}
@@ -60,49 +61,54 @@ export const POST: RequestHandler = async (event) => {
 	const session = requireAuthSession(event.locals);
 	const branch = requireSessionBranch(event.locals);
 
-	const limited = await checkAiChatRateLimit(event.platform, branch, session.userId);
-	if (limited) {
-		return json(limited.body, { status: limited.status, headers: limited.headers });
-	}
+	try {
+		const limited = await checkAiChatRateLimit(event.platform, branch, session.userId);
+		if (limited) {
+			return json(limited.body, { status: limited.status, headers: limited.headers });
+		}
 
-	const action = url.searchParams.get('action');
-	if (action === 'analyze') {
+		const action = url.searchParams.get('action');
+		if (action === 'analyze') {
+			const body = await readAiBody(event.request);
+			if (body instanceof Response) return body;
+			// Analisis teks kasir: tanpa gate halaman laporan (dipakai kasir).
+			const deps = {
+				apiKey: getOpenRouterApiKey(event.platform) || '',
+				model: getOpenRouterModel(event.platform),
+				url: getOpenRouterApiUrl(event.platform),
+				clientSignal: event.request.signal
+			};
+			const result = await handleAnalyzeTransaction(event.platform, branch, body, deps);
+			return json(result.body, { status: result.status });
+		}
+
+		await checkAiChatPageAccess(event.platform, branch, session);
 		const body = await readAiBody(event.request);
 		if (body instanceof Response) return body;
-		// Analisis teks kasir: tanpa gate halaman laporan (dipakai kasir).
-		const deps = {
-			apiKey: getOpenRouterApiKey(event.platform) || '',
-			model: getOpenRouterModel(event.platform),
-			url: getOpenRouterApiUrl(event.platform),
+		const result = await handleRegularChat({
+			platform: event.platform,
+			session,
+			rawBody: body,
+			deps: {
+				apiKey: getOpenRouterApiKey(event.platform) || '',
+				model: getOpenRouterModel(event.platform),
+				url: getOpenRouterApiUrl(event.platform)
+			},
+			chatModel: getOpenRouterModel(event.platform),
 			clientSignal: event.request.signal
-		};
-		const result = await handleAnalyzeTransaction(event.platform, branch, body, deps);
-		return json(result.body, { status: result.status });
-	}
-
-	await checkAiChatPageAccess(event.platform, branch, session);
-	const body = await readAiBody(event.request);
-	if (body instanceof Response) return body;
-	const result = await handleRegularChat({
-		platform: event.platform,
-		session,
-		rawBody: body,
-		deps: {
-			apiKey: getOpenRouterApiKey(event.platform) || '',
-			model: getOpenRouterModel(event.platform),
-			url: getOpenRouterApiUrl(event.platform)
-		},
-		chatModel: getOpenRouterModel(event.platform),
-		clientSignal: event.request.signal
-	});
-	if (result.kind === 'stream') {
-		return new Response(result.stream, {
-			headers: {
-				'Content-Type': 'text/event-stream; charset=utf-8',
-				'Cache-Control': 'no-cache, no-transform',
-				Connection: 'keep-alive'
-			}
 		});
+		if (result.kind === 'stream') {
+			return new Response(result.stream, {
+				headers: {
+					'Content-Type': 'text/event-stream; charset=utf-8',
+					'Cache-Control': 'no-cache, no-transform',
+					Connection: 'keep-alive'
+				}
+			});
+		}
+		return json(result.body, { status: result.status });
+	} catch (cause) {
+		if (isDomainError(cause)) return domainErrorResponse(cause);
+		throw cause;
 	}
-	return json(result.body, { status: result.status });
 };

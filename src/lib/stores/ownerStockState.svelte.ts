@@ -19,8 +19,8 @@ import { productService } from '$lib/services/productService';
 import type {
 	StockReconciliationItem,
 	StockReconciliationJob
-} from '$lib/server/stockReconciliation';
-import type { OfflineReviewRow } from '$lib/server/stockOfflineReview';
+} from '$lib/server/stock/stockReconciliation';
+import type { OfflineReviewRow } from '$lib/server/stock/stockOfflineReview';
 
 export function createOwnerStockState() {
 	let soundEnabled = $state(true);

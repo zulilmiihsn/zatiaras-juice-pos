@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
+import type { D1Database } from '@cloudflare/workers-types';
 import { createTestD1 } from './helpers/testD1';
 import {
 	buildReportContext,
@@ -604,4 +605,99 @@ try {
 	console.log('ai-report-tests: source error propagates passed');
 } finally {
 	await broken.close();
+}
+
+// Deduplikasi scan kanonik + isolasi join produk lintas cabang.
+const dedupeDb = await createTestD1();
+try {
+	await dedupeDb.db.batch([
+		dedupeDb.db.prepare(
+			`INSERT INTO ringkasan_penjualan_harian (id, cabang_id, tanggal_penjualan, jumlah_transaksi, jumlah_item, penjualan_kotor, penjualan_tunai, penjualan_nontunai, total_hpp)
+			 VALUES ('d-sum', 'samarinda', '2026-03-10', 1, 1, 20000, 20000, 0, 5000)`
+		),
+		dedupeDb.db.prepare(
+			`INSERT INTO penjualan_produk_harian (id, cabang_id, tanggal_penjualan, produk_id, nama_produk, jumlah, penjualan_kotor, penjualan_tunai, penjualan_nontunai, jumlah_transaksi)
+			 VALUES ('d-pp', 'samarinda', '2026-03-10', 'p-lokal', 'Jus Alpukat', 1, 20000, 20000, 0, 1)`
+		),
+		dedupeDb.db.prepare(
+			`INSERT INTO buku_kas (id, cabang_id, waktu, sumber, tipe, jenis, nominal, jumlah, transaction_id)
+			 VALUES ('d-bk', 'samarinda', '2026-03-10T02:00:00.000Z', 'catat', 'in', 'pendapatan_usaha', 10000, 1, 'd-tx')`
+		),
+		dedupeDb.db.prepare(
+			`INSERT INTO ringkasan_kas_arsip_harian (id, cabang_id, archive_id, tanggal_wita, tipe, jenis, metode_bayar, jumlah_transaksi, total_nominal)
+			 VALUES ('d-ar', 'samarinda', 'arc-d', '2026-02-01', 'in', 'pendapatan_usaha', 'tunai', 1, 5000)`
+		),
+		// Produk milik balikpapan dengan id yang dirujuk transaksi samarinda (nama_produk & nama_kustom kosong).
+		dedupeDb.db.prepare(
+			`INSERT INTO produk (id, cabang_id, nama, harga, is_active)
+			 VALUES ('shared-prod-id', 'balikpapan', 'Produk Rahasia Balikpapan', 15000, 1)`
+		),
+		dedupeDb.db.prepare(
+			`INSERT INTO transaksi_kasir (id, cabang_id, buku_kas_id, produk_id, nama_produk, nama_kustom, jumlah, nominal, snapshot_hpp, nominal_hpp)
+			 VALUES ('d-tk', 'samarinda', 'd-bk', 'shared-prod-id', NULL, NULL, 1, 10000, '{"hpp_per_item":2000}', 2000)`
+		)
+	]);
+
+	const preparedSqls: string[] = [];
+	const boundFirstArgs: unknown[] = [];
+	const spyDb = {
+		prepare(sql: string) {
+			preparedSqls.push(sql);
+			const stmt = dedupeDb.db.prepare(sql);
+			return {
+				bind(...args: unknown[]) {
+					if (args.length > 0) boundFirstArgs.push(args[0]);
+					return stmt.bind(...args);
+				},
+				first: (...args: unknown[]) => (stmt.first as (...a: unknown[]) => unknown)(...args),
+				all: () => stmt.all(),
+				run: () => stmt.run()
+			};
+		},
+		batch: (stmts: unknown[]) => dedupeDb.db.batch(stmts as never)
+	} as unknown as D1Database;
+
+	// Rentang mulai 1 Jan dalam 1 tahun: setiap tabel kanonik hanya di-scan 1x.
+	const res = await fetchReportDataSql(spyDb, 'SAMARINDA', '2026-01-01', '2026-12-31');
+	assert.equal(res.hasData, true);
+	assert.equal(res.serverReportData.summary?.pendapatan, 35000);
+
+	// Semua binding cabang yang dikirim ke SQL harus sudah dinormalisasi ('samarinda', bukan 'SAMARINDA').
+	assert.ok(boundFirstArgs.length > 0);
+	for (const arg of boundFirstArgs) {
+		assert.equal(arg, 'samarinda', `expected normalized branchId, got ${String(arg)}`);
+	}
+
+	const countSql = (re: RegExp) => preparedSqls.filter((s) => re.test(s)).length;
+	assert.equal(
+		countSql(/\bFROM\s+ringkasan_penjualan_harian\b/i),
+		1,
+		'ringkasan_penjualan_harian harus di-scan tepat 1x'
+	);
+	assert.equal(
+		countSql(/\bFROM\s+penjualan_produk_harian\b/i),
+		1,
+		'penjualan_produk_harian harus di-scan tepat 1x'
+	);
+	assert.equal(
+		countSql(/\bFROM\s+ringkasan_kas_arsip_harian\b/i),
+		1,
+		'ringkasan_kas_arsip_harian harus di-scan tepat 1x'
+	);
+	assert.equal(
+		countSql(/sumber IS NULL OR sumber != 'pos'/i),
+		1,
+		'scan manual buku_kas kanonik harus tepat 1x'
+	);
+
+	// Isolasi join produk lintas cabang: nama produk balikpapan tidak boleh bocor ke marginProduk samarinda.
+	const marginNames = (res.serverReportData.marginProduk ?? []).map((m) => m.nama);
+	assert.ok(
+		!marginNames.includes('Produk Rahasia Balikpapan'),
+		'LEFT JOIN produk wajib terisolasi cabang_id'
+	);
+	assert.deepEqual(marginNames, ['Produk']);
+	console.log('ai-report-tests: query deduplication + cross-branch join isolation passed');
+} finally {
+	await dedupeDb.close();
 }

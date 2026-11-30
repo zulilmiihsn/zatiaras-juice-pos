@@ -172,7 +172,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress, locals }
 			{
 				success: false,
 				code: 'RATE_LIMITED',
-				message: 'Too many metric events',
+				message: 'Terlalu banyak permintaan metrik',
 				retryAfterSeconds: Math.ceil(WINDOW_MS / 1000)
 			},
 			{ status: 429 }
@@ -190,14 +190,14 @@ export const POST: RequestHandler = async ({ request, getClientAddress, locals }
 	const normalizedPage = typeof payload.page === 'string' ? payload.page.trim().toLowerCase() : '';
 	if (!ALLOWED_PAGES.has(normalizedPage)) {
 		return json(
-			{ success: false, code: 'VALIDATION_ERROR', message: 'Invalid page' },
+			{ success: false, code: 'VALIDATION_ERROR', message: 'Halaman tidak valid' },
 			{ status: 400 }
 		);
 	}
 
 	if (!payload.stats || typeof payload.stats !== 'object') {
 		return json(
-			{ success: false, code: 'VALIDATION_ERROR', message: 'Invalid stats' },
+			{ success: false, code: 'VALIDATION_ERROR', message: 'Data statistik tidak valid' },
 			{ status: 400 }
 		);
 	}

@@ -1,5 +1,5 @@
 import { requireSessionBranch } from '$lib/server/apiAuth';
-import { kioskPilotEnvironment } from '$lib/server/kioskLoginPolicy';
+import { kioskPilotEnvironment } from '$lib/server/kiosk/kioskLoginPolicy';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, platform }) => {

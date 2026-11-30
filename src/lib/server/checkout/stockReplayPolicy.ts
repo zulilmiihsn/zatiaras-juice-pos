@@ -1,8 +1,12 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '../branchResolver';
-import type { StockPolicy } from '../stockPolicy';
-import { verifyStockPolicyEpoch } from '../stockPolicyEpoch';
-import { ensurePendingReview, getTransitionCount, loadOfflineReview } from '../stockOfflineReview';
+import type { StockPolicy } from '../stock/stockPolicy';
+import { verifyStockPolicyEpoch } from '../stock/stockPolicyEpoch';
+import {
+	ensurePendingReview,
+	getTransitionCount,
+	loadOfflineReview
+} from '../stock/stockOfflineReview';
 import type { InventoryApplication, PosTransactionInput, StockReplayDisposition } from './types';
 import { CheckoutUseCaseError } from './utils';
 import { POS_PRICING_CLOCK_SKEW_MS } from '../posPricingToken';

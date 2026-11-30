@@ -1,9 +1,10 @@
 import { getAuthSession } from './authSessionReader';
 import { requireSessionBranch } from './apiAuth';
 import type { BranchContext } from './branchResolver';
+import { defaultErrorCodeForStatus, type ApprovedErrorCode } from './domainError';
 
-function realtimeJson(error: string, status: number): Response {
-	return new Response(JSON.stringify({ error }), {
+function realtimeJson(message: string, status: number, code: ApprovedErrorCode): Response {
+	return new Response(JSON.stringify({ success: false, code, message, error: message }), {
 		status,
 		headers: { 'Content-Type': 'application/json' }
 	});
@@ -32,9 +33,17 @@ export async function connectRealtimeForBranch(
 	const url = new URL(request.url);
 	// Browsers always send Origin on WebSocket handshakes; reject foreign pages on both worker and route paths.
 	const origin = request.headers.get('origin');
-	if (origin !== null && origin !== url.origin) return realtimeJson('Origin tidak diizinkan', 403);
+	if (origin !== null && origin !== url.origin) {
+		return realtimeJson('Origin tidak diizinkan', 403, 'FORBIDDEN');
+	}
 	const hub = env?.REALTIME_HUB;
-	if (!hub) return realtimeJson('Realtime Durable Object binding tidak tersedia', 503);
+	if (!hub) {
+		return realtimeJson(
+			'Realtime Durable Object binding tidak tersedia',
+			503,
+			'SERVICE_UNAVAILABLE'
+		);
+	}
 	const target = new URL(request.url);
 	target.pathname = '/connect';
 	target.search = '';
@@ -55,9 +64,13 @@ export async function handleRealtimeRequest(
 ): Promise<Response | null> {
 	const url = new URL(request.url);
 	if (url.pathname !== '/api/realtime') return null;
-	if (request.method !== 'GET') return realtimeJson('Method not allowed', 405);
+	if (request.method !== 'GET') {
+		return realtimeJson('Metode tidak diizinkan', 405, defaultErrorCodeForStatus(405));
+	}
 	const origin = request.headers.get('origin');
-	if (origin !== null && origin !== url.origin) return realtimeJson('Origin tidak diizinkan', 403);
+	if (origin !== null && origin !== url.origin) {
+		return realtimeJson('Origin tidak diizinkan', 403, 'FORBIDDEN');
+	}
 	try {
 		const session = await getAuthSession({ env } as App.Platform, sessionCookie(request));
 		const branch = requireSessionBranch(
@@ -79,9 +92,10 @@ export async function handleRealtimeRequest(
 					: status === 401
 						? 'Login diperlukan'
 						: 'Branch tidak sesuai session',
-				status
+				status,
+				status === 400 ? 'INVALID_BRANCH' : status === 401 ? 'UNAUTHORIZED' : 'BRANCH_FORBIDDEN'
 			);
 		}
-		return realtimeJson('Session atau binding realtime gagal', 503);
+		return realtimeJson('Session atau binding realtime gagal', 503, 'SERVICE_UNAVAILABLE');
 	}
 }

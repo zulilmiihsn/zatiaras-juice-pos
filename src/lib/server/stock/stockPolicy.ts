@@ -1,6 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { auditDataChange, getRawDb, publish } from '$lib/server/dataApiHelpers';
+import { DomainError } from '$lib/server/domainError';
 
 export type StockPolicyMode = 'tracked' | 'ignored';
 
@@ -31,8 +32,11 @@ type StockPolicyWrite = {
 	now: string;
 };
 
-export class StockPolicyConflictError extends Error {
-	readonly status = 409;
+export class StockPolicyConflictError extends DomainError {
+	constructor(message: string) {
+		super(409, message);
+		this.name = 'StockPolicyConflictError';
+	}
 }
 
 const DEFAULT_POLICY: StockPolicy = {

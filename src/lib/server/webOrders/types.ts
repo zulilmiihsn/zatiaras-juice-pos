@@ -34,14 +34,13 @@ export interface WebOrdersConfig {
 
 export type WebOrderState = 'CONFIRMED' | 'PREPARING' | 'READY' | 'CANCELLED';
 
+import { DomainError } from '../domainError';
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-export class WebOrderError extends Error {
-	readonly status: number;
-
+export class WebOrderError extends DomainError {
 	constructor(status: number, message: string) {
-		super(message);
+		super(status, message);
 		this.name = 'WebOrderError';
-		this.status = status;
 	}
 }

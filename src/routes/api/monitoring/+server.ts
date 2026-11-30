@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { requireAnyRole, requireAuthSession, requireSessionBranch } from '$lib/server/apiAuth';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { buildMonitoringSnapshotForBranch, clampWindowMinutes } from '$lib/server/monitoringStatus';
 import type { RequestHandler } from './$types';
 
@@ -14,5 +15,9 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
 	const windowMinutes = clampWindowMinutes(url.searchParams.get('windowMinutes'));
 
-	return json(await buildMonitoringSnapshotForBranch(platform, branch, windowMinutes));
+	try {
+		return json(await buildMonitoringSnapshotForBranch(platform, branch, windowMinutes));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

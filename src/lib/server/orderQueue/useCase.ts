@@ -2,6 +2,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { getD1Database, type BranchContext } from '$lib/server/branchResolver';
 import { scheduleBestEffort, syncWebOrderProgress } from '$lib/server/webOrders/useCase';
 import { auditDataChange, publish } from '$lib/server/dataApiHelpers';
+import { DomainError } from '$lib/server/domainError';
 import {
 	countPendingOrders as countPending,
 	countPendingOrdersBefore as countPendingBefore,
@@ -23,13 +24,10 @@ import type {
 	TransitionOrderResult
 } from './types';
 
-export class OrderQueueError extends Error {
-	readonly status: number;
-
+export class OrderQueueError extends DomainError {
 	constructor(status: number, message: string) {
-		super(message);
+		super(status, message);
 		this.name = 'OrderQueueError';
-		this.status = status;
 	}
 }
 

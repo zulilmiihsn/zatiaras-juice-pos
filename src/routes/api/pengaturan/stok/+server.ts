@@ -1,13 +1,12 @@
 import { error as kitError, json } from '@sveltejs/kit';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { requireAnyRole, requireAuthSession, requireSessionBranch } from '$lib/server/apiAuth';
 import { isOwnerRole } from '$lib/utils/roles';
 import {
 	loadBranchStockPolicy,
-	StockPolicyConflictError,
 	updateBranchStockPolicy,
 	type StockPolicyMode
-} from '$lib/server/stockPolicy';
+} from '$lib/server/stock/stockPolicy';
 import type { RequestHandler } from './$types';
 
 const BODY_FIELDS = new Set(['branch', 'expected_revision', 'mode']);
@@ -59,14 +58,18 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
 	validateQuery(url);
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
-	const policy = await loadBranchStockPolicy(platform, branch);
-	return json({
-		ok: true,
-		data: {
-			can_manage_policy: isOwnerRole(session.role),
-			...policy
-		}
-	});
+	try {
+		const policy = await loadBranchStockPolicy(platform, branch);
+		return json({
+			ok: true,
+			data: {
+				can_manage_policy: isOwnerRole(session.role),
+				...policy
+			}
+		});
+	} catch (error) {
+		httpErrorFromDomain(error);
+	}
 };
 
 export const PUT: RequestHandler = async ({ request, platform, locals }) => {
@@ -75,18 +78,15 @@ export const PUT: RequestHandler = async ({ request, platform, locals }) => {
 	const parsed = parsePutBody(await parseBody(request));
 	const branch = requireSessionBranch(locals, parsed.branch);
 
-	let result;
 	try {
-		result = await updateBranchStockPolicy(platform, branch, session, {
+		const result = await updateBranchStockPolicy(platform, branch, session, {
 			expectedRevision: parsed.expected_revision,
 			mode: parsed.mode,
 			actor: { userId: session.userId, role: session.role },
 			now: new Date().toISOString()
 		});
+		return json({ ok: true, data: result.policy });
 	} catch (error) {
-		if (error instanceof StockPolicyConflictError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
-
-	return json({ ok: true, data: result.policy });
 };

@@ -4,7 +4,7 @@
  */
 
 import type { D1Database } from '@cloudflare/workers-types';
-import type { BranchContext } from './branchResolver';
+import type { BranchContext } from '../branchResolver';
 import {
 	ArchiveUseCaseError,
 	type ArchiveRow,

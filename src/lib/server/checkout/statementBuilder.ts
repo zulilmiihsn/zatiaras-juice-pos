@@ -8,7 +8,7 @@ import type {
 	InventoryApplication,
 	StockReplayDisposition
 } from '$lib/server/checkout/types';
-import type { StockPolicy } from '$lib/server/stockPolicy';
+import type { StockPolicy } from '$lib/server/stock/stockPolicy';
 
 interface BuildStatementsParams {
 	db: D1Database;

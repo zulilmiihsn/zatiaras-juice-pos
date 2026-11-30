@@ -1,5 +1,5 @@
 import type { DurableObjectStorage } from '@cloudflare/workers-types';
-import { verifyPinHash } from './pinHash';
+import { verifyPinHash } from '../pinHash';
 
 export const KIOSK_SHIFT_PIN = 'shift:pin-hash';
 

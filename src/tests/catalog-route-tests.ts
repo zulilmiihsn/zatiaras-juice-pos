@@ -1,10 +1,32 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DELETE as PRODUK_DELETE, PATCH as PRODUK_PATCH } from '../routes/api/produk/+server';
-import { DELETE as KATEGORI_DELETE } from '../routes/api/kategori/+server';
+import { isHttpError } from '@sveltejs/kit';
+import {
+	DELETE as PRODUK_DELETE,
+	PATCH as PRODUK_PATCH,
+	POST as PRODUK_POST
+} from '../routes/api/produk/+server';
+import {
+	DELETE as KATEGORI_DELETE,
+	PATCH as KATEGORI_PATCH,
+	POST as KATEGORI_POST
+} from '../routes/api/kategori/+server';
 import { DELETE as BAHAN_DELETE, POST as BAHAN_POST } from '../routes/api/bahan/+server';
 import { PUT as RESEP_PUT } from '../routes/api/resep-produk/+server';
-import { POST as TAMBAHAN_POST } from '../routes/api/tambahan/+server';
+import { PATCH as TAMBAHAN_PATCH, POST as TAMBAHAN_POST } from '../routes/api/tambahan/+server';
+import { branchContext } from '../lib/server/branchResolver';
+import { DomainError } from '../lib/server/domainError';
+import {
+	assertCatalogFields,
+	insertKategoriRowsForBranch,
+	insertProdukRowsForBranch,
+	insertTambahanRowsForBranch,
+	rejectDirectStockWrite,
+	updateKategoriRowForBranch,
+	updateProdukForBranch,
+	updateTambahanRowForBranch
+} from '../lib/server/services/catalogService';
+import { computeMetrics } from '../../scripts/quality-baseline.mjs';
 import { createTestD1 } from './helpers/testD1';
 
 // Route katalog: validasi field di server, dan hapus menu/kategori tanpa baris yatim.
@@ -88,6 +110,12 @@ try {
 	assert.equal(await write(TAMBAHAN_POST, 'POST', { payload: { nama: 'Keju', harga: -500 } }), 400);
 	assert.equal(await write(TAMBAHAN_POST, 'POST', { payload: { nama: '  ', harga: 500 } }), 400);
 	assert.equal(await write(TAMBAHAN_POST, 'POST', { payload: { nama: 'Keju', harga: 500 } }), 200);
+	assert.equal(await write(KATEGORI_POST, 'POST', { payload: { nama: ' ' } }), 400);
+	assert.equal(
+		await write(PRODUK_POST, 'POST', { payload: { nama: 'Teh', harga: 5000, stok: 10 } }),
+		409
+	);
+	assert.equal(await write(PRODUK_PATCH, 'PATCH', { where: {}, payload: { harga: 5000 } }), 400);
 	assert.equal(
 		await write(PRODUK_PATCH, 'PATCH', { where: { id: 'p-1' }, payload: { harga: 'gratis' } }),
 		400
@@ -95,6 +123,227 @@ try {
 	assert.equal(
 		await write(PRODUK_PATCH, 'PATCH', { where: { id: 'p-1' }, payload: { harga: 12000 } }),
 		200
+	);
+
+	// DomainError langsung dari catalogService (bebas SvelteKit) + decoupling route dari DB.
+	assert.throws(
+		() => rejectDirectStockWrite({ stok: 1 }),
+		(err: unknown) => err instanceof DomainError && err.status === 409
+	);
+	assert.throws(
+		() => assertCatalogFields({ nama: '' }, { requireName: true }),
+		(err: unknown) => err instanceof DomainError && err.status === 400
+	);
+	assert.equal(branchContext('samarinda'), 'samarinda');
+	assert.equal(computeMetrics().routeDbImportCount, 0);
+
+	// Array kosong dan payload update kosong/immutable ditolak dengan 400 VALIDATION_ERROR (bukan 500 Drizzle).
+	const samarindaCtx = branchContext('samarinda');
+	const platform = { env: { DB_SAMARINDA_GROUP: db } } as never;
+	for (const route of [PRODUK_POST, KATEGORI_POST, TAMBAHAN_POST]) {
+		assert.equal(await write(route, 'POST', { payload: [] }), 400);
+	}
+	await assert.rejects(
+		() => insertProdukRowsForBranch(platform, samarindaCtx, owner, []),
+		(err: unknown) =>
+			err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+	);
+	await assert.rejects(
+		() => insertKategoriRowsForBranch(platform, samarindaCtx, owner, []),
+		(err: unknown) =>
+			err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+	);
+	await assert.rejects(
+		() => insertTambahanRowsForBranch(platform, samarindaCtx, owner, []),
+		(err: unknown) =>
+			err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+	);
+
+	for (const payload of [{}, { id: 'p-1', cabang_id: 'balikpapan' }]) {
+		assert.equal(await write(PRODUK_PATCH, 'PATCH', { where: { id: 'p-1' }, payload }), 400);
+		assert.equal(await write(PRODUK_PATCH, 'PATCH', { where: { ids: 'p-1' }, payload }), 400);
+		assert.equal(await write(KATEGORI_PATCH, 'PATCH', { where: { id: 'kat-1' }, payload }), 400);
+		assert.equal(await write(TAMBAHAN_PATCH, 'PATCH', { where: { id: 't-1' }, payload }), 400);
+
+		await assert.rejects(
+			() => updateProdukForBranch(platform, samarindaCtx, owner, { id: 'p-1' }, payload),
+			(err: unknown) =>
+				err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+		);
+		await assert.rejects(
+			() => updateKategoriRowForBranch(platform, samarindaCtx, owner, 'kat-1', payload),
+			(err: unknown) =>
+				err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+		);
+		await assert.rejects(
+			() => updateTambahanRowForBranch(platform, samarindaCtx, owner, 't-1', payload),
+			(err: unknown) =>
+				err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+		);
+	}
+
+	// Parameter where.ids / where.id tidak valid, unknown-only PATCH, [null] payload, dan harga hilang -> 400.
+	assert.equal(
+		await write(PRODUK_PATCH, 'PATCH', {
+			where: { ids: [] },
+			payload: { harga: 9000 }
+		}),
+		400
+	);
+	assert.equal(
+		await write(PRODUK_PATCH, 'PATCH', {
+			where: { id: '' },
+			payload: { harga: 9000 }
+		}),
+		400
+	);
+	await assert.rejects(
+		() =>
+			updateProdukForBranch(
+				platform,
+				samarindaCtx,
+				owner,
+				{ ids: [] as unknown as string },
+				{ harga: 9000 }
+			),
+		(err: unknown) =>
+			err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+	);
+	await assert.rejects(
+		() => updateProdukForBranch(platform, samarindaCtx, owner, { id: '' }, { harga: 9000 }),
+		(err: unknown) =>
+			err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+	);
+	await assert.rejects(
+		() => updateKategoriRowForBranch(platform, samarindaCtx, owner, '', { nama: 'X' }),
+		(err: unknown) =>
+			err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+	);
+	await assert.rejects(
+		() => updateTambahanRowForBranch(platform, samarindaCtx, owner, '  ', { nama: 'X' }),
+		(err: unknown) =>
+			err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+	);
+
+	// Unknown-only PATCH body ditolak dengan 400 (bukan 500 Drizzle empty SET).
+	assert.equal(
+		await write(PRODUK_PATCH, 'PATCH', {
+			where: { id: 'p-1' },
+			payload: { unknown_col: 123 }
+		}),
+		400
+	);
+	assert.equal(
+		await write(KATEGORI_PATCH, 'PATCH', {
+			where: { id: 'kat-1' },
+			payload: { unknown_col: 123 }
+		}),
+		400
+	);
+	assert.equal(
+		await write(TAMBAHAN_PATCH, 'PATCH', {
+			where: { id: 't-1' },
+			payload: { unknown_col: 123 }
+		}),
+		400
+	);
+	await assert.rejects(
+		() => updateProdukForBranch(platform, samarindaCtx, owner, { id: 'p-1' }, { unknown_col: 123 }),
+		(err: unknown) =>
+			err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+	);
+	await assert.rejects(
+		() => updateKategoriRowForBranch(platform, samarindaCtx, owner, 'kat-1', { unknown_col: 123 }),
+		(err: unknown) =>
+			err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+	);
+	await assert.rejects(
+		() => updateTambahanRowForBranch(platform, samarindaCtx, owner, 't-1', { unknown_col: 123 }),
+		(err: unknown) =>
+			err instanceof DomainError && err.status === 400 && err.code === 'VALIDATION_ERROR'
+	);
+
+	// Elemen non-object di payload array ([null] / 'bad') ditolak dengan HttpError 400.
+	for (const route of [PRODUK_POST, KATEGORI_POST, TAMBAHAN_POST]) {
+		for (const badBody of [{ payload: [null] }, { payload: 'bad' }]) {
+			await assert.rejects(
+				async () =>
+					route({
+						url: new URL('http://localhost/api/x'),
+						request: new Request('http://localhost/api/x', {
+							method: 'POST',
+							body: JSON.stringify(badBody)
+						}),
+						platform: { env: { DB_SAMARINDA_GROUP: db } },
+						locals: { authSession: owner }
+					} as never),
+				(err: unknown) => isHttpError(err, 400)
+			);
+		}
+	}
+
+	// POST /api/produk dan POST /api/tambahan tanpa harga ditolak 400.
+	assert.equal(await write(PRODUK_POST, 'POST', { payload: { nama: 'TanpaHarga' } }), 400);
+	assert.equal(await write(TAMBAHAN_POST, 'POST', { payload: { nama: 'TanpaHarga' } }), 400);
+	await assert.rejects(
+		() => insertProdukRowsForBranch(platform, samarindaCtx, owner, [{ nama: 'TanpaHarga' }]),
+		(err: unknown) => err instanceof DomainError && err.status === 400
+	);
+	await assert.rejects(
+		() => insertTambahanRowsForBranch(platform, samarindaCtx, owner, [{ nama: 'TanpaHarga' }]),
+		(err: unknown) => err instanceof DomainError && err.status === 400
+	);
+
+	// Defense-in-depth: pemanggil langsung catalogService tetap dipaksa memakai cabang_id dari BranchContext.
+	const directProduk = await insertProdukRowsForBranch(platform, samarindaCtx, owner, [
+		{ id: 'p-direct', cabang_id: 'balikpapan', nama: 'Es Coklat', harga: 9000 }
+	]);
+	assert.equal(directProduk.data[0]?.cabang_id, 'samarinda');
+	assert.equal(
+		await count(
+			"SELECT COUNT(*) AS n FROM produk WHERE id = 'p-direct' AND cabang_id = 'samarinda'"
+		),
+		1
+	);
+	assert.equal(
+		await count(
+			"SELECT COUNT(*) AS n FROM produk WHERE id = 'p-direct' AND cabang_id = 'balikpapan'"
+		),
+		0
+	);
+
+	const directKategori = await insertKategoriRowsForBranch(platform, samarindaCtx, owner, [
+		{ id: 'kat-direct', cabang_id: 'balikpapan', nama: 'Kopi' }
+	]);
+	assert.equal(directKategori.data[0]?.cabang_id, 'samarinda');
+	assert.equal(
+		await count(
+			"SELECT COUNT(*) AS n FROM kategori WHERE id = 'kat-direct' AND cabang_id = 'samarinda'"
+		),
+		1
+	);
+	assert.equal(
+		await count(
+			"SELECT COUNT(*) AS n FROM kategori WHERE id = 'kat-direct' AND cabang_id = 'balikpapan'"
+		),
+		0
+	);
+
+	const directTambahan = await insertTambahanRowsForBranch(platform, samarindaCtx, owner, [
+		{ id: 'tam-direct', cabang_id: 'balikpapan', nama: 'Boba', harga: 3000 }
+	]);
+	assert.equal(directTambahan.data[0]?.cabang_id, 'samarinda');
+	assert.equal(
+		await count(
+			"SELECT COUNT(*) AS n FROM tambahan WHERE id = 'tam-direct' AND cabang_id = 'samarinda'"
+		),
+		1
+	);
+	assert.equal(
+		await count(
+			"SELECT COUNT(*) AS n FROM tambahan WHERE id = 'tam-direct' AND cabang_id = 'balikpapan'"
+		),
+		0
 	);
 
 	// Resep: jumlah wajib angka positif, porsi reguler/jumbo, bahan milik cabang yang sama.

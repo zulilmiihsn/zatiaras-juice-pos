@@ -1,5 +1,5 @@
-import { error } from '@sveltejs/kit';
-import { getD1Database, type BranchContext, type BranchId } from './branchResolver';
+import { getD1Database, type BranchContext, type BranchId } from '../branchResolver';
+import { DomainError } from '../domainError';
 
 export type KioskDeviceProfile = {
 	userId: string;
@@ -25,7 +25,7 @@ export async function enrollCashierDevice(
 		)
 		.all<KioskDeviceProfile>();
 	if (profile.results.length !== 1)
-		throw error(400, 'Akun tidak ditemukan atau tidak unik di cabang ini');
+		throw new DomainError(400, 'Akun tidak ditemukan atau tidak unik di cabang ini');
 	return enrollVerifiedKioskDevice(platform, branch, profile.results[0]);
 }
 
@@ -55,7 +55,7 @@ export async function enrollVerifiedKioskDevice(
 	previousToken?: string
 ) {
 	const hub = platform?.env.REALTIME_HUB;
-	if (!hub) throw error(503, 'Layanan perangkat kios belum tersedia');
+	if (!hub) throw new DomainError(503, 'Layanan perangkat kios belum tersedia');
 	const response = await hub.get(hub.idFromName('cashier:' + branch)).fetch(
 		new Request('https://cashier.internal/device/enroll', {
 			method: 'POST',
@@ -64,13 +64,13 @@ export async function enrollVerifiedKioskDevice(
 			signal: AbortSignal.timeout(3000)
 		})
 	);
-	if (!response.ok) throw error(503, 'Pendaftaran perangkat belum berhasil');
+	if (!response.ok) throw new DomainError(503, 'Pendaftaran perangkat belum berhasil');
 	const result = (await response.json()) as { ok?: boolean; token?: unknown };
 	if (
 		result.ok !== true ||
 		typeof result.token !== 'string' ||
 		!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(result.token)
 	)
-		throw error(503, 'Pendaftaran perangkat belum berhasil');
+		throw new DomainError(503, 'Pendaftaran perangkat belum berhasil');
 	return result.token;
 }

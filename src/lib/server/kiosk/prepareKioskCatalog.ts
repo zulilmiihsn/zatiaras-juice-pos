@@ -1,7 +1,7 @@
-import { error } from '@sveltejs/kit';
-import type { BranchContext } from './branchResolver';
+import type { BranchContext } from '../branchResolver';
+import { DomainError } from '../domainError';
 import { kioskPilotEnvironment } from './kioskLoginPolicy';
-import { buildPosCatalogForBranch } from './checkout/catalogUseCase';
+import { buildPosCatalogForBranch } from '../checkout/catalogUseCase';
 
 export async function buildKioskCatalog(platform: App.Platform | undefined, branch: BranchContext) {
 	const { version, products, addOns, fetched_at, expires_at, signing_key_id, stock_policy } =
@@ -40,7 +40,7 @@ export async function prepareKioskCatalog(
 	branch: BranchContext
 ) {
 	const hub = platform?.env.REALTIME_HUB;
-	if (!hub) throw error(503, 'Layanan katalog kios belum tersedia.');
+	if (!hub) throw new DomainError(503, 'Layanan katalog kios belum tersedia.');
 	try {
 		// The pilot must not depend on the Pages key: queued legacy sales still need it.
 		const workerSigned = kioskPilotEnvironment(platform?.env, branch) !== null;
@@ -61,7 +61,7 @@ export async function prepareKioskCatalog(
 		if (outcome?.ok !== true || !['updated', 'unchanged'].includes(outcome.status))
 			throw new Error('Snapshot kios tidak terkonfirmasi');
 	} catch {
-		throw error(
+		throw new DomainError(
 			503,
 			'Katalog kios belum bisa disiapkan. Pastikan database pusat tersedia dan coba lagi.'
 		);

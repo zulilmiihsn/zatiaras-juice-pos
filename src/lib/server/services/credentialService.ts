@@ -10,8 +10,8 @@ import {
 import { publishBranchEvent } from '$lib/server/realtimePublisher';
 import { appendAuditLog } from '$lib/server/auditLog';
 import { consumeRateLimit } from '$lib/server/rateLimit';
-import { revokeKioskCredentialVersion } from '$lib/server/enrollCashierDevice';
-import { kioskPilotEnvironment } from '$lib/server/kioskLoginPolicy';
+import { revokeKioskCredentialVersion } from '$lib/server/kiosk/enrollCashierDevice';
+import { kioskPilotEnvironment } from '$lib/server/kiosk/kioskLoginPolicy';
 
 const SECURITY_WINDOW_MS = 15 * 60 * 1000;
 const SECURITY_MAX_ATTEMPTS = 5;

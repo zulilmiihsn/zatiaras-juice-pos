@@ -1,7 +1,7 @@
 import { json, error as kitError } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { decodeDataCursor, parseDataLimit } from '$lib/server/dataPagination';
-import { parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
 import { requirePageAccessForBranch } from '$lib/server/pageAccess';
 import {
 	listTransaksiKasirForBranch,
@@ -34,15 +34,19 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		await requirePageAccessForBranch(platform, branch, locals.authSession!, 'beranda');
 	}
 
-	const result = await listTransaksiKasirForBranch(
-		platform,
-		branch,
-		filter,
-		limit,
-		cursor,
-		cursorPagination
-	);
-	return json(result.isPage ? result.page : result.rows);
+	try {
+		const result = await listTransaksiKasirForBranch(
+			platform,
+			branch,
+			filter,
+			limit,
+			cursor,
+			cursorPagination
+		);
+		return json(result.isPage ? result.page : result.rows);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -65,6 +69,10 @@ export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
 	const transactionId = url.searchParams.get('transaction_id');
 	if (!transactionId) throw kitError(400, 'transaction_id diperlukan');
 
-	const result = await voidTransaksiKasirForBranch(platform, branch, session, transactionId);
-	return json(result);
+	try {
+		const result = await voidTransaksiKasirForBranch(platform, branch, session, transactionId);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

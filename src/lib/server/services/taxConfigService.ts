@@ -9,7 +9,7 @@ import {
 	validateTaxSettings
 } from '$lib/tax/engine';
 import type { TaxSettings } from '$lib/types/pajak';
-import { error as kitError } from '@sveltejs/kit';
+import { DomainError } from '$lib/server/domainError';
 
 export type SessionUser = App.Locals['authSession'];
 
@@ -111,20 +111,23 @@ export async function saveTaxConfig(
 	if (body.schema_version === 2 || body.settings !== undefined) {
 		// Kontrak v2: daftar penuh + CAS revision wajib.
 		const v = validateTaxSettings(body.settings);
-		if (!v.ok) throw kitError(400, v.errors.join('; '));
+		if (!v.ok) throw new DomainError(400, v.errors.join('; '));
 		if (JSON.stringify(body.settings).length > 32 * 1024)
-			throw kitError(400, 'Payload konfigurasi pajak terlalu besar');
+			throw new DomainError(400, 'Payload konfigurasi pajak terlalu besar');
 		const expected = (body as { expected_revision?: unknown }).expected_revision;
 		if (expected === undefined || !Number.isInteger(Number(expected)))
-			throw kitError(400, 'expected_revision wajib pada kontrak v2');
+			throw new DomainError(400, 'expected_revision wajib pada kontrak v2');
 		if (Number(expected) !== stored.revision)
-			throw kitError(409, 'Konfigurasi berubah di perangkat lain. Muat ulang lalu coba lagi.');
+			throw new DomainError(
+				409,
+				'Konfigurasi berubah di perangkat lain. Muat ulang lalu coba lagi.'
+			);
 		next = body.settings as TaxSettings;
 	} else if ((body as { config?: unknown }).config !== undefined) {
 		// Legacy write: patch hanya entri legacy, jangan hapus daftar multi-pajak.
 		const validated = validateTaxConfigPayload((body as { config?: unknown }).config);
 		if (!validated.success || !validated.data)
-			throw kitError(400, validated.error || 'Payload konfigurasi pajak tidak valid');
+			throw new DomainError(400, validated.error || 'Payload konfigurasi pajak tidak valid');
 		const input = validated.data;
 		const legacy: BranchTaxConfig = {
 			enabled: Boolean(input.enabled),
@@ -136,7 +139,7 @@ export async function saveTaxConfig(
 			apply_threshold: Boolean(input.apply_threshold)
 		};
 		if (!Number.isFinite(legacy.threshold) || legacy.threshold < 0)
-			throw kitError(400, 'Threshold omzet pajak tidak boleh negatif');
+			throw new DomainError(400, 'Threshold omzet pajak tidak boleh negatif');
 		const patched: TaxSettings = {
 			isTaxEnabled: legacy.enabled,
 			taxes: stored.settings.taxes.map((t) =>
@@ -165,7 +168,7 @@ export async function saveTaxConfig(
 		}
 		next = patched;
 	} else {
-		throw kitError(400, 'Payload konfigurasi pajak tidak valid');
+		throw new DomainError(400, 'Payload konfigurasi pajak tidak valid');
 	}
 
 	const revision = stored.revision + 1;
@@ -223,7 +226,7 @@ export async function saveTaxConfig(
 				data: { ...settingsToLegacy(next), updated_at: now }
 			};
 		}
-		throw kitError(409, 'Konfigurasi berubah di perangkat lain. Muat ulang lalu coba lagi.');
+		throw new DomainError(409, 'Konfigurasi berubah di perangkat lain. Muat ulang lalu coba lagi.');
 	}
 
 	await publish(platform, branch, 'pengaturan', 'update', { key: 'pajak_config' });

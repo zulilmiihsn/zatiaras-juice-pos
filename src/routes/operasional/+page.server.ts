@@ -6,7 +6,7 @@ import {
 	parseKioskSession,
 	readKioskSession,
 	submitKioskSale
-} from '$lib/server/kioskSession';
+} from '$lib/server/kiosk/kioskSession';
 import { decodeReceiptSnapshot } from '$lib/utils/receiptSnapshot';
 import { SESSION_COOKIE } from '$lib/server/sessionStore';
 export const load: PageServerLoad = async ({ cookies, platform, setHeaders }) => {

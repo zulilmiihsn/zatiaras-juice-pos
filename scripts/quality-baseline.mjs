@@ -48,7 +48,7 @@ const routeDbImports = files
 		const rel = relative(ROOT, f);
 		if (!rel.startsWith(`src${sep}routes`)) return false;
 		const text = readFileSync(f, 'utf8');
-		return /getD1Database|getRawDb|getDrizzleDb/.test(text);
+		return /getD1Database|getRawDb|getDrizzleDb|drizzle-orm|\$lib\/database\/schema/.test(text);
 	})
 	.map((f) => relative(ROOT, f).replace(/\\/g, '/'))
 	.sort();

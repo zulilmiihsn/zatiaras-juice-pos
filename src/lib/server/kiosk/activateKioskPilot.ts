@@ -1,8 +1,8 @@
-import { error } from '@sveltejs/kit';
-import { getD1Database, type BranchContext } from './branchResolver';
+import { getD1Database, type BranchContext } from '../branchResolver';
+import { DomainError } from '../domainError';
 import { buildKioskCatalog } from './prepareKioskCatalog';
 import { publishKioskCatalog, readKioskCatalog } from './kioskCatalog';
-import { verifyPosPricingToken } from './posPricingToken';
+import { verifyPosPricingToken } from '../posPricingToken';
 import { readKioskInventorySeed } from './kioskInventory';
 import { readKioskOrderHandoff, seedKioskOrderHandoff } from './kioskOrderHandoff';
 import { initializeKioskShift } from './initializeKioskShift';
@@ -17,9 +17,9 @@ export async function changeKioskPilot(
 	target: 'staging' | 'production'
 ) {
 	if (kioskPilotEnvironment(platform?.env, branch) !== target)
-		throw error(404, 'Pilot kios tidak tersedia');
+		throw new DomainError(404, 'Pilot kios tidak tersedia');
 	const hub = platform?.env.REALTIME_HUB;
-	if (!hub) throw error(503, 'Koordinator kios belum tersedia');
+	if (!hub) throw new DomainError(503, 'Koordinator kios belum tersedia');
 	const response = await hub
 		.get(hub.idFromName(`cashier:${branch}`))
 		.fetch(
@@ -37,7 +37,7 @@ export async function changeKioskPilot(
 			? result.status !== 'rolled-back'
 			: !['initialized', 'already-initialized'].includes(result.status))
 	)
-		throw error(
+		throw new DomainError(
 			409,
 			action === 'rollback'
 				? 'Kembali ke kasir lama belum terkonfirmasi. Pastikan shift kios tutup dan sinkronisasi selesai.'
