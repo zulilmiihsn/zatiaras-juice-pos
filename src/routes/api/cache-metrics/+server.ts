@@ -237,15 +237,14 @@ export const POST: RequestHandler = async ({ request, getClientAddress, locals }
 
 export const GET: RequestHandler = async ({ url, locals }) => {
 	if (!locals.authSession) {
-		return json({
-			success: true,
-			authenticated: false,
-			summary: null
-		});
+		return json(
+			{ success: false, code: 'UNAUTHORIZED', message: 'Sesi berakhir. Silakan login kembali' },
+			{ status: 401 }
+		);
 	}
 
 	if (locals.authSession.role !== 'admin' && locals.authSession.role !== 'pemilik') {
-		return json({ success: false, code: 'FORBIDDEN', message: 'Forbidden' }, { status: 403 });
+		return json({ success: false, code: 'FORBIDDEN', message: 'Akses ditolak' }, { status: 403 });
 	}
 
 	const windowMinutes = clampWindowMinutes(url.searchParams.get('windowMinutes'));

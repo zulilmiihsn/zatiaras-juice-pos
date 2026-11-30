@@ -38,6 +38,8 @@ const EXPORT_SECRET_KEYS = new Set([
 	'cookie',
 	'csrf',
 	'csrftoken',
+	'devicetoken',
+	'origindevicetoken',
 	'xcsrftoken',
 	'password',
 	'proxyauthorization',

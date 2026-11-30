@@ -96,7 +96,10 @@ export async function createAuthSession(
 			session.unlockExpiresAt
 		)
 		.run();
-	await db.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').bind(now).run();
+	await db
+		.prepare('DELETE FROM auth_sessions WHERE cabang_id = ? AND expires_at <= ?')
+		.bind(payload.branch, now)
+		.run();
 
 	return session;
 }
@@ -182,8 +185,22 @@ export async function deleteAuthSession(
 	}
 
 	await getSessionDb(platform, branch)
-		.prepare('DELETE FROM auth_sessions WHERE id = ?')
-		.bind(sessionId)
+		.prepare('DELETE FROM auth_sessions WHERE id = ? AND cabang_id = ?')
+		.bind(sessionId, branch)
 		.run();
 	await revokeNotificationSession(platform, branchContext(branch), sessionId);
+	const hub = platform?.env?.REALTIME_HUB;
+	if (hub) {
+		try {
+			await hub.get(hub.idFromName(branch)).fetch(
+				new Request('https://realtime.local/disconnect-session', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ sessionId })
+				})
+			);
+		} catch {
+			// Best-effort socket revocation; logout must stay authoritative even when realtime DO is unreachable.
+		}
+	}
 }

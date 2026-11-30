@@ -148,6 +148,12 @@ try {
 	};
 	assert.equal(secAdmin.totalEvents, 3);
 
+	const unauthCacheRes = (await cacheGet({
+		url: new URL('https://test.invalid/api/cache-metrics?windowMinutes=60'),
+		locals: { authSession: null }
+	} as never)) as Response;
+	assert.equal(unauthCacheRes.status, 401);
+
 	console.log('diagnostic-scope-tests: owner terisolasi, admin global, anonim tak campur passed');
 } finally {
 	await close();

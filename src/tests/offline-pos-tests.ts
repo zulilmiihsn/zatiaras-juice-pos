@@ -105,6 +105,8 @@ const exportPayload = buildPendingTransactionExport(
 			request: {
 				idempotency_key: 'checkout-12345678',
 				quote_token: 'signed-price-token',
+				origin_device_token: 'device-bearer-must-not-export',
+				device_token: 'device-token-must-not-export',
 				password: 'must-not-export',
 				csrfToken: 'must-not-export',
 				headers: {
@@ -122,6 +124,8 @@ assert.equal(exportPayload.version, 1);
 assert.equal(exportPayload.exported_at, '2026-06-19T00:00:00.000Z');
 const exportedRequest = exportPayload.transactions[0].request as Record<string, unknown>;
 assert.equal(exportedRequest.quote_token, 'signed-price-token');
+assert.equal('origin_device_token' in exportedRequest, false);
+assert.equal('device_token' in exportedRequest, false);
 assert.equal('password' in exportedRequest, false);
 assert.equal('csrfToken' in exportedRequest, false);
 const exportedHeaders = exportedRequest.headers as Record<string, unknown>;
