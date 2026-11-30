@@ -27,14 +27,26 @@ function sessionCookie(request: Request): string | undefined {
 export async function connectRealtimeForBranch(
 	request: Request,
 	env: App.Platform['env'] | undefined,
-	branch: BranchContext
+	branch: BranchContext,
+	session?: { id: string; expiresAt: number } | null
 ): Promise<Response> {
+	const url = new URL(request.url);
+	// Browsers always send Origin on WebSocket handshakes; reject foreign pages on both worker and route paths.
+	const origin = request.headers.get('origin');
+	if (origin !== null && origin !== url.origin) return realtimeJson('Origin tidak diizinkan', 403);
 	const hub = env?.REALTIME_HUB;
 	if (!hub) return realtimeJson('Realtime Durable Object binding tidak tersedia', 503);
 	const target = new URL(request.url);
 	target.pathname = '/connect';
 	target.search = '';
-	return hub.get(hub.idFromName(branch)).fetch(new Request(target, request));
+	const headers = new Headers(request.headers);
+	headers.delete('x-realtime-session-id');
+	headers.delete('x-realtime-expires-at');
+	if (session?.id) headers.set('x-realtime-session-id', session.id);
+	if (session?.expiresAt) headers.set('x-realtime-expires-at', String(session.expiresAt));
+	return hub
+		.get(hub.idFromName(branch))
+		.fetch(new Request(target, { method: request.method, headers }));
 }
 
 // WebSocket responses must bypass SvelteKit's response conversion, not its canonical authority.
@@ -47,7 +59,6 @@ export async function handleRealtimeRequest(
 	const url = new URL(request.url);
 	if (url.pathname !== '/api/realtime') return null;
 	if (request.method !== 'GET') return realtimeJson('Method not allowed', 405);
-	// Browsers always send Origin on WebSocket handshakes; a foreign page must not ride the session cookie.
 	const origin = request.headers.get('origin');
 	if (origin !== null && origin !== url.origin) return realtimeJson('Origin tidak diizinkan', 403);
 	try {
@@ -56,7 +67,7 @@ export async function handleRealtimeRequest(
 			{ authSession: session } as App.Locals,
 			url.searchParams.get('branch')
 		);
-		return await connectRealtimeForBranch(request, env, branch);
+		return await connectRealtimeForBranch(request, env, branch, session);
 	} catch (error) {
 		if (
 			error &&
