@@ -240,11 +240,11 @@
 		<pwa-install
 			manifest-url="/manifest.webmanifest"
 			name="Zatiaras POS"
-			deskripsi="Install aplikasi ini untuk akses lebih cepat dan pengalaman lebih baik"
+			description="Install aplikasi ini untuk akses lebih cepat dan pengalaman lebih baik"
 			icon="/img/192x192.png"
 			manual-apple="true"
 			manual-chrome="true"
-			disable-install-deskripsi="false"
+			disable-install-description="false"
 		></pwa-install>
 	{/if}
 

@@ -35,6 +35,7 @@
 	const labelledby = $derived(!header && title ? titleId : undefined);
 
 	function close() {
+		open = false;
 		onClose?.();
 	}
 
@@ -44,6 +45,16 @@
 	let sheet: HTMLDivElement | undefined = $state();
 	let dragging = false;
 	let allowDrag = false;
+
+	function resetDragState() {
+		dragging = false;
+		allowDrag = false;
+		startY = 0;
+		currentY = 0;
+		if (sheet) {
+			sheet.style.transform = '';
+		}
+	}
 
 	function onTouchStart(e: TouchEvent) {
 		const target = e.target as HTMLElement;
@@ -59,6 +70,7 @@
 		if (allowDrag) {
 			dragging = true;
 			startY = e.touches[0].clientY;
+			currentY = startY;
 		}
 	}
 	function onTouchMove(e: TouchEvent) {
@@ -71,13 +83,14 @@
 	}
 	function onTouchEnd() {
 		if (!allowDrag) return;
-		dragging = false;
-		if (currentY - startY > 80) {
+		const delta = currentY - startY;
+		resetDragState();
+		if (delta > 80) {
 			close();
-		} else if (sheet) {
-			sheet.style.transform = '';
 		}
-		allowDrag = false;
+	}
+	function onTouchCancel() {
+		resetDragState();
 	}
 </script>
 
@@ -98,6 +111,7 @@
 		ontouchstart={onTouchStart}
 		ontouchmove={onTouchMove}
 		ontouchend={onTouchEnd}
+		ontouchcancel={onTouchCancel}
 		tabindex="-1"
 	>
 		<div

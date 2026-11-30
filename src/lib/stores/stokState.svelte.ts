@@ -308,18 +308,25 @@ export function createStokState() {
 		return Math.max(0, current + delta);
 	});
 
+	let mutasiHistoryGen = 0;
+
 	async function loadMutasiHistory(bahanId: string | number) {
+		const requestGen = ++mutasiHistoryGen;
 		isLoadingMutasiHistory = true;
 		try {
 			const rows = await transactionService.getRows('bahan_mutasi', {
 				bahan_id: String(bahanId),
 				limit: '50'
 			});
+			if (requestGen !== mutasiHistoryGen) return;
 			recentMutations = rows || [];
 		} catch {
+			if (requestGen !== mutasiHistoryGen) return;
 			recentMutations = [];
 		} finally {
-			isLoadingMutasiHistory = false;
+			if (requestGen === mutasiHistoryGen) {
+				isLoadingMutasiHistory = false;
+			}
 		}
 	}
 

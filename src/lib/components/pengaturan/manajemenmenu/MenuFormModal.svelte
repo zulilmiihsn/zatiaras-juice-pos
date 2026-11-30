@@ -653,10 +653,6 @@
 			type="submit"
 			form="menu-form"
 			disabled={s.isSavingMenu}
-			onclick={(e) => {
-				e.preventDefault();
-				s.saveMenu(e);
-			}}
 			class="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 text-xs font-bold text-white shadow-md shadow-pink-500/25 transition-all hover:opacity-95 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
 		>
 			{#if s.isSavingMenu}

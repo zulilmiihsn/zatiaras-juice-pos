@@ -42,7 +42,7 @@
 							class="w-full rounded-full border border-white/80 bg-white/95 py-2.5 pr-4 pl-11 text-sm text-slate-900 shadow-md backdrop-blur-md transition-all duration-200 outline-none placeholder:text-slate-400 focus:border-pink-500 focus:ring-4 focus:ring-pink-500/20 md:text-base"
 							type="text"
 							placeholder="Cari menu jus buah, topping..."
-							bind:value={s.search}
+							value={s.search}
 							autocomplete="off"
 							oninput={(e) => s.handleSearchInput((e.target as HTMLInputElement).value)}
 						/>

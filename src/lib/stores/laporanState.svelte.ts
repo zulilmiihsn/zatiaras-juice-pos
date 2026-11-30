@@ -118,17 +118,28 @@ export function createLaporanState() {
 		}, delayMs);
 	}
 
+	let laporanLoadGen = 0;
+	let loadingReportTimer: ReturnType<typeof setTimeout> | null = null;
+
 	async function loadLaporanData(options: { silent?: boolean; force?: boolean } = {}) {
 		const silent = options.silent === true;
 		const force = options.force === true;
+		const requestGen = ++laporanLoadGen;
 		try {
-			if (!silent) isLoadingReport = true;
+			if (!silent) {
+				if (loadingReportTimer) {
+					clearTimeout(loadingReportTimer);
+					loadingReportTimer = null;
+				}
+				isLoadingReport = true;
+			}
 			if (!startDate || !endDate) {
 				startDate = startDate || getLocalDateStringWITA();
 				endDate = endDate || startDate;
 			}
 			const dateRange = startDate === endDate ? startDate : `${startDate}_${endDate}`;
 			const reportData = await dashboardService.getReportData(dateRange, 'daily', force);
+			if (requestGen !== laporanLoadGen) return;
 			const rawReport = reportData as unknown as {
 				data?: {
 					summary?: LaporanSummary;
@@ -152,9 +163,9 @@ export function createLaporanState() {
 				pajak: 0,
 				labaBersih: 0
 			};
-			const pendapatanVal = Number(rawSummary.pendapatan || 0);
-			const pengeluaranVal = Number(rawSummary.pengeluaran || 0);
-			const labaKotorVal = Number(rawSummary.labaKotor || pendapatanVal - pengeluaranVal);
+			const pendapatanVal = Number(rawSummary.pendapatan ?? 0);
+			const pengeluaranVal = Number(rawSummary.pengeluaran ?? 0);
+			const labaKotorVal = Number(rawSummary.labaKotor ?? pendapatanVal - pengeluaranVal);
 			// Pajak memakai ringkasan server (YTD + config persisted).
 			// Hitung lokal hanya bila server tak memberi angka (cache offline).
 			// Rincian/label dibaca dari summary yang SAMA dengan angka pajak.
@@ -200,8 +211,9 @@ export function createLaporanState() {
 			ErrorHandler.logError(error, 'loadLaporanData');
 			if (!silent) toastManager.showToastNotification('Gagal memuat data laporan', 'error');
 		} finally {
-			if (!silent)
-				setTimeout(() => {
+			if (!silent && requestGen === laporanLoadGen)
+				loadingReportTimer = setTimeout(() => {
+					loadingReportTimer = null;
 					isLoadingReport = false;
 				}, 300);
 		}
@@ -213,6 +225,10 @@ export function createLaporanState() {
 
 	function setupRealtimeSubscriptions() {
 		realtimeDisposers.forEach((d) => d());
+		if (!laporanAlive) {
+			realtimeDisposers = [];
+			return;
+		}
 		realtimeDisposers = [
 			realtimeManager.subscribe('buku_kas', async () => {
 				if (laporanAlive) await scheduleLaporanRefresh(220);
@@ -411,11 +427,15 @@ export function createLaporanState() {
 		endDate = startDate;
 
 		initializePageData().then(() => {
+			if (!laporanAlive) return;
 			if (!currentUserRole) {
-				fetch('/api/session')
+				fetch('/api/session', { cache: 'no-store' })
 					.then((res) => (res.ok ? res.json() : null))
 					.then((session) => {
-						if (session?.user) setUserRole(session.user.role, session.user);
+						if (laporanAlive && session?.user) setUserRole(session.user.role, session.user);
+					})
+					.catch(() => {
+						// Best-effort role hydration; page remains usable with existing session state.
 					});
 			}
 		});
@@ -463,6 +483,11 @@ export function createLaporanState() {
 		);
 
 		return () => {
+			laporanAlive = false;
+			if (loadingReportTimer) {
+				clearTimeout(loadingReportTimer);
+				loadingReportTimer = null;
+			}
 			document.removeEventListener('visibilitychange', handleVisibilityChange);
 			window.removeEventListener('focus', handleFocus);
 			window.removeEventListener('popstate', handleNavigation);

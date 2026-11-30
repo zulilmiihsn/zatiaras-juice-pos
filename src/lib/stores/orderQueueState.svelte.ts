@@ -233,6 +233,7 @@ export function createOrderQueueState() {
 	let items = $state<UiOrder[]>([]);
 	let loading = $state(false);
 	let loadError = $state('');
+	let isOnlineState = $state(browser ? navigator.onLine : true);
 	let statusSyncMessage = $state('');
 	let statusSyncing = $state(false);
 	let pendingStatusCount = $state(0);
@@ -607,14 +608,24 @@ export function createOrderQueueState() {
 			realtimeManager.subscribe('buku_kas', reload),
 			realtimeManager.subscribe('transaksi_kasir', reload)
 		);
-		window.addEventListener('online', recover);
+		const onOnline = () => {
+			isOnlineState = true;
+			recover();
+		};
+		const onOffline = () => {
+			isOnlineState = false;
+		};
+		isOnlineState = navigator.onLine;
+		window.addEventListener('online', onOnline);
+		window.addEventListener('offline', onOffline);
 		window.addEventListener('pending-synced', checkoutRecovered);
 		window.addEventListener('auth-session-refreshed', recover);
 		window.addEventListener('antrean-synced', reload);
 		window.addEventListener('antrean-conflict', reload);
 		window.addEventListener('antrean-sync-message', onSyncMessage);
 		disposers.push(() => {
-			window.removeEventListener('online', recover);
+			window.removeEventListener('online', onOnline);
+			window.removeEventListener('offline', onOffline);
 			window.removeEventListener('pending-synced', checkoutRecovered);
 			window.removeEventListener('auth-session-refreshed', recover);
 			window.removeEventListener('antrean-synced', reload);
@@ -692,7 +703,7 @@ export function createOrderQueueState() {
 			return pendingCount;
 		},
 		get isOnline() {
-			return browser && navigator.onLine;
+			return isOnlineState;
 		},
 		load,
 		loadMore(): Promise<void> {
