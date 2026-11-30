@@ -132,6 +132,7 @@
 
 			<div class="relative">
 				<select
+					aria-label="Pilih bahan baku untuk tambahan"
 					class="w-full cursor-pointer appearance-none rounded-xl border border-slate-200/90 bg-white py-2.5 pr-9 pl-3 text-xs font-semibold text-slate-800 transition-all hover:border-pink-300 focus:border-pink-500 focus:ring-2 focus:ring-pink-500/20 focus:outline-none"
 					bind:value={ekstraForm.bahan_id}
 					onchange={() => {

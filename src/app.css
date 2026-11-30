@@ -117,22 +117,12 @@ body {
 	}
 }
 
-html,
-body,
-*,
-*::before,
-*::after {
-	scrollbar-width: none !important; /* Firefox */
-	-ms-overflow-style: none !important; /* IE/Edge */
+.scrollbar-hide {
+	scrollbar-width: none;
+	-ms-overflow-style: none;
 }
-*::-webkit-scrollbar {
-	display: none !important; /* Chrome/Safari */
-}
-
-/* Custom scrollbar */
-::-webkit-scrollbar {
-	width: 0px;
-	height: 0px;
+.scrollbar-hide::-webkit-scrollbar {
+	display: none;
 }
 
 /* ── Global View Transitions (Route Navigations) ── */
@@ -230,10 +220,6 @@ button,
 input,
 [role='button'] {
 	touch-action: manipulation;
-}
-
-.modal-pin * {
-	touch-action: manipulation !important;
 }
 
 /* ── Modern Fluid Wave & Glassmorphism Aesthetic (24px Frosted Glass) ── */

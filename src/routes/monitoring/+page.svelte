@@ -7,29 +7,11 @@
 	import Database from '@lucide/svelte/icons/database';
 	import Wifi from '@lucide/svelte/icons/wifi';
 	import { getRealtimeHealth } from '$lib/realtime/durableObjectClient';
-
-	type MonitoringSummary = {
-		degraded?: boolean;
-		sources?: {
-			requestMetrics?: { available?: boolean };
-			errorEvents?: { available?: boolean };
-			backupRuns?: { available?: boolean };
-		};
-		requests?: {
-			avgLatencyMs?: number;
-			p95LatencyMs?: number;
-			slowest?: Array<{ method: string; path: string; duration_ms: number }>;
-		};
-		errors?: { total?: number };
-		backups?: {
-			recent?: Array<{
-				status: string;
-				database_name: string;
-				finished_at: string | null;
-				started_at: string;
-			}>;
-		};
-	};
+	import {
+		fetchMonitoringSummary,
+		MonitoringHttpError,
+		type MonitoringSummary
+	} from '$lib/services/monitoringService';
 
 	let monitoringSummary = $state<MonitoringSummary | null>(null);
 	let realtimeHealth = $state(getRealtimeHealth());
@@ -41,16 +23,9 @@
 		errorMessage = '';
 		realtimeHealth = getRealtimeHealth();
 		try {
-			const response = await fetch('/api/monitoring?windowMinutes=60', {
-				credentials: 'include'
-			});
-			if (!response.ok) {
-				errorMessage = 'Monitoring tidak dapat dimuat';
-				return;
-			}
-			monitoringSummary = (await response.json()) as MonitoringSummary;
-		} catch {
-			errorMessage = 'Gagal membaca monitoring';
+			monitoringSummary = await fetchMonitoringSummary(60);
+		} catch (err) {
+			errorMessage = err instanceof MonitoringHttpError ? err.message : 'Gagal membaca monitoring';
 		} finally {
 			isLoading = false;
 		}

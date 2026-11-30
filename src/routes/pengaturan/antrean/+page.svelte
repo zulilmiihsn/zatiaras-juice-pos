@@ -66,6 +66,7 @@
 							<input
 								type="checkbox"
 								role="switch"
+								aria-label="Suara pesanan baru"
 								aria-checked={orderNotifications.soundEnabled === true}
 								aria-describedby={orderNotifications.soundEnabled === null
 									? 'sound-state'

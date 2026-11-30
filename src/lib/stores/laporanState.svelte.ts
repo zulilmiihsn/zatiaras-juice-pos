@@ -7,13 +7,14 @@ import {
 	getMonthEndYmd,
 	WITA_TIME_ZONE
 } from '$lib/utils/dateTime';
-import { userRole, setUserRole } from '$lib/stores/userRole.svelte';
+import { userRole } from '$lib/stores/userRole.svelte';
+import { hydrateSessionRole } from '$lib/services/sessionService';
 import { realtimeManager } from '$lib/realtime/realtimeManager';
 import { cacheOrchestrator } from '$lib/utils/cacheOrchestrator';
 import { dashboardService } from '$lib/services/dashboardService';
 import { reportCacheMetrics } from '$lib/utils/cacheMetrics';
 import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
-import { createToastManager } from '$lib/utils/ui';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { ErrorHandler } from '$lib/utils/errorHandling';
 import { handlePinRequired } from '$lib/services/pinAccessService';
 import { groupReportTransactions } from '$lib/utils/reportGrouping';
@@ -52,7 +53,6 @@ export function createLaporanState() {
 
 	const currentUserRole = $derived(userRole.value || '');
 	const reportGroups = $derived(groupReportTransactions(laporan));
-	const toastManager = createToastManager();
 
 	function getLocalDateStringWITA(): string {
 		return getTodayWita();
@@ -209,7 +209,7 @@ export function createLaporanState() {
 		} catch (error) {
 			if (handlePinRequired(error)) return;
 			ErrorHandler.logError(error, 'loadLaporanData');
-			if (!silent) toastManager.showToastNotification('Gagal memuat data laporan', 'error');
+			if (!silent) showToast('Gagal memuat data laporan', 'error');
 		} finally {
 			if (!silent && requestGen === laporanLoadGen)
 				loadingReportTimer = setTimeout(() => {
@@ -429,14 +429,10 @@ export function createLaporanState() {
 		initializePageData().then(() => {
 			if (!laporanAlive) return;
 			if (!currentUserRole) {
-				fetch('/api/session', { cache: 'no-store' })
-					.then((res) => (res.ok ? res.json() : null))
-					.then((session) => {
-						if (laporanAlive && session?.user) setUserRole(session.user.role, session.user);
-					})
-					.catch(() => {
-						// Best-effort role hydration; page remains usable with existing session state.
-					});
+				void hydrateSessionRole({
+					cache: 'no-store',
+					shouldApply: () => laporanAlive
+				});
 			}
 		});
 
@@ -597,8 +593,6 @@ export function createLaporanState() {
 		get reportGroups() {
 			return reportGroups;
 		},
-		toastManager,
-		dispose: () => toastManager.dispose(),
 		formatDate,
 		getDeskripsiLaporan,
 		openDatePicker,

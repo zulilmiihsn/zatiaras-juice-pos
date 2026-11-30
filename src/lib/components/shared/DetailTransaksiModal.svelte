@@ -111,7 +111,7 @@
 		</div>
 
 		<!-- Body Konten -->
-		<div class="max-h-[75vh] space-y-3 overflow-y-auto p-5">
+		<div class="max-h-[75dvh] space-y-3 overflow-y-auto p-5">
 			<!-- Kartu Utama Nominal & Deskripsi Bertema Pink -->
 			<div
 				class="rounded-2xl border border-pink-200/80 bg-gradient-to-br from-pink-50/80 via-white to-rose-50/50 p-4.5 shadow-2xs"

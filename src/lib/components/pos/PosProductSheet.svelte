@@ -190,12 +190,13 @@
 
 		<!-- Catatan -->
 		<div>
-			<div class="form-label-eyebrow mb-2">
+			<label for="pos-product-note" class="form-label-eyebrow mb-2">
 				<span class="h-1.5 w-1.5 rounded-full bg-pink-500"></span>
 				Catatan Pesanan
-			</div>
+			</label>
 			<div class="relative">
 				<textarea
+					id="pos-product-note"
 					class="w-full resize-none rounded-2xl border border-slate-200/90 bg-slate-50/60 p-3 text-sm text-slate-800 transition-all outline-none placeholder:text-slate-400 focus:border-pink-500 focus:bg-white focus:ring-4 focus:ring-pink-500/15"
 					placeholder="Contoh: Manis sedang, es pisah..."
 					bind:value={s.selectedNote}

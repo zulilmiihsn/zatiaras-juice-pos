@@ -44,6 +44,7 @@
 					<Search class="absolute top-1/2 left-4 h-4.5 w-4.5 -translate-y-1/2 text-slate-400" />
 					<input
 						type="text"
+						aria-label="Cari menu"
 						placeholder="Cari menu..."
 						class="min-h-[44px] w-full rounded-full border border-slate-200/80 bg-white/95 py-2.5 pr-4 pl-11 text-sm text-slate-900 shadow-xs backdrop-blur-md transition-all duration-200 outline-none placeholder:text-slate-400 focus:border-pink-500 focus:ring-4 focus:ring-pink-500/20 md:text-base"
 						bind:value={searchKeyword}
@@ -108,7 +109,7 @@
 				</div>
 			{:else if filteredMenus.length === 0}
 				<div
-					class="pointer-events-none flex min-h-[40vh] flex-col items-center justify-center py-12 text-center"
+					class="pointer-events-none flex min-h-[40dvh] flex-col items-center justify-center py-12 text-center"
 				>
 					<div
 						class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-pink-500 shadow-xs ring-1 ring-slate-200/60"

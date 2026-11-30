@@ -22,7 +22,7 @@ const CEILINGS: Record<string, number> = {
 	overlayFiles: 0,
 	inlineToast: 0,
 	roleButton: 0,
-	duplicatedLongClassGroups: 24,
+	duplicatedLongClassGroups: 17,
 	brandHexClass: 0,
 	canvasHex: 0,
 	neutralNonSlate: 0,

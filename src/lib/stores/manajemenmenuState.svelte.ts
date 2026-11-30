@@ -1,6 +1,6 @@
 import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 import { cacheOrchestrator } from '$lib/utils/cacheOrchestrator';
-import { createToastManager } from '$lib/utils/ui';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { ErrorHandler } from '$lib/utils/errorHandling';
 import {
 	formatRupiah,
@@ -9,7 +9,6 @@ import {
 	handleQuantityInput,
 	formatQuantityField
 } from '$lib/utils/currency';
-import { NOTIF } from '$lib/constants/ui';
 import { createMenuState } from '$lib/stores/menuState.svelte';
 import { createKategoriState } from '$lib/stores/kategoriState.svelte';
 import { createEkstraState } from '$lib/stores/ekstraState.svelte';
@@ -17,18 +16,19 @@ import { createBahanHppState } from '$lib/stores/bahanHppState.svelte';
 
 export function createManajemenmenuState() {
 	// ── Shared notif ──────────────────────────────────────────────────────────
-	let showNotifModal = $state(false);
-	let notifModalMsg = $state('');
-	let notifModalType = $state('warning');
 	let activeTab = $state('menu');
 
 	function showNotif(msg: string, type: string) {
-		notifModalMsg = msg;
-		notifModalType = type;
-		showNotifModal = true;
+		const toastType =
+			type === 'error'
+				? 'error'
+				: type === 'warning'
+					? 'warning'
+					: type === 'info'
+						? 'info'
+						: 'success';
+		showToast(msg, toastType);
 	}
-
-	const toastManager = createToastManager();
 
 	// ── Late-binding cross-domain deps ────────────────────────────────────────
 	const deps = {
@@ -99,16 +99,6 @@ export function createManajemenmenuState() {
 			count: menuSt.menus.filter((m) => m.kategori_id === kat.id).length
 		}))
 	);
-
-	// ── Notif auto-dismiss ────────────────────────────────────────────────────
-	$effect(() => {
-		if (showNotifModal) {
-			const timeout = setTimeout(() => {
-				showNotifModal = false;
-			}, NOTIF.AUTO_DISMISS_MS);
-			return () => clearTimeout(timeout);
-		}
-	});
 
 	// ── Branch-reactive loading ───────────────────────────────────────────────
 	$effect(() => {
@@ -409,26 +399,12 @@ export function createManajemenmenuState() {
 		getBahanUnit: bahanHppSt.getBahanUnit,
 
 		// ── Shared ────────────────────────────────────────────────────────────
-		get showNotifModal() {
-			return showNotifModal;
-		},
-		set showNotifModal(v) {
-			showNotifModal = v;
-		},
-		get notifModalMsg() {
-			return notifModalMsg;
-		},
-		get notifModalType() {
-			return notifModalType;
-		},
 		get activeTab() {
 			return activeTab;
 		},
 		set activeTab(v) {
 			activeTab = v;
 		},
-		toastManager,
-		dispose: () => toastManager.dispose(),
 		formatRupiah,
 		parseRupiah,
 		handleRupiahInput,

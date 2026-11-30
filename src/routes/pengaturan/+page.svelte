@@ -15,7 +15,6 @@
 	import Printer from '@lucide/svelte/icons/printer';
 	import { createPengaturanState } from '$lib/stores/pengaturanState.svelte';
 	import AppModal from '$lib/components/shared/AppModal.svelte';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 
 	let { data }: PageProps = $props();
 	const s = createPengaturanState();
@@ -221,12 +220,14 @@
 		</div>
 		<div class="flex gap-3">
 			<button
+				type="button"
 				onclick={s.cancelLogout}
 				class="flex-1 rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 transition-colors hover:bg-slate-50"
 			>
 				Batal
 			</button>
 			<button
+				type="button"
 				onclick={s.confirmLogout}
 				class="flex-1 rounded-xl bg-red-500 px-4 py-2 font-medium text-white transition-colors hover:bg-red-600"
 			>
@@ -247,12 +248,6 @@
 			disable-install-description="false"
 		></pwa-install>
 	{/if}
-
-	<ToastNotification
-		show={s.toastManager.showToast}
-		message={s.toastManager.toastMessage}
-		type={s.toastManager.toastType}
-	/>
 
 	<!-- App Info -->
 	<div class="mt-auto py-4 text-center">

@@ -255,6 +255,7 @@
 		</div>
 		<div class="flex items-center space-x-2">
 			<button
+				type="button"
 				onclick={closeModal}
 				class="rounded-lg p-2 text-slate-400 transition-all duration-200 hover:bg-slate-100 hover:text-slate-600"
 				aria-label="Tutup modal"
@@ -412,6 +413,7 @@
 			{#if currentAnalysis?.recommendations && currentAnalysis.recommendations.length > 0}
 				<div class="mt-4 flex space-x-3">
 					<button
+						type="button"
 						onclick={applyRecommendations}
 						disabled={isLoading || !consent}
 						class="flex-1 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 px-4 py-3 text-sm font-medium text-white shadow-lg transition-all duration-200 hover:from-pink-600 hover:to-rose-700 hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-50"
@@ -419,6 +421,7 @@
 						{isLoading ? 'Menerapkan...' : 'Terapkan Rekomendasi'}
 					</button>
 					<button
+						type="button"
 						onclick={invalidateConsent}
 						class="rounded-xl px-4 py-3 text-slate-600 transition-all duration-200 hover:bg-slate-100 hover:text-slate-800"
 					>
@@ -428,6 +431,7 @@
 			{:else}
 				<div class="mt-4">
 					<button
+						type="button"
 						onclick={invalidateConsent}
 						class="w-full rounded-xl px-4 py-3 text-slate-600 transition-all duration-200 hover:bg-slate-100 hover:text-slate-800"
 					>
@@ -442,6 +446,7 @@
 	<div class="rounded-b-xl border-t border-slate-200 bg-slate-50 p-4">
 		<div class="flex space-x-3">
 			<textarea
+				aria-label="Tulis pesan untuk asisten AI"
 				bind:value={currentMessage}
 				onkeydown={handleKeyPress}
 				placeholder="Ceritakan transaksi Anda..."
@@ -450,6 +455,7 @@
 				class="flex-1 resize-none rounded-xl border border-slate-300 px-4 py-3 text-sm transition-all duration-200 focus:border-transparent focus:ring-2 focus:ring-pink-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
 				rows="2"></textarea>
 			<button
+				type="button"
 				onclick={sendMessage}
 				disabled={!currentMessage.trim() || isLoading}
 				class="rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 px-6 py-3 text-sm font-medium text-white shadow-lg transition-all duration-200 hover:from-pink-600 hover:to-rose-700 hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-50"
