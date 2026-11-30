@@ -321,7 +321,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
 			// Keep the prescribed page offset; a locator click first scrolls this trigger into view.
 			await page
 				.getByRole('button', { name: 'Buka Asisten AI', exact: true })
-				.evaluate((node) => node.click());
+				.evaluate((node) => (node as HTMLElement).click());
 			const dialog = page.getByRole('dialog', { name: 'Asisten AI Zatiaras', exact: true });
 			await expect(dialog).toBeVisible();
 			await expect(page.locator('body')).toHaveCSS('position', 'fixed');

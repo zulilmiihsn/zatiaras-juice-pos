@@ -13,9 +13,7 @@
 <div class="soft-float-card p-5 md:p-6">
 	<div class="mb-4 flex items-center justify-between border-b border-pink-100/80 pb-3.5">
 		<div class="flex items-center gap-3">
-			<div
-				class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 md:h-11 md:w-11"
-			>
+			<div class="icon-badge-pink">
 				<Lock class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" />
 			</div>
 			<div>

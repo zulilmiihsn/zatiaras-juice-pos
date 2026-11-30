@@ -109,38 +109,22 @@
 			<!-- Desktop Action Button (Visible on sm/tablet/desktop) -->
 			<div class="hidden shrink-0 items-center sm:flex">
 				{#if s.activeTab === 'menu'}
-					<button
-						type="button"
-						class="flex cursor-pointer items-center gap-2 rounded-full border border-pink-200/80 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 px-4.5 py-2.5 text-xs font-black text-white shadow-md shadow-pink-500/25 transition-all duration-200 hover:scale-105 active:scale-95 md:text-sm"
-						onclick={() => s.openMenuForm()}
-					>
+					<button type="button" class="btn-action-pill" onclick={() => s.openMenuForm()}>
 						<Plus class="h-4 w-4 stroke-[2.8]" />
 						<span>Tambah Menu</span>
 					</button>
 				{:else if s.activeTab === 'kategori'}
-					<button
-						type="button"
-						class="flex cursor-pointer items-center gap-2 rounded-full border border-pink-200/80 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 px-4.5 py-2.5 text-xs font-black text-white shadow-md shadow-pink-500/25 transition-all duration-200 hover:scale-105 active:scale-95 md:text-sm"
-						onclick={() => s.openKategoriForm(null)}
-					>
+					<button type="button" class="btn-action-pill" onclick={() => s.openKategoriForm(null)}>
 						<Plus class="h-4 w-4 stroke-[2.8]" />
 						<span>Tambah Kategori</span>
 					</button>
 				{:else if s.activeTab === 'ekstra'}
-					<button
-						type="button"
-						class="flex cursor-pointer items-center gap-2 rounded-full border border-pink-200/80 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 px-4.5 py-2.5 text-xs font-black text-white shadow-md shadow-pink-500/25 transition-all duration-200 hover:scale-105 active:scale-95 md:text-sm"
-						onclick={() => s.openEkstraForm()}
-					>
+					<button type="button" class="btn-action-pill" onclick={() => s.openEkstraForm()}>
 						<Plus class="h-4 w-4 stroke-[2.8]" />
 						<span>Tambah Tambahan</span>
 					</button>
 				{:else if s.activeTab === 'bahan'}
-					<button
-						type="button"
-						class="flex cursor-pointer items-center gap-2 rounded-full border border-pink-200/80 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 px-4.5 py-2.5 text-xs font-black text-white shadow-md shadow-pink-500/25 transition-all duration-200 hover:scale-105 active:scale-95 md:text-sm"
-						onclick={() => s.openBahanForm()}
-					>
+					<button type="button" class="btn-action-pill" onclick={() => s.openBahanForm()}>
 						<Plus class="h-4 w-4 stroke-[2.8]" />
 						<span>Tambah Bahan</span>
 					</button>
@@ -154,7 +138,7 @@
 		<div class="z-fab fixed right-4 bottom-6 sm:hidden">
 			<button
 				type="button"
-				class="group flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95"
+				class="group btn-fab-pill"
 				onclick={() => s.openMenuForm()}
 				aria-label="Tambah Menu"
 			>
@@ -168,7 +152,7 @@
 		<div class="z-fab fixed right-4 bottom-6 sm:hidden">
 			<button
 				type="button"
-				class="group flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95"
+				class="group btn-fab-pill"
 				onclick={() => s.openKategoriForm(null)}
 				aria-label="Tambah Kategori"
 			>
@@ -184,7 +168,7 @@
 		<div class="z-fab fixed right-4 bottom-6 sm:hidden">
 			<button
 				type="button"
-				class="group flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95"
+				class="group btn-fab-pill"
 				onclick={() => s.openEkstraForm()}
 				aria-label="Tambah Tambahan"
 			>
@@ -200,7 +184,7 @@
 		<div class="z-fab fixed right-4 bottom-6 sm:hidden">
 			<button
 				type="button"
-				class="group flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95"
+				class="group btn-fab-pill"
 				onclick={() => s.openBahanForm()}
 				aria-label="Tambah Bahan"
 			>

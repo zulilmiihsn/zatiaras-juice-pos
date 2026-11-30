@@ -32,12 +32,7 @@
 				{s.editMenuId ? 'Perbarui informasi dan resep produk' : 'Lengkapi detail produk menu baru'}
 			</p>
 		</div>
-		<button
-			type="button"
-			class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-pink-50 text-pink-500 transition-all hover:bg-pink-100 hover:text-pink-700 active:scale-90"
-			onclick={s.closeMenuForm}
-			aria-label="Tutup modal"
-		>
+		<button type="button" class="btn-icon-pink" onclick={s.closeMenuForm} aria-label="Tutup modal">
 			<X class="h-4 w-4" />
 		</button>
 	</div>

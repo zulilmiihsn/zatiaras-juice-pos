@@ -35,9 +35,7 @@
 		<div class="soft-float-card flex flex-col gap-3 p-5 md:p-6">
 			<div class="flex items-start justify-between gap-3">
 				<div class="flex items-start gap-3">
-					<div
-						class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 md:h-11 md:w-11"
-					>
+					<div class="icon-badge-pink">
 						<Boxes class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" />
 					</div>
 					<div>
@@ -129,9 +127,7 @@
 			<div class="soft-float-card flex flex-col justify-between p-5 md:p-6">
 				<div class="flex items-start justify-between gap-3">
 					<div class="flex items-start gap-3">
-						<div
-							class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 md:h-11 md:w-11"
-						>
+						<div class="icon-badge-pink">
 							<Boxes class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" />
 						</div>
 						<div>

@@ -35,7 +35,7 @@
 				<input
 					type="text"
 					aria-label="Cari tambahan"
-					class="min-h-[44px] w-full rounded-full border border-slate-200/80 bg-white/95 py-2.5 pr-4 pl-10 text-sm text-slate-900 shadow-xs backdrop-blur-md transition-all duration-200 outline-none placeholder:text-slate-400 focus:border-pink-500 focus:ring-4 focus:ring-pink-500/20 md:text-base"
+					class="search-input-pill"
 					placeholder="Cari tambahan..."
 					bind:value={searchEkstra}
 				/>
@@ -53,9 +53,7 @@
 					{/each}
 				</div>
 			{:else if ekstraList.length === 0}
-				<div
-					class="pointer-events-none flex min-h-[40dvh] flex-col items-center justify-center py-12 text-center"
-				>
+				<div class="empty-state-center">
 					<div
 						class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-pink-50 text-pink-600 ring-1 ring-pink-100"
 					>

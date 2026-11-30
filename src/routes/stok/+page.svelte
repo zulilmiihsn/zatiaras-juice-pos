@@ -44,10 +44,7 @@
 	</PageHeader>
 
 	<!-- Main Content Area -->
-	<main
-		aria-label="Halaman stok dan inventaris"
-		class="page-content relative z-20 -mt-6 min-h-0 w-full max-w-full flex-1 overflow-x-hidden px-4 pb-24 md:pb-28"
-	>
+	<main aria-label="Halaman stok dan inventaris" class="page-content page-sheet-body">
 		<div class="mx-auto flex w-full max-w-5xl flex-1 flex-col pb-8 md:pb-12">
 			<LowStockAlertBanner
 				lowStockItems={s.lowStockItems}
@@ -187,9 +184,7 @@
 						{/each}
 					</div>
 				{:else if s.filteredBahan.length === 0}
-					<div
-						class="pointer-events-none flex min-h-[40dvh] flex-col items-center justify-center py-12 text-center"
-					>
+					<div class="empty-state-center">
 						<div
 							class="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-pink-50 text-pink-500 shadow-sm"
 						>
@@ -378,7 +373,7 @@
 	<div class="z-fab fixed right-4 bottom-20 sm:right-6 sm:bottom-24">
 		<button
 			type="button"
-			class="group flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95"
+			class="group btn-fab-pill"
 			onclick={s.openAddModal}
 			aria-label="Tambah Bahan Baku"
 		>

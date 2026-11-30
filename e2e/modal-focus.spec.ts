@@ -498,13 +498,13 @@ test('browser back and forward preserve page positions when leaving an open moda
 	await page
 		.getByRole('navigation', { name: 'Navigasi utama' })
 		.getByRole('link', { name: 'Laporan', exact: true })
-		.evaluate((node) => node.click());
+		.evaluate((node) => (node as HTMLElement).click());
 	await expect(page).toHaveURL(/\/laporan$/);
 	await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'auto' }));
 	expect(await page.evaluate(() => window.scrollY)).toBe(300);
 	await page
 		.getByRole('button', { name: 'Buka Asisten AI', exact: true })
-		.evaluate((node) => node.click());
+		.evaluate((node) => (node as HTMLElement).click());
 	await expect(
 		page.getByRole('dialog', { name: 'Asisten AI Zatiaras', exact: true })
 	).toBeVisible();

@@ -488,14 +488,14 @@ for (const viewport of [
 				.click({ noWaitAfter: true });
 			// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
 			await page.waitForTimeout(500);
-			expect(historyDetailRequests).toBe(
-				0,
+			expect(
+				historyDetailRequests,
 				'snapshot reprint must not query current transaction details'
-			);
-			expect(currentSettingsRequests).toBe(
-				settingsRequestsBeforePrint,
+			).toBe(0);
+			expect(
+				currentSettingsRequests,
 				'history reprint must not fetch additional receipt settings'
-			);
+			).toBe(settingsRequestsBeforePrint);
 		} finally {
 			if (transactionId) await cleanupTransaction(page, transactionId);
 		}

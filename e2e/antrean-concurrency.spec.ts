@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { loginAsOwner } from './helpers';
 import {
 	checkoutUatOrder,
@@ -499,7 +499,9 @@ test('IndexedDB transaction failures preserve cards and report an unknown device
 		IDBDatabase.prototype.transaction = function (...args: Parameters<typeof original>) {
 			if (
 				this.name === 'zatiaras-queue-v1' &&
-				(typeof args[0] === 'string' ? args[0] === 'order-queue' : args[0].includes('order-queue'))
+				(typeof args[0] === 'string'
+					? args[0] === 'order-queue'
+					: Array.from(args[0]).includes('order-queue'))
 			) {
 				throw new DOMException('Injected storage failure', 'InvalidStateError');
 			}
@@ -765,7 +767,7 @@ test('status staging storage failure waits for a new explicit retry', async ({ p
 				nomor_harian: 7,
 				nama_pelanggan: 'Pelanggan staging failure',
 				waktu: '2026-10-02T01:00:00.000Z',
-				preparation_state: 'pending',
+				preparation_state: 'pending' as const,
 				preparation_revision: 0,
 				preparation_completed_at: null,
 				items: [

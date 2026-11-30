@@ -39,9 +39,7 @@
 	<!-- Header Modal Bertema Zatiaras -->
 	<div class="mb-5 flex items-center justify-between border-b border-pink-100/70 pb-3.5">
 		<div class="flex items-center gap-3">
-			<div
-				class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-200/80 bg-gradient-to-br from-pink-600 via-pink-500 to-rose-500 text-white shadow-sm shadow-pink-500/20"
-			>
+			<div class="icon-badge-gradient">
 				<SlidersHorizontal class="h-4.5 w-4.5 stroke-[2.2]" />
 			</div>
 			<div>
@@ -51,7 +49,7 @@
 		</div>
 		<button
 			type="button"
-			class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-pink-50 text-pink-500 transition-colors hover:bg-pink-100 hover:text-pink-700 active:scale-95"
+			class="btn-icon-pink"
 			onclick={() => (showFilter = false)}
 			aria-label="Tutup filter"
 		>
