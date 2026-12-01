@@ -677,6 +677,16 @@ for (const paperSize of ['58mm', '80mm'] as const) {
 			0x1b, 0x40, 0x1b, 0x61, 0, 0x1b, 0x4a, 255, 0x1b, 0x4a, 255, 0x1b, 0x4a, 90, 10, 10, 10
 		].concat([0x1d, 0x56, 0x41, 0x10])
 	);
+	// Inter-line text gaps (e.g. 12 blank rows) must stay inside one GS v 0 band without ESC J splits.
+	const interLineBytes = new Uint8Array(bytesPerRow * 40);
+	interLineBytes.fill(0xff, 0, bytesPerRow * 10);
+	interLineBytes.fill(0xff, bytesPerRow * 22, bytesPerRow * 32);
+	const interLineEncoded = buildReceiptEscPos({ width: 384, height: 40, bytes: interLineBytes });
+	assert.deepEqual(
+		[...interLineEncoded.slice(5, 13)],
+		[0x1d, 0x76, 0x30, 0, bytesPerRow, 0, 40, 0]
+	);
+	assert.deepEqual(interLineEncoded.slice(13, -7), interLineBytes, 'short gaps stay in the raster');
 }
 {
 	// Kolom nama_toko boleh NULL di database; struk tidak boleh gagal atau berkepala kosong.
