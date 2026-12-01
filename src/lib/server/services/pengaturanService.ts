@@ -3,7 +3,7 @@ import { pengaturan } from '$lib/database/schema';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
-import { sanitizeUpdatePayload } from '$lib/server/resourceRouteHelpers';
+import { sanitizeUpdatePayload } from '$lib/server/payloadFields';
 import { DomainError } from '$lib/server/domainError';
 
 export type Database = ReturnType<typeof getDb>;

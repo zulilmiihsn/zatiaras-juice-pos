@@ -4,7 +4,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { toCursorPage } from '$lib/server/dataPagination';
-import { sanitizeUpdatePayload } from '$lib/server/resourceRouteHelpers';
+import { sanitizeUpdatePayload } from '$lib/server/payloadFields';
 import { containsPosLedger, POS_LEDGER_ROUTE_MESSAGE } from '$lib/server/ledgerPolicy';
 import {
 	validateManualLedgerRows,
