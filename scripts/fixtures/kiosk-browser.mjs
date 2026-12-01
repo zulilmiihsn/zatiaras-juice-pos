@@ -22,17 +22,34 @@ async function startBrowserOrigin(resolveBackend) {
 			const base = `http://localhost:${server.address().port}`;
 			const request = await getRequest({ base, request: incoming });
 			const path = new URL(request.url).pathname;
-			const asset = resolve(assets, '.' + path);
-			if (path.startsWith('/_app/') && asset.startsWith(assets + sep)) {
-				const mime = path.endsWith('.js')
+			const shell = ['/pos', '/pos/bayar', '/offline', '/antrean'].includes(path);
+			const assetPath = shell ? path + '.html' : path;
+			const asset = resolve(assets, '.' + assetPath);
+			if (
+				request.method === 'GET' &&
+				asset.startsWith(assets + sep) &&
+				(shell ||
+					/^\/(?:_app|img|pos|antrean|screenshots)\//.test(path) ||
+					['/sw.js', '/registerSW.js', '/manifest.webmanifest'].includes(path))
+			) {
+				const mime = /^.*\.js$/.test(assetPath)
 					? 'text/javascript'
-					: path.endsWith('.css')
+					: assetPath.endsWith('.css')
 						? 'text/css'
-						: 'application/octet-stream';
-				return await setResponse(
-					outgoing,
-					new Response(await readFile(asset), { headers: { 'content-type': mime } })
-				);
+						: assetPath.endsWith('.html')
+							? 'text/html'
+							: assetPath.endsWith('.json')
+								? 'application/json'
+								: 'application/octet-stream';
+				try {
+					const bytes = await readFile(asset);
+					return await setResponse(
+						outgoing,
+						new Response(bytes, { headers: { 'content-type': mime } })
+					);
+				} catch (error) {
+					if (error.code !== 'ENOENT') throw error;
+				}
 			}
 			await setResponse(outgoing, await respond(request));
 		} catch (error) {
@@ -166,8 +183,10 @@ export async function exerciseKioskBrowser({
 			await expect(page).toHaveURL(/\/operasional$/);
 		};
 		const pages = await Promise.all(
-			[0, 1].map(async () => {
-				const context = await browser.newContext({ serviceWorkers: 'block' });
+			[0, 1].map(async (index) => {
+				const context = await browser.newContext({
+					serviceWorkers: index === 0 ? 'allow' : 'block'
+				});
 				await context.addInitScript(() => {
 					window.print = () => document.body.setAttribute('data-print-called', 'true');
 					// Run the optional layout work in this test rather than relying on browser idle timing.
@@ -242,7 +261,37 @@ export async function exerciseKioskBrowser({
 			await page.getByRole('button', { name: 'Catat Pembayaran' }).click();
 		};
 		const restarted = pages[0].context();
+		await pages[0].goto(origin + '/pos');
+		await expect(pages[0].getByRole('heading', { name: 'Kasir', exact: true })).toBeVisible();
+		await pages[0].waitForFunction(() => navigator.serviceWorker.controller !== null);
 		await restarted.setOffline(true);
+		await pages[0].close();
+		pages[0] = await restarted.newPage();
+		const offlinePage = await pages[0].goto(origin + '/pos');
+		expect(offlinePage.fromServiceWorker()).toBe(true);
+		await expect(pages[0].getByText(/Tanpa koneksi/)).toBeVisible();
+		const savedSnapshot = await pages[0].evaluate(() => {
+			const key = 'zatiaras_kasir_snapshot_v1';
+			const original = localStorage.getItem(key);
+			const expired = JSON.parse(original);
+			expired.session.catalogExpiresAt = 1;
+			localStorage.setItem(key, JSON.stringify(expired));
+			return original;
+		});
+		await pages[0].close();
+		pages[0] = await restarted.newPage();
+		expect((await pages[0].goto(origin + '/pos')).fromServiceWorker()).toBe(true);
+		await expect(pages[0].getByText(/Sesi, shift, atau katalog belum siap/)).toBeVisible();
+		await expect(pages[0].getByRole('button', { name: 'Catat Pembayaran' })).toHaveCount(0);
+		await pages[0].evaluate(
+			(snapshot) => localStorage.setItem('zatiaras_kasir_snapshot_v1', snapshot),
+			savedSnapshot
+		);
+		await pages[0].close();
+		pages[0] = await restarted.newPage();
+		expect((await pages[0].goto(origin + '/pos')).fromServiceWorker()).toBe(true);
+		await expect(pages[0].getByText(/Tanpa koneksi/)).toBeVisible();
+		await expect(pages[0].getByRole('button', { name: 'Tutup Toko', exact: true })).toHaveCount(0);
 		await pages[0].evaluate(() => {
 			const original = IDBDatabase.prototype.transaction;
 			IDBDatabase.prototype.transaction = function (...args) {
@@ -262,7 +311,7 @@ export async function exerciseKioskBrowser({
 		await pages[0].close();
 		await restarted.setOffline(false);
 		pages[0] = await restarted.newPage();
-		await pages[0].goto(origin + '/operasional');
+		await pages[0].goto(origin + '/pos');
 		await buy(pages[1]);
 		const orderNumbers = await Promise.all(
 			pages.map(async (page) => {

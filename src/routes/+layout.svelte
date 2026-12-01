@@ -72,7 +72,11 @@
 	// jadi halaman tanpa nav tidak sempat tampil bergeser selebar sidebar sebelum hidrasi.
 	const noNavRoutes = ['/login', '/unauthorized', '/pos/bayar', '/offline', '/operasional'];
 	const showNav = $derived(
-		!(noNavRoutes.includes(page.url.pathname) || page.url.pathname.startsWith('/pengaturan'))
+		!(
+			noNavRoutes.includes(page.url.pathname) ||
+			page.url.pathname.startsWith('/pengaturan') ||
+			(page.url.pathname === '/pos' && !isStaffRole(userRole.value))
+		)
 	);
 
 	// ── PIN Modal ─────────────────────────────────────────────────────────────
@@ -265,7 +269,9 @@
 
 	onMount(async () => {
 		await layoutSt.setupPwa();
-		if (!standaloneRoutes.includes(page.url.pathname) && !(await requireAuth())) return;
+		// The POS entry checks kiosk scope before applying the normal web session guard.
+		const path = page.url.pathname;
+		if (path !== '/pos' && !standaloneRoutes.includes(path) && !(await requireAuth())) return;
 		layoutSt.setupWindowListeners();
 	});
 </script>

@@ -7,6 +7,11 @@ import { build } from 'vite';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
 const branchOrigin = process.argv.includes('--branch-origin');
+// Freeze one window for the assertions even if the browser catches local midnight.
+const now = Date.now();
+const reportWindow = [-86400000, 86400000].map((offset) =>
+	new Date(now + offset).toISOString().slice(0, 10)
+);
 const dir = await mkdtemp(join(tmpdir(), 'shift-workerd-'));
 let runtime;
 try {
@@ -435,6 +440,8 @@ try {
 					status: 'already-initialized'
 				});
 			}
+			const reportBefore = await post(branch, 'fixture-report', reportWindow);
+			assert.equal(typeof reportBefore, 'number');
 			await post(branch, 'quota', quota);
 			if (index === 0 && (branchOrigin || process.argv.includes('--browser')))
 				await db
@@ -535,6 +542,7 @@ try {
 				.first();
 			assert.equal(totals.n, 2);
 			assert.equal(totals.total, 20000);
+			assert.equal(await post(branch, 'fixture-report', reportWindow), reportBefore + 20000);
 			assert.equal(
 				(
 					await db
@@ -696,9 +704,9 @@ try {
 							body: JSON.stringify(body)
 						}
 					);
-					const outcome = await response.clone().json();
+					const outcome = await response.json();
 					if (outcome.failed) console.error(`${branch}: ${outcome.error}`);
-					return response;
+					return Response.json(outcome, { status: response.status });
 				}
 			});
 		} else {
