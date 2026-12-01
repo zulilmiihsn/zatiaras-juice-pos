@@ -47,7 +47,8 @@
 
 	// Resume private prefetch after a normal web login, not a scoped kiosk login.
 	afterNavigate(({ from }) => {
-		if (from && standaloneRoutes.includes(from.url.pathname)) layoutSt.schedulePrivatePrefetch();
+		const previousPath = from?.url?.pathname;
+		if (previousPath && standaloneRoutes.includes(previousPath)) layoutSt.schedulePrivatePrefetch();
 	});
 
 	// ── Navigasi & View Transitions ──────────────────────────────────────────

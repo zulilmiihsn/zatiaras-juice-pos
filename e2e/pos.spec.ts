@@ -112,6 +112,8 @@ for (const outage of ['offline', 'D1 quota at quote', 'D1 quota at commit'] as c
 		page,
 		context
 	}) => {
+		const pageErrors: string[] = [];
+		page.on('pageerror', (error) => pageErrors.push(error.message));
 		await loginAsOwner(page);
 		let transactionId = '';
 		try {
@@ -177,6 +179,7 @@ for (const outage of ['offline', 'D1 quota at quote', 'D1 quota at commit'] as c
 			}, queued.request);
 			expect(replay.status).toBe(200);
 			expect(replay.body.data?.transaction_id).toBe(transactionId);
+			expect(pageErrors).toEqual([]);
 			const invalidTokenStatus = await page.evaluate(async (request) => {
 				const csrf = await (await fetch('/api/csrf')).json();
 				const invalid = structuredClone(request);
