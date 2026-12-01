@@ -209,6 +209,27 @@ try {
 	assert.equal(repeatedQris.orderNumber, 44);
 	assert.deepEqual(repeatedQris.receipt, qris.receipt);
 	assert.equal(qris.status, 'recorded');
+	const catalogExpiry = await post('berau', 'fixture-catalog', '2000-01-01T00:00:00.000Z');
+	try {
+		const recovered = await post('berau', 'device/sale', cartCheckout);
+		assert.equal(recovered.status, 'replayed', 'Retry tidak bergantung pada katalog terbaru');
+		assert.equal(recovered.orderNumber, qris.orderNumber);
+		assert.deepEqual(recovered.receipt, qris.receipt);
+		const mismatched = await post('berau', 'device/sale', {
+			...cartCheckout,
+			lines: [{ ...cartCheckout.lines[0], unitPrice: 1 }, cartCheckout.lines[1]]
+		});
+		assert.equal(mismatched.status, 'rejected');
+		assert.equal(mismatched.receipt, undefined);
+		const newSale = await post('berau', 'device/sale', {
+			...cartCheckout,
+			id: 'sale-expired-catalog'
+		});
+		assert.equal(newSale.status, 'rejected');
+	} finally {
+		assert.equal(catalogExpiry, '2000-01-01T00:00:00.000Z');
+		await post('berau', 'fixture-catalog', catalog.expires_at);
+	}
 	const extraSoldOut = await post('berau', 'device/sale', {
 		...cartCheckout,
 		id: 'sale-extra-sold-out',
