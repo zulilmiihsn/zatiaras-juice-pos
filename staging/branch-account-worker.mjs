@@ -11,7 +11,7 @@ import {
 	PAUSED_ACTIVATION_PATH
 } from '../src/lib/server/pausedBranchConnection.ts';
 export { BranchMaintenanceAlarm } from '../src/lib/server/branchMaintenanceAlarm.ts';
-export { RealtimeDurableObject } from '../src/lib/server/cashierRealtimeHub.ts';
+export { RealtimeDurableObject } from '../src/lib/server/kiosk/cashierRealtimeHub.ts';
 
 const isPublicAsset = (path) =>
 	pagesRoutes.exclude.some((rule) =>

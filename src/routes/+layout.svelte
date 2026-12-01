@@ -7,8 +7,6 @@
 	import { browser } from '$app/environment';
 	import { onMount, onDestroy, untrack, type Snippet } from 'svelte';
 	import { afterNavigate, goto, invalidateAll, onNavigate } from '$app/navigation';
-	import Download from '@lucide/svelte/icons/download';
-	import { posGridView } from '$lib/stores/posGridView.svelte';
 	import { userRole, userProfile } from '$lib/stores/userRole.svelte';
 	import { transactionService } from '$lib/services/transactionService';
 	import PinModal from '$lib/components/shared/PinModal.svelte';
