@@ -19,7 +19,12 @@
 	import DashboardCashFlow from '$lib/components/dashboard/DashboardCashFlow.svelte';
 	import DashboardOperationalStats from '$lib/components/dashboard/DashboardOperationalStats.svelte';
 	import DashboardBestSellers from '$lib/components/dashboard/DashboardBestSellers.svelte';
-	import { readActiveShift, getSesiSummary } from '$lib/services/sesiTokoService';
+	import {
+		readActiveShift,
+		getSesiSummary,
+		readOwnerShiftControl,
+		coordinatedCashSummary
+	} from '$lib/services/sesiTokoService';
 	import { transactionService } from '$lib/services/transactionService';
 	import { formatRupiah } from '$lib/utils/currency';
 	import { refreshBus } from '$lib/utils/refreshBus';
@@ -27,6 +32,7 @@
 	import Settings from '@lucide/svelte/icons/settings';
 
 	import type { TokoSession, BukuKasRecord } from '$lib/types';
+	import type { KioskShiftControl } from '$lib/types/store';
 
 	import { createDashboardState } from '$lib/stores/dashboardState.svelte';
 	import { stockPolicyState } from '$lib/stores/stockPolicyState.svelte';
@@ -49,6 +55,7 @@
 		if (!currentUserRole) {
 			await hydrateSessionRole();
 		}
+		if (localStorage.getItem('zatiaras_session')) void cekSesiToko();
 	});
 
 	let modalAwal = $state<number | null>(null);
@@ -58,6 +65,9 @@
 	let tokoAktifLocal = $state(false);
 	let statusTokoDiketahui = $state(false);
 	let sesiAktif = $state<TokoSession | null>(null);
+	let kioskControl = $state<KioskShiftControl | null>(null);
+	let modalKioskControl = $state<KioskShiftControl | null>(null);
+	let shiftRequest = 0;
 	let sesiKasSummary = $state({
 		modalAwal: 0,
 		totalPenjualan: 0,
@@ -71,10 +81,30 @@
 		tokoAktifLocal = val;
 	}
 
-	async function cekSesiToko() {
+	async function cekSesiToko(): Promise<boolean> {
+		const request = ++shiftRequest;
+		const control =
+			currentUserRole === 'pemilik' ? await readOwnerShiftControl() : { source: 'd1' as const };
+		if (request !== shiftRequest) return false;
+		if (!control) {
+			statusTokoDiketahui = false;
+			return false;
+		}
+		if (control.source === 'kiosk') {
+			const { shift } = control;
+			kioskControl = control;
+			sesiAktif = null;
+			statusTokoDiketahui = true;
+			updateTokoAktif(shift.state === 'open');
+			modalAwal = shift.state === 'open' ? shift.openingCash : null;
+			sesiKasSummary = coordinatedCashSummary(shift);
+			return true;
+		}
+		kioskControl = null;
 		const shift = await readActiveShift();
+		if (request !== shiftRequest) return false;
 		statusTokoDiketahui = shift !== undefined;
-		if (shift === undefined) return;
+		if (shift === undefined) return false;
 		sesiAktif = shift;
 		updateTokoAktif(!!sesiAktif);
 		modalAwal = sesiAktif?.kas_awal ?? null;
@@ -82,6 +112,7 @@
 		if (sesiAktif?.id) {
 			try {
 				const summary = await getSesiSummary(sesiAktif.id);
+				if (request !== shiftRequest) return false;
 				if (summary) {
 					sesiKasSummary = {
 						modalAwal: summary.modalAwal,
@@ -91,11 +122,12 @@
 						pengeluaranTunai: summary.pengeluaranTunai,
 						uangKasir: summary.uangKasir
 					};
-					return;
+					return true;
 				}
 				const kasRaw = (await transactionService.getRows('buku_kas', {
 					id_sesi_toko: sesiAktif.id
 				})) as unknown as BukuKasRecord[];
+				if (request !== shiftRequest) return false;
 				const kas: BukuKasRecord[] = Array.isArray(kasRaw) ? kasRaw : [];
 				const penjualanTunai = kas
 					.filter((t) => t.tipe === 'in' && t.metode_bayar === 'tunai')
@@ -121,6 +153,7 @@
 					uangKasir
 				};
 			} catch {
+				if (request !== shiftRequest) return false;
 				sesiKasSummary = {
 					modalAwal: modalAwal ?? 0,
 					totalPenjualan: 0,
@@ -140,6 +173,7 @@
 				uangKasir: 0
 			};
 		}
+		return true;
 	}
 
 	let offDashboardRefreshBus: (() => void) | null = null;
@@ -148,7 +182,6 @@
 		if (typeof window !== 'undefined' && !localStorage.getItem('zatiaras_session')) {
 			return;
 		}
-		cekSesiToko();
 		if (browser) {
 			window.addEventListener('openTokoModal', handleOpenTokoModal);
 		}
@@ -185,20 +218,28 @@
 			// Pending action setelah PIN benar
 			if (isPinSet && !(await requestPinAccess('beranda'))) return;
 		}
-		// Non-kasir atau PIN belum disetup langsung buka modal (auto-bypass)
-		cekSesiToko().then(() => {
-			if (!statusTokoDiketahui) {
-				showToast('Status kios belum bisa diperiksa. Coba cek lagi.', 'warning');
-				return;
-			}
-			isBukaToko = !tokoAktifLocal;
-			showTokoModal = true;
-		});
+		if (!(await cekSesiToko())) {
+			showToast('Status kios belum bisa diperiksa. Coba cek lagi.', 'warning');
+			return;
+		}
+		if (kioskControl && !['open', 'closed'].includes(kioskControl.shift.state)) {
+			showToast('Koordinator shift belum siap. Tidak ada shift yang diubah.', 'warning');
+			return;
+		}
+		modalKioskControl = kioskControl;
+		isBukaToko = !tokoAktifLocal;
+		showTokoModal = true;
 	}
 </script>
 
 <!-- Modal Buka/Tutup Toko -->
-<TokoModal bind:show={showTokoModal} {isBukaToko} {sesiAktif} onTokoStatusChanged={cekSesiToko} />
+<TokoModal
+	bind:show={showTokoModal}
+	{isBukaToko}
+	{sesiAktif}
+	kioskControl={modalKioskControl}
+	onTokoStatusChanged={cekSesiToko}
+/>
 
 <div class="bg-canvas flex min-h-full w-full max-w-full flex-col overflow-x-hidden">
 	<!-- Baris brand + status kios; tinggi header disamakan dengan halaman utama lain oleh PageHeader -->
@@ -323,6 +364,7 @@
 					{modalAwal}
 					{sesiKasSummary}
 					{tokoAktifLocal}
+					coordinated={kioskControl !== null}
 					onOpenToko={handleOpenTokoModal}
 				/>
 			{/snippet}

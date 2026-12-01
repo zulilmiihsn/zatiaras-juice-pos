@@ -13,3 +13,23 @@ export interface TokoSession {
 	waktu_tutup?: string;
 	is_active: boolean;
 }
+
+export interface KioskShiftControl {
+	source: 'kiosk';
+	pinRequired: boolean;
+	shift:
+		| { state: 'closed' | 'uninitialized' | 'policy-blocked' }
+		| {
+				state: 'open';
+				id: string;
+				openingCash: number;
+				salesSummary: {
+					cashSales: number;
+					nonCashSales: number;
+					expectedCash: number;
+					saleCount: number;
+				};
+		  };
+}
+
+export type StoreShiftControl = { source: 'd1' } | KioskShiftControl;

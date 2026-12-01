@@ -1,5 +1,5 @@
 import { json, error as kitError } from '@sveltejs/kit';
-import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
+import { requireSessionBranch, requireAnyRole, requireExactRole } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
 import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
 import {
@@ -13,7 +13,33 @@ import {
 	insertSesiTokoRowsForBranch,
 	updateSesiTokoRowForBranch
 } from '$lib/server/services/sesiTokoService';
+import { changeOwnerKioskShift, getOwnerShiftControl } from '$lib/server/kiosk/ownerKioskShift';
 import type { RequestHandler } from './$types';
+
+const noStore = { headers: { 'Cache-Control': 'no-store' } };
+
+async function changeKioskShift(
+	{ request, platform, locals }: Parameters<RequestHandler>[0],
+	action: 'open' | 'close'
+) {
+	const branch = requireSessionBranch(locals, new URL(request.url).searchParams.get('branch'));
+	const session = locals.authSession!;
+	requireExactRole(session.role, ['pemilik']);
+	try {
+		return json(
+			await changeOwnerKioskShift(
+				platform,
+				branch,
+				session.userId,
+				action,
+				await parseBody<unknown>(request)
+			),
+			noStore
+		);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+}
 
 /**
  * /api/sesi-toko — Resource route controller untuk tabel `sesi_toko` (buka/tutup toko).
@@ -23,6 +49,10 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
 	try {
+		if (url.searchParams.get('control') === '1') {
+			requireExactRole(locals.authSession!.role, ['pemilik']);
+			return json(await getOwnerShiftControl(platform, branch), noStore);
+		}
 		if (url.searchParams.get('summary') === '1' || url.searchParams.get('summary') === 'true') {
 			const sid = url.searchParams.get('id');
 			if (!sid) throw kitError(400, 'id sesi diperlukan');
@@ -48,7 +78,10 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	}
 };
 
-export const POST: RequestHandler = async ({ request, platform, locals }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request, platform, locals } = event;
+	if (new URL(request.url).searchParams.get('control') === '1')
+		return changeKioskShift(event, 'open');
 	const branch = requireSessionBranch(locals);
 	const session = locals.authSession!;
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
@@ -67,7 +100,10 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 	}
 };
 
-export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
+export const PATCH: RequestHandler = async (event) => {
+	const { request, platform, locals } = event;
+	if (new URL(request.url).searchParams.get('control') === '1')
+		return changeKioskShift(event, 'close');
 	const branch = requireSessionBranch(locals);
 	const session = locals.authSession!;
 	requireAnyRole(session.role, ['kasir', 'pemilik']);

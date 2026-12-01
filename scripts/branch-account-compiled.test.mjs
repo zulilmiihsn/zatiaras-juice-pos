@@ -516,9 +516,34 @@ try {
 		const action = (name, values) =>
 			browser.fetch(`/operasional?/${name}`, { method: 'POST', body: new URLSearchParams(values) });
 		const shiftId = 'shift-fixture';
-		const opened = await action('open', { id: shiftId, openingCash: '100000' });
-		assert.equal(opened.status, 200, `${branch}: buka shift`);
-		assert.match(await opened.text(), /Pembukaan shift terkonfirmasi/);
+		const control = '/api/sesi-toko?control=1';
+		const controlStatus = async () => {
+			const response = await owner.fetch(control);
+			assert.equal(response.status, 200);
+			return response.json();
+		};
+		assert.deepEqual(await controlStatus(), {
+			source: 'kiosk',
+			pinRequired: false,
+			shift: { state: 'closed' }
+		});
+		const freshOwnerToken = (await (await owner.fetch('/api/csrf')).json()).token;
+		const ownerShift = async (method, body, expected) => {
+			const response = await owner.fetch(control, {
+				method,
+				headers: {
+					'content-type': 'application/json',
+					'x-csrf-token': freshOwnerToken,
+					origin: publicOrigin
+				},
+				body: JSON.stringify(body)
+			});
+			assert.equal(response.status, 200, `${branch}: ${method} ${await response.clone().text()}`);
+			assert.deepEqual(await response.json(), { ok: true, status: expected });
+		};
+		await ownerShift('POST', { id: shiftId, openingCash: 100000 }, 'opened');
+		await ownerShift('POST', { id: shiftId, openingCash: 100000 }, 'replayed');
+		assert.equal((await controlStatus()).shift.id, shiftId);
 		const sale = await action('sale', {
 			id: 'sale-fixture',
 			shiftId,
@@ -534,9 +559,15 @@ try {
 		assert.equal(actionResult.type, 'success');
 		assert.match(actionResult.data, /receiptId/);
 		assert.match(actionResult.data, /sale-fixture/);
-		const closed = await action('close', { id: shiftId, confirm: 'yes' });
-		assert.equal(closed.status, 200, `${branch}: tutup shift`);
-		assert.match(await closed.text(), /Shift ditutup/);
+		assert.deepEqual((await controlStatus()).shift.salesSummary, {
+			cashSales: 10000,
+			nonCashSales: 0,
+			expectedCash: 110000,
+			saleCount: 1
+		});
+		await ownerShift('PATCH', { id: shiftId }, 'closed');
+		await ownerShift('PATCH', { id: shiftId }, 'replayed');
+		assert.deepEqual((await controlStatus()).shift, { state: 'closed' });
 		// No Cron or private drain call: the durable alarm must project the entire shift.
 		const closedRow = () =>
 			db

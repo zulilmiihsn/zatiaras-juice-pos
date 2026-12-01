@@ -4,25 +4,37 @@
 	import Lock from '@lucide/svelte/icons/lock';
 	import X from '@lucide/svelte/icons/x';
 	import { transactionService } from '$lib/services/transactionService';
-	import { bukaToko, tutupToko, getSesiSummary } from '$lib/services/sesiTokoService';
+	import {
+		bukaToko,
+		tutupToko,
+		getSesiSummary,
+		changeOwnerShift,
+		coordinatedCashSummary
+	} from '$lib/services/sesiTokoService';
 	import { getNowWita, getTodayWita, witaToUtcISO } from '$lib/utils/dateTime';
 	import { formatRupiah } from '$lib/utils/currency';
 	import type { BukuKasRecord, TokoSession } from '$lib/types';
+	import type { KioskShiftControl } from '$lib/types/store';
 
 	let {
 		show = $bindable(false),
 		isBukaToko = false,
 		sesiAktif = null as TokoSession | null,
+		kioskControl = null,
 		onTokoStatusChanged
 	} = $props<{
 		show: boolean;
 		isBukaToko: boolean;
 		sesiAktif: TokoSession | null;
+		kioskControl?: KioskShiftControl | null;
 		onTokoStatusChanged: () => void;
 	}>();
 
 	let modalAwalInput = $state('');
 	let pinErrorToko = $state('');
+	let shiftPin = $state('');
+	let openingId = $state('');
+	let saving = $state(false);
 
 	let ringkasanTutup = $state({
 		modalAwal: 0,
@@ -33,11 +45,16 @@
 	});
 
 	$effect(() => {
-		if (show && !isBukaToko) {
-			hitungRingkasanTutup();
-		} else if (show && isBukaToko) {
+		if (!show) return;
+		shiftPin = '';
+		pinErrorToko = '';
+		if (isBukaToko) {
 			modalAwalInput = '';
-			pinErrorToko = '';
+			openingId = '';
+		} else if (kioskControl) {
+			ringkasanTutup = coordinatedCashSummary(kioskControl.shift);
+		} else {
+			void hitungRingkasanTutup();
 		}
 	});
 
@@ -91,37 +108,68 @@
 		};
 	}
 
+	function coordinatorPin() {
+		if (!kioskControl?.pinRequired) return undefined;
+		if (!/^\d{4}$/.test(shiftPin)) throw new Error('Masukkan PIN toko 4 digit.');
+		return shiftPin;
+	}
+
 	async function handleBukaToko() {
+		if (saving) return;
 		pinErrorToko = '';
-		const modalClean = modalAwalInput.replace(/\./g, '').replace(/[^0-9]/g, '');
-		const modalAwal = parseInt(modalClean, 10);
-		if (isNaN(modalAwal) || modalAwal < 0) {
+		const modalAwal = parseInt(modalAwalInput.replace(/\./g, ''), 10);
+		if (!Number.isSafeInteger(modalAwal) || modalAwal < 0) {
 			pinErrorToko = 'Masukkan modal awal kas yang valid';
 			return;
 		}
+		saving = true;
 		try {
-			const waktuBuka = witaToUtcISO(getTodayWita(), getNowWita().split('T')[1] || '08:00:00');
-			await bukaToko(modalAwal, waktuBuka);
+			if (kioskControl) {
+				// A lost response must not create a fresh open operation on retry.
+				openingId ||= crypto.randomUUID();
+				await changeOwnerShift('open', {
+					id: openingId,
+					openingCash: modalAwal,
+					pin: coordinatorPin()
+				});
+			} else {
+				const waktuBuka = witaToUtcISO(getTodayWita(), getNowWita().split('T')[1] || '08:00:00');
+				await bukaToko(modalAwal, waktuBuka);
+			}
 			show = false;
 			onTokoStatusChanged();
 		} catch (err: unknown) {
 			pinErrorToko = err instanceof Error ? err.message : 'Gagal membuka toko';
+		} finally {
+			saving = false;
 		}
 	}
 
 	async function handleTutupToko() {
+		if (saving) return;
 		pinErrorToko = '';
-		if (!sesiAktif?.id) {
+		const id = kioskControl
+			? kioskControl.shift.state === 'open'
+				? kioskControl.shift.id
+				: undefined
+			: sesiAktif?.id;
+		if (!id) {
 			pinErrorToko = 'Tidak ada sesi aktif yang ditemukan';
 			return;
 		}
+		saving = true;
 		try {
-			const waktuTutup = witaToUtcISO(getTodayWita(), getNowWita().split('T')[1] || '22:00:00');
-			await tutupToko(sesiAktif.id, waktuTutup);
+			if (kioskControl) await changeOwnerShift('close', { id, pin: coordinatorPin() });
+			else {
+				const waktuTutup = witaToUtcISO(getTodayWita(), getNowWita().split('T')[1] || '22:00:00');
+				await tutupToko(id, waktuTutup);
+			}
 			show = false;
 			onTokoStatusChanged();
 		} catch (err: unknown) {
 			pinErrorToko = err instanceof Error ? err.message : 'Gagal menutup toko';
+		} finally {
+			saving = false;
 		}
 	}
 
@@ -136,6 +184,24 @@
 		modalAwalInput = isNaN(num) ? '' : formatRupiah(num);
 	}
 </script>
+
+{#snippet shiftPinField()}
+	{#if kioskControl?.pinRequired}
+		<label for="coordinator-shift-pin" class="mb-1.5 block text-xs font-bold text-slate-700"
+			>PIN toko</label
+		>
+		<input
+			id="coordinator-shift-pin"
+			class="form-input mb-4"
+			type="password"
+			inputmode="numeric"
+			maxlength="4"
+			autocomplete="off"
+			bind:value={shiftPin}
+			disabled={saving}
+		/>
+	{/if}
+{/snippet}
 
 <AppModal
 	open={show}
@@ -192,8 +258,10 @@
 			</div>
 		</div>
 
+		{@render shiftPinField()}
 		{#if pinErrorToko}
 			<div
+				role="alert"
 				class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-600"
 			>
 				{pinErrorToko}
@@ -203,6 +271,7 @@
 		<button
 			type="button"
 			class="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3.5 text-sm font-bold text-white shadow-lg shadow-pink-500/25 transition-all hover:opacity-95 active:scale-[0.98]"
+			disabled={saving}
 			onclick={handleBukaToko}
 		>
 			<Store size={18} class="stroke-[2.2]" />
@@ -238,25 +307,34 @@
 				<span>Pemasukan Tunai</span>
 				<span class="font-bold">Rp {formatRupiah(ringkasanTutup.pemasukanTunai)}</span>
 			</div>
-			<div class="flex items-center justify-between rounded-xl bg-rose-50/70 p-3 text-rose-800">
-				<span>Pengeluaran Tunai</span>
-				<span class="font-bold">Rp {formatRupiah(ringkasanTutup.pengeluaranTunai)}</span>
-			</div>
+			{#if !kioskControl}
+				<div class="flex items-center justify-between rounded-xl bg-rose-50/70 p-3 text-rose-800">
+					<span>Pengeluaran Tunai</span>
+					<span class="font-bold">Rp {formatRupiah(ringkasanTutup.pengeluaranTunai)}</span>
+				</div>
+			{/if}
 
 			<div
 				class="mt-3 flex flex-col items-center justify-center rounded-2xl border-2 border-pink-500/20 bg-pink-50/50 p-4 text-center"
 			>
-				<span class="text-xs font-bold text-pink-700">Uang Kasir Seharusnya (Fisik)</span>
+				<span class="text-xs font-bold text-pink-700"
+					>{kioskControl ? 'Estimasi kas kios' : 'Uang Kasir Seharusnya (Fisik)'}</span
+				>
 				<span class="mt-1 text-2xl font-black tracking-tight text-pink-600">
 					Rp {formatRupiah(ringkasanTutup.uangKasir)}
 				</span>
-				<span class="mt-1 text-[11px] text-slate-400">Pastikan uang fisik di laci kasir sesuai</span
+				<span class="mt-1 text-[11px] text-slate-400"
+					>{kioskControl
+						? 'Modal awal + penjualan tunai kios. Mutasi kas manual belum termasuk.'
+						: 'Pastikan uang fisik di laci kasir sesuai'}</span
 				>
 			</div>
 		</div>
 
+		{@render shiftPinField()}
 		{#if pinErrorToko}
 			<div
+				role="alert"
 				class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-600"
 			>
 				{pinErrorToko}
@@ -266,6 +344,7 @@
 		<button
 			type="button"
 			class="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-rose-500/25 transition-all hover:opacity-95 active:scale-[0.98]"
+			disabled={saving}
 			onclick={handleTutupToko}
 		>
 			<Lock size={18} class="stroke-[2.2]" />

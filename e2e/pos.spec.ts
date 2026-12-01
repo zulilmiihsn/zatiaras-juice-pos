@@ -31,6 +31,82 @@ async function cleanupTransaction(page: Page, transactionId: string) {
 	expect(result.ok, `Cleanup transaksi gagal: ${result.status}`).toBe(true);
 }
 
+test('owner dashboard opens and closes a managed shift without writing through legacy D1', async ({
+	page
+}) => {
+	test.setTimeout(90_000);
+	const shiftId = 'kiosk-active';
+	let shift = {
+		state: 'open' as const,
+		id: shiftId,
+		openingCash: 12000,
+		salesSummary: { cashSales: 5000, nonCashSales: 0, expectedCash: 17000, saleCount: 1 }
+	};
+	let active = true;
+	let legacyWrites = 0;
+	const opens: Array<{ id: string; openingCash: number }> = [];
+	await page.route('**/api/sesi-toko?*', async (route) => {
+		const request = route.request();
+		const method = request.method();
+		if (new URL(request.url()).searchParams.get('control') !== '1') {
+			if (method === 'GET') return route.continue();
+			legacyWrites++;
+			return route.fulfill({ status: 409 });
+		}
+		if (method === 'GET')
+			return route.fulfill({
+				json: { source: 'kiosk', pinRequired: true, shift: active ? shift : { state: 'closed' } }
+			});
+		const input = request.postDataJSON() as { id: string; pin?: string; openingCash: number };
+		if (input.pin !== '9876')
+			return route.fulfill({ status: 403, json: { message: 'Periksa PIN toko.' } });
+		if (method === 'PATCH') {
+			expect(input.id).toBe(shiftId);
+			active = false;
+			return route.fulfill({ json: { ok: true, status: 'closed' } });
+		}
+		opens.push({ id: input.id, openingCash: input.openingCash });
+		if (opens.length === 1)
+			return route.fulfill({ status: 503, json: { message: 'Hasil belum terkonfirmasi.' } });
+		shift = {
+			...shift,
+			id: input.id,
+			openingCash: input.openingCash,
+			salesSummary: { cashSales: 0, nonCashSales: 0, expectedCash: input.openingCash, saleCount: 0 }
+		};
+		active = true;
+		return route.fulfill({ json: { ok: true, status: 'opened' } });
+	});
+	await page.route('**/api/sesi-toko', (route) => {
+		if (route.request().method() === 'GET') return route.continue();
+		legacyWrites++;
+		return route.fulfill({ status: 409 });
+	});
+	await loginAsOwner(page);
+	await page.getByRole('button', { name: /Tutup Sesi/ }).click();
+	const dialog = page.getByRole('dialog', { name: 'Modal status sesi toko' });
+	await expect(dialog.getByText('Estimasi kas kios')).toBeVisible();
+	await expect(dialog.getByText('Rp 17.000')).toBeVisible();
+	await dialog.getByLabel('PIN toko').fill('0000');
+	await dialog.getByRole('button', { name: 'Konfirmasi & Tutup Toko' }).click();
+	await expect(dialog.getByRole('alert')).toHaveText('Periksa PIN toko.');
+	await dialog.getByLabel('PIN toko').fill('9876');
+	await dialog.getByRole('button', { name: 'Konfirmasi & Tutup Toko' }).click();
+	await expect(dialog).toBeHidden();
+	await page.getByRole('button', { name: /Buka Sesi/ }).click();
+	await dialog.getByLabel('Modal Awal Kas').fill('12000');
+	await dialog.getByLabel('PIN toko').fill('9876');
+	const open = dialog.getByRole('button', { name: 'Buka Toko Sekarang' });
+	await open.click();
+	await expect(dialog.getByRole('alert')).toHaveText('Hasil belum terkonfirmasi.');
+	await open.click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByRole('button', { name: /Tutup Sesi/ })).toBeVisible();
+	expect(opens).toHaveLength(2);
+	expect(opens[0]).toEqual(opens[1]);
+	expect(legacyWrites).toBe(0);
+});
+
 for (const outage of ['offline', 'D1 quota at quote', 'D1 quota at commit'] as const) {
 	test(`${outage} QRIS checkout queues noncash and replays idempotently`, async ({
 		page,

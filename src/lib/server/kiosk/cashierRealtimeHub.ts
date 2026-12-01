@@ -88,6 +88,43 @@ export class RealtimeDurableObject extends RealtimeHub {
 		await drainKioskProjection(this.state.storage, { env: this.env }, branch);
 	}
 
+	private async changeShift(
+		action: 'open' | 'close',
+		actorId: string,
+		body: { id?: unknown; openingCash?: unknown; pin?: unknown }
+	) {
+		const { id, openingCash } = body;
+		if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) return { status: 'invalid' } as const;
+		if (
+			action === 'open' &&
+			(typeof openingCash !== 'number' || !Number.isSafeInteger(openingCash) || openingCash < 0)
+		)
+			return { status: 'invalid' } as const;
+		const now = Date.now();
+		const grant = await authorizeKioskShift(this.state.storage, body.pin, now);
+		if (!grant) {
+			const status =
+				(await this.state.storage.get('shift:active')) === undefined
+					? 'uninitialized'
+					: 'policy-blocked';
+			return { status };
+		}
+		return this.state.storage.transaction(async (tx) => {
+			const policy = await tx.get('shift:open-policy');
+			const currentGrant =
+				policy === 'unlocked'
+					? 'unlocked'
+					: policy === 'pin'
+						? await tx.get(KIOSK_SHIFT_PIN)
+						: null;
+			if (grant !== currentGrant) return { status: 'policy-blocked' } as const;
+			const alarmAt = this.projectionAlarmAt(now);
+			if (action === 'close') return closeCoordinatedShift(tx, id, actorId, now, alarmAt);
+			if (typeof openingCash !== 'number') return { status: 'invalid' } as const;
+			return openCoordinatedShift(tx, { id, openingCash, userId: actorId, openedAt: now }, alarmAt);
+		});
+	}
+
 	override async fetch(request: Request) {
 		const url = new URL(request.url);
 		if (url.origin !== 'https://cashier.internal') return super.fetch(request);
@@ -178,6 +215,37 @@ export class RealtimeDurableObject extends RealtimeHub {
 				status: outcome.ok ? 200 : 401,
 				headers: { 'cache-control': 'no-store' }
 			});
+		}
+		const ownerShift = /^\/owner\/shift-(status|open|close)$/.exec(url.pathname);
+		if (ownerShift) {
+			const branch = branchContext(normalizeBranch(body.branch));
+			if (
+				!kioskPilotEnvironment(this.env, branch) ||
+				(this.env.BRANCH_ACCOUNT_MODE === 'backend' && this.env.BRANCH_ACCOUNT_IDENTITY !== branch)
+			)
+				return new Response(null, { status: 404 });
+			if (ownerShift[1] === 'status') {
+				const details = await this.state.storage.transaction(async (tx) => ({
+					shift: await readCoordinatedShift(tx),
+					pinRequired: Boolean(await tx.get(KIOSK_SHIFT_PIN))
+				}));
+				return Response.json(details, { headers: { 'Cache-Control': 'no-store' } });
+			}
+			// The authenticated owner route supplies the actor; browser bodies never reach this binding directly.
+			if (typeof body.actorId !== 'string' || !body.actorId || body.actorId.length > 128)
+				return new Response(null, { status: 400 });
+			const outcome = await this.changeShift(
+				ownerShift[1] === 'open' ? 'open' : 'close',
+				body.actorId,
+				body
+			);
+			return Response.json(
+				{ status: outcome.status },
+				{
+					status: outcome.status === 'invalid' ? 400 : 200,
+					headers: { 'Cache-Control': 'no-store' }
+				}
+			);
 		}
 		const auth = new CoordinatedCashierAuth(this.state.storage.sql);
 		let result;
@@ -281,75 +349,13 @@ export class RealtimeDurableObject extends RealtimeHub {
 					result = { ok: false };
 					break;
 				}
-				const grant = await authorizeKioskShift(this.state.storage, body.pin, Date.now());
-				if (!grant) {
-					result = {
-						ok: true,
-						status:
-							(await this.state.storage.get('shift:active')) === undefined
-								? 'uninitialized'
-								: 'policy-blocked'
-					};
-					break;
-				}
-				if (url.pathname === '/device/shift-close') {
-					const id: unknown = body.id;
-					if (typeof id !== 'string' || !/^[-\w]{1,128}$/.test(id))
-						return Response.json({ ok: false }, { status: 400 });
-					const now = Date.now();
-					result = {
-						ok: true,
-						...(await this.state.storage.transaction(async (tx) => {
-							if (
-								grant !==
-								((await tx.get('shift:open-policy')) === 'unlocked'
-									? 'unlocked'
-									: await tx.get(KIOSK_SHIFT_PIN))
-							)
-								return { status: 'policy-blocked' };
-							return closeCoordinatedShift(
-								tx,
-								id,
-								identity.userId,
-								now,
-								this.projectionAlarmAt(now)
-							);
-						}))
-					};
-					break;
-				}
-				if (
-					typeof body.id !== 'string' ||
-					!/^[\w-]{1,128}$/.test(body.id) ||
-					!Number.isSafeInteger(body.openingCash) ||
-					body.openingCash < 0
-				)
-					return Response.json({ ok: false }, { status: 400 });
-				const openedAt = Date.now();
-				result = {
-					ok: true,
-					...(await this.state.storage.transaction(async (tx) => {
-						if ((await tx.get('shift:active')) === undefined) return { status: 'uninitialized' };
-						// No PIN policy proof is not permission to open a drawer.
-						if (
-							grant !==
-							((await tx.get('shift:open-policy')) === 'unlocked'
-								? 'unlocked'
-								: await tx.get(KIOSK_SHIFT_PIN))
-						)
-							return { status: 'policy-blocked' };
-						return openCoordinatedShift(
-							tx,
-							{
-								id: body.id,
-								openingCash: body.openingCash,
-								userId: identity.userId,
-								openedAt
-							},
-							this.projectionAlarmAt(openedAt)
-						);
-					}))
-				};
+				const outcome = await this.changeShift(
+					url.pathname === '/device/shift-close' ? 'close' : 'open',
+					identity.userId,
+					body
+				);
+				if (outcome.status === 'invalid') return Response.json({ ok: false }, { status: 400 });
+				result = { ok: true, ...outcome };
 				break;
 			}
 			case '/device/enroll':

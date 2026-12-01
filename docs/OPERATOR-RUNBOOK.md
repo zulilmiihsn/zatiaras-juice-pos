@@ -445,6 +445,11 @@ Worker sebelumnya tanpa mengubah data cabang.
 
 ## 5. Smoke per cabang
 
+Untuk cabang yang dikelola kios, uji **Buka/Tutup Sesi** dari dashboard pemilik.
+Status dan tindakan harus dikonfirmasi oleh koordinator, walaupun laporan D1 masih
+menyusul. Gunakan PIN toko jika diminta. Jangan menutup salinan shift di D1 atau
+menghapus penanda alih jalur untuk mengatasi konflik.
+
 Login valid/invalid; kunci PIN; buka/tutup sesi; checkout tunai dan non-tunai (total,
 kembalian, ledger, stok, ringkasan, struk); satu replay offline tanpa duplikat; void dan
 ubah metode bayar; laporan dan pajak; realtime di dua browser; cetak struk di printer
