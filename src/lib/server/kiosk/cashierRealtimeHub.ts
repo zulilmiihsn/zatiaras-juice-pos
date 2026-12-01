@@ -6,7 +6,7 @@ import {
 import type { DurableObjectStorage, SqlStorage } from '@cloudflare/workers-types';
 import { branchContext, getD1Database, normalizeBranch } from '../branchResolver';
 import { isPosCatalogSnapshot } from '$lib/types/posCatalog';
-import { recordCoordinatedSale } from '../checkout/coordinatedSale';
+import { recordCoordinatedSale, replayCoordinatedDeviceSale } from '../checkout/coordinatedSale';
 import { CheckoutDomainError, normalizePaymentMethod } from '../checkout/utils';
 import {
 	KIOSK_CATALOG_KEY,
@@ -259,11 +259,21 @@ export class RealtimeDurableObject extends RealtimeHub {
 				const branch = branchContext(normalizeBranch(body.branch));
 				const now = Date.now();
 				try {
-					const snapshot = await this.state.storage.get(KIOSK_CATALOG_KEY);
-					const products = readKioskCatalog(snapshot, branch, now);
 					const selection: unknown[] = Array.isArray(body.lines) ? body.lines : [body];
 					if (!selection.length || selection.length > 20)
 						throw new CheckoutDomainError(400, 'Jumlah baris pesanan tidak valid');
+					const replay = await replayCoordinatedDeviceSale(
+						this.state.storage,
+						identity.userId,
+						body,
+						selection
+					);
+					if (replay) {
+						result = { ok: true, ...replay };
+						break;
+					}
+					const snapshot = await this.state.storage.get(KIOSK_CATALOG_KEY);
+					const products = readKioskCatalog(snapshot, branch, now);
 					let total = 0;
 					const items = selection.map((raw) => {
 						const line = raw as {
