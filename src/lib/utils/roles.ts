@@ -17,8 +17,13 @@ export function normalizeRole(role: unknown): ValidRole | null {
 // `requireAnyRole` di `src/lib/server/apiAuth.ts`. Nilai tak dikenal: false.
 type RoleInput = unknown;
 
+/** Untuk aksi yang hanya boleh dijalankan pemilik cabang, bukan admin. */
+export function isPemilikRole(role: RoleInput): boolean {
+	return role === 'pemilik';
+}
+
 export function isOwnerRole(role: RoleInput): boolean {
-	return role === 'pemilik' || role === 'admin';
+	return isPemilikRole(role) || role === 'admin';
 }
 
 export function isKasirRole(role: RoleInput): boolean {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { isOwnerRole, isKasirRole } from '$lib/utils/roles';
+	import { isOwnerRole, isKasirRole, isPemilikRole } from '$lib/utils/roles';
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { browser } from '$app/environment';
@@ -83,8 +83,9 @@
 
 	async function cekSesiToko(): Promise<boolean> {
 		const request = ++shiftRequest;
-		const control =
-			currentUserRole === 'pemilik' ? await readOwnerShiftControl() : { source: 'd1' as const };
+		const control = isPemilikRole(currentUserRole)
+			? await readOwnerShiftControl()
+			: { source: 'd1' as const };
 		if (request !== shiftRequest) return false;
 		if (!control) {
 			statusTokoDiketahui = false;
