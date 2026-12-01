@@ -19,7 +19,8 @@ import {
 } from './restore-drill-local.mjs';
 
 const branches = ['samarinda', 'balikpapan', 'berau'];
-const publicOrigin = 'https://kasir.branch.test';
+const publicOrigin = 'https://zatiaraspos-staging.pages.dev';
+const stagingAlias = 'https://zpos-gateway-staging.branch.test';
 const backendOrigin = (branch) => `https://${branch}.branch.test`;
 const storageOrigin = 'https://storage.branch.test';
 const secret = () => randomBytes(32).toString('hex');
@@ -249,7 +250,7 @@ try {
 				{
 					...common,
 					name: 'gateway',
-					routes: [publicOrigin + '/*'],
+					routes: [stagingAlias + '/*'],
 					serviceBindings: {
 						BRANCH_LOCAL_BACKEND: async (request) => {
 							if (new URL(request.url).origin !== backendOrigin('samarinda'))
@@ -271,6 +272,7 @@ try {
 					bindings: {
 						...shared,
 						BRANCH_ACCOUNT_MODE: 'gateway',
+						BRANCH_STAGING_ALIAS_ORIGIN: stagingAlias,
 						BRANCH_LOCAL_ORIGIN: backendOrigin('samarinda'),
 						BRANCH_ROUTE_SECRET: secret(),
 						...Object.fromEntries(
@@ -304,11 +306,34 @@ try {
 				},
 				...branches.map((branch) => backend(branch)),
 				readyBackend,
-				...pagesFixtures
+				...pagesFixtures,
+				{
+					modules: true,
+					compatibilityDate: common.compatibilityDate,
+					compatibilityFlags: common.compatibilityFlags,
+					scriptPath: resolve('staging/staging-gateway-pages.mjs'),
+					modulesRoot: resolve('staging'),
+					name: 'staging-pages',
+					routes: [publicOrigin + '/*'],
+					serviceBindings: { STAGING_GATEWAY: { name: 'gateway', entrypoint: 'StagingGateway' } }
+				}
 			]
 		})
 	);
 	await runtime.ready;
+	const alias = await runtime.dispatchFetch(stagingAlias + '//example.test/login?tab=1', {
+		redirect: 'manual'
+	});
+	assert.equal(alias.status, 302);
+	assert.equal(alias.headers.get('location'), publicOrigin + '//example.test/login?tab=1');
+	assert.equal(alias.headers.get('cache-control'), 'no-store');
+	await alias.body?.cancel();
+	const aliasPost = await runtime.dispatchFetch(stagingAlias + '/api/veriflogin', {
+		method: 'POST',
+		redirect: 'manual'
+	});
+	assert.equal(aliasPost.status, 421, 'the old hostname must not relay mutations');
+	await aliasPost.body?.cancel();
 	const pausedPage = await runtime.dispatchFetch(pagesOrigin('paused') + '/login');
 	assert.equal(pausedPage.status, 503);
 	assert.equal(pausedPage.headers.get('x-zpos-gateway'), 'branch-paused');
@@ -416,8 +441,9 @@ try {
 	);
 	assert.equal((await runtime.dispatchFetch(readyOrigin + '/login', { headers })).status, 503);
 	const loginPage = await runtime.dispatchFetch(publicOrigin + '/login');
-	assert.equal(loginPage.status, 200);
-	assert.match(await loginPage.text(), /Masuk untuk memulai sesi kasir/);
+	const loginHtml = await loginPage.text();
+	assert.equal(loginPage.status, 200, loginHtml.slice(0, 1500));
+	assert.match(loginHtml, /Masuk untuk memulai sesi kasir/);
 	const asset = await runtime.dispatchFetch(publicOrigin + '/img/logo.svg');
 	assert.equal(asset.status, 200);
 	await asset.body?.cancel();

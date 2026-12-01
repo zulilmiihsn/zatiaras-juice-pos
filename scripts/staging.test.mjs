@@ -10,6 +10,7 @@ import {
 } from './staging.mjs';
 
 import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
+import { deployBranchStagingPages } from './deploy-branch-staging-pages.mjs';
 import { buildBranchProductionCandidateConfigs } from './branch-production-candidate-config.mjs';
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
 import { immutableAssetHash, immutablePageAssets } from './pages-release-assets.mjs';
@@ -21,6 +22,53 @@ const productionIds = new Set(
 		[...text.matchAll(/"database_id": "([0-9a-f-]{36})"/g)].map((m) => m[1])
 	)
 );
+
+await test('Pages staging never moves the Worker if the project cannot be safely claimed', async (t) => {
+	const options = {
+		config: { name: 'zatiaraspos-staging' },
+		account: '1'.repeat(32),
+		token: '',
+		sha: 'a'.repeat(40),
+		prepareGateway: () => assert.fail('Cannot update gateway before Pages identity is verified')
+	};
+	await t.test('rejects an existing Git-connected project', async (t) => {
+		const read = t.mock.method(globalThis, 'fetch', async () =>
+			Response.json({
+				success: true,
+				result: {
+					name: options.config.name,
+					subdomain: 'zatiaraspos-staging.pages.dev',
+					production_branch: 'main',
+					source: { type: 'github' }
+				}
+			})
+		);
+		await assert.rejects(deployBranchStagingPages(options), /unggahan langsung/);
+		assert.equal(read.mock.callCount(), 1);
+		assert.equal(read.mock.calls[0].arguments[1].method, 'GET');
+	});
+	await t.test('does not touch Workers when Pages creation is denied', async (t) => {
+		const requests = [];
+		t.mock.method(globalThis, 'fetch', async (url, init) => {
+			requests.push([url, init.method, init.body]);
+			return init.method === 'GET'
+				? new Response(null, { status: 404 })
+				: Response.json({ success: false, errors: [{ code: 10000 }] }, { status: 403 });
+		});
+		await assert.rejects(deployBranchStagingPages(options), /HTTP 403/);
+		assert.deepEqual(
+			requests.map(([url, method]) => [new URL(url).pathname, method]),
+			[
+				[`/client/v4/accounts/${options.account}/pages/projects/zatiaraspos-staging`, 'GET'],
+				[`/client/v4/accounts/${options.account}/pages/projects`, 'POST']
+			]
+		);
+		assert.deepEqual(JSON.parse(requests[1][2]), {
+			name: options.config.name,
+			production_branch: 'main'
+		});
+	});
+});
 
 await test('Pages checks immutable entrypoints referenced by backend SSR', () => {
 	const app = '/_app/immutable/entry/app.26jU_AFV.js';
@@ -125,6 +173,17 @@ await test('branch staging gateway has no data bindings and backends are account
 		publicAssets: '/fixture/assets'
 	};
 	const configs = buildBranchStagingConfigs(input);
+	assert.equal(configs.gateway.vars.BRANCH_PUBLIC_ORIGIN, 'https://zatiaraspos-staging.pages.dev');
+	assert.equal(
+		configs.gateway.vars.BRANCH_STAGING_ALIAS_ORIGIN,
+		'https://zpos-gateway-staging.samarinda.workers.dev'
+	);
+	assert.deepEqual(configs.pages.services, [
+		{ binding: 'STAGING_GATEWAY', service: 'zpos-gateway-staging', entrypoint: 'StagingGateway' }
+	]);
+	assert.equal(configs.pages.name, 'zatiaraspos-staging');
+	assert.equal(configs.pages.d1_databases, undefined);
+	assert.equal(configs.pages.r2_buckets, undefined);
 	assert.equal(configs.gateway.d1_databases, undefined);
 	assert.equal(configs.gateway.durable_objects, undefined);
 	assert.equal(configs.gateway.r2_buckets, undefined);
@@ -139,10 +198,8 @@ await test('branch staging gateway has no data bindings and backends are account
 		assert.equal(config.vars.KIOSK_PROJECTION_BRANCHES, branch);
 		assert.equal(config.triggers, undefined);
 		assert.equal(config.r2_buckets, undefined);
-		assert.equal(
-			config.vars.BRANCH_PUBLIC_ORIGIN,
-			'https://zpos-gateway-staging.samarinda.workers.dev'
-		);
+		assert.equal(config.vars.BRANCH_PUBLIC_ORIGIN, 'https://zatiaraspos-staging.pages.dev');
+		assert.equal(config.vars.BRANCH_STAGING_ALIAS_ORIGIN, undefined);
 		assert.equal(
 			configs.gateway.vars[`BRANCH_ORIGIN_${branch.toUpperCase()}`],
 			`https://zpos-${branch}-staging.${branch}.workers.dev`

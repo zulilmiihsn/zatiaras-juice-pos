@@ -427,15 +427,21 @@ yang tidak menyentuh Pages.
 
 ## 4a. Staging
 
-Staging aktif adalah gateway `zpos-gateway-staging` dan tiga Worker/D1
-`zpos-{samarinda,balikpapan,berau}-staging`, masing-masing di akun cabangnya.
-R2 `zpos-shared-assets-staging` terpisah dari bucket produksi. Gunakan fixture
-sintetis, bukan akun atau data pelanggan produksi. Staging masih berbagi kuota
-akun dengan produksi di cabang masing-masing, jadi cek anggaran sebelum uji beban.
+Alamat publik staging adalah **https://zatiaraspos-staging.pages.dev**. Pages hanya
+meneruskan request ke `zpos-gateway-staging` lewat service binding; tidak memiliki D1
+atau R2. Alamat `workers.dev` lama mengalihkan navigasi ke Pages. Browser memakai sesi
+per origin, jadi login ulang saat berpindah alamat.
 
-Staging satu akun (`zatiaraspos-staging`, `zatiaraspos-realtime-staging` dan tiga
-D1 `zatiaras-*-group-staging`) sudah dipensiunkan. Jangan jalankan ulang setup atau
-deploy lama untuk menghidupkannya.
+Gateway tetap melayani tiga Worker/D1 `zpos-{samarinda,balikpapan,berau}-staging`,
+masing-masing di akun cabangnya. R2 `zpos-shared-assets-staging` terpisah dari bucket
+produksi. Gunakan fixture sintetis, bukan akun atau data pelanggan produksi. Staging
+masih berbagi kuota akun dengan produksi di cabang masing-masing.
+
+Nama Pages lama dipakai ulang hanya sebagai pintu masuk. Worker realtime dan D1 staging
+satu akun (`zatiaraspos-realtime-staging` dan `zatiaras-*-group-staging`) tetap dipensiunkan.
+Jangan jalankan setup atau deploy legacy. Setelah deploy, periksa login, CSRF, aset dan
+redirect; bila cutover URL perlu dibatalkan, rilis revert lewat CI untuk memulihkan origin
+Worker sebelumnya tanpa mengubah data cabang.
 
 ## 5. Smoke per cabang
 

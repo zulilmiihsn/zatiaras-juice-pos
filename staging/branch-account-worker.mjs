@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from 'cloudflare:workers';
 import app from '../.svelte-kit/cloudflare/_worker.js';
 import pagesRoutes from '../.svelte-kit/cloudflare/_routes.json';
 import { acceptBranchRelay } from '../src/lib/server/branchIngress.ts';
@@ -18,7 +19,7 @@ const isPublicAsset = (path) =>
 		rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule
 	);
 
-export default {
+const worker = {
 	async fetch(request, env, context) {
 		let deployment;
 		try {
@@ -75,7 +76,20 @@ export default {
 		}
 
 		const url = new URL(request.url);
-		if (url.origin !== deployment.publicOrigin) return new Response(null, { status: 421 });
+		if (url.origin !== deployment.publicOrigin) {
+			if (
+				env.BRANCH_STAGING_ALIAS_ORIGIN !== url.origin ||
+				!['GET', 'HEAD'].includes(request.method)
+			)
+				return new Response(null, { status: 421 });
+			const target = new URL(deployment.publicOrigin);
+			target.pathname = url.pathname;
+			target.search = url.search;
+			return new Response(null, {
+				status: 302,
+				headers: { location: target.href, 'cache-control': 'no-store' }
+			});
+		}
 		// Pages normally serves these exclusions itself. Workers must select assets explicitly.
 		if (['GET', 'HEAD'].includes(request.method) && isPublicAsset(url.pathname))
 			return env.ASSETS.fetch(request);
@@ -90,3 +104,13 @@ export default {
 		return ingress(request);
 	}
 };
+
+export default worker;
+
+// Internal Pages traffic must enter the gateway code, not the public Workers asset router.
+export class StagingGateway extends WorkerEntrypoint {
+	fetch(request) {
+		if (!this.env.BRANCH_STAGING_ALIAS_ORIGIN) return new Response(null, { status: 404 });
+		return worker.fetch(request, this.env, this.ctx);
+	}
+}

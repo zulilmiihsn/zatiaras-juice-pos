@@ -1,3 +1,4 @@
+import { STAGING_PUBLIC_ORIGIN } from '../scripts/branch-account-staging-config.mjs';
 import { createBranchIngress } from '../src/lib/server/branchIngress';
 import { constantTimeEqual } from '../src/lib/server/secureCompare';
 
@@ -16,7 +17,7 @@ export default {
 				!constantTimeEqual(key, env.PAGES_SMOKE_KEY)
 			)
 				return new Response(null, { status: 404 });
-			const staging = new URL('https://zpos-gateway-staging.zulilmiihsn.workers.dev');
+			const staging = new URL(STAGING_PUBLIC_ORIGIN);
 			staging.pathname = url.pathname;
 			staging.search = url.search;
 			const upstream = new Request(new Request(staging, request), { redirect: 'manual' });

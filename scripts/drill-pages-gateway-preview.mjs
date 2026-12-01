@@ -13,7 +13,7 @@ assert.equal(GITHUB_REF, 'refs/heads/release/branch-account-staging');
 assert.match(GITHUB_RUN_ID ?? '', /^\d{1,16}$/);
 assert.match(GITHUB_RUN_ATTEMPT ?? '', /^\d{1,4}$/);
 assert.ok(RUNNER_TEMP);
-const { gateway, backends } = buildBranchStagingConfigs({
+const { gateway, backends, pages } = buildBranchStagingConfigs({
 	...JSON.parse(process.env.BRANCH_STAGING_INVENTORY ?? '{}'),
 	main: 'unused',
 	storageMain: 'unused',
@@ -124,7 +124,7 @@ try {
 		deployConfig,
 		JSON.stringify({
 			name,
-			services: [{ binding: 'STAGING_GATEWAY', service: gateway.name }],
+			services: pages.services,
 			pages_build_output_dir: 'public',
 			compatibility_date: '2026-06-29',
 			compatibility_flags: ['nodejs_compat']

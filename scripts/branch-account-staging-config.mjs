@@ -1,5 +1,7 @@
 const branches = ['samarinda', 'balikpapan', 'berau'];
 export const SHARED_STAGING_BUCKET = 'zpos-shared-assets-staging';
+export const STAGING_PAGES_PROJECT = 'zatiaraspos-staging';
+export const STAGING_PUBLIC_ORIGIN = `https://${STAGING_PAGES_PROJECT}.pages.dev`;
 const accountId = /^[a-f0-9]{32}$/;
 const databaseId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const workerName = /^zpos-[a-z0-9-]+-staging$/;
@@ -21,7 +23,8 @@ export function buildBranchStagingConfigs({
 	storageMain
 }) {
 	if (!main || !publicAssets) throw new Error('Bundle dan salinan aset publik wajib tersedia');
-	const publicOrigin = stagingOrigin(gateway);
+	const aliasOrigin = stagingOrigin(gateway);
+	const publicOrigin = STAGING_PUBLIC_ORIGIN;
 	const targets = branches.map((branch) => backends?.[branch]);
 	const accounts = targets.map((target) => target?.accountId);
 	if (
@@ -37,7 +40,7 @@ export function buildBranchStagingConfigs({
 	)
 		throw new Error('D1 staging berbeda diperlukan untuk setiap cabang');
 	const origins = targets.map(stagingOrigin);
-	if (new Set([publicOrigin, ...origins]).size !== branches.length + 1)
+	if (new Set([aliasOrigin, publicOrigin, ...origins]).size !== branches.length + 2)
 		throw new Error('Alamat gateway dan backend harus berbeda');
 	const common = (worker, mode) => ({
 		name: worker.name,
@@ -51,6 +54,7 @@ export function buildBranchStagingConfigs({
 		vars: { BRANCH_ACCOUNT_MODE: mode, BRANCH_PUBLIC_ORIGIN: publicOrigin }
 	});
 	const frontend = common(gateway, 'gateway');
+	frontend.vars.BRANCH_STAGING_ALIAS_ORIGIN = aliasOrigin;
 	const colocated = accounts.indexOf(gateway.accountId);
 	frontend.services = [{ binding: 'BRANCH_LOCAL_BACKEND', service: targets[colocated].name }];
 	frontend.vars.BRANCH_LOCAL_ORIGIN = origins[colocated];
@@ -90,6 +94,13 @@ export function buildBranchStagingConfigs({
 		];
 		backendConfigs[branch] = config;
 	}
+	const pages = {
+		name: STAGING_PAGES_PROJECT,
+		pages_build_output_dir: 'public',
+		compatibility_date: frontend.compatibility_date,
+		compatibility_flags: frontend.compatibility_flags,
+		services: [{ binding: 'STAGING_GATEWAY', service: frontend.name, entrypoint: 'StagingGateway' }]
+	};
 	let storage;
 	if (sharedStorage !== undefined) {
 		if (
@@ -101,7 +112,7 @@ export function buildBranchStagingConfigs({
 			throw new Error('Konfigurasi R2 bersama staging tidak valid');
 		const name = 'zpos-storage-staging';
 		const origin = stagingOrigin({ name, subdomain: gateway.subdomain });
-		if ([publicOrigin, ...origins].includes(origin))
+		if ([aliasOrigin, publicOrigin, ...origins].includes(origin))
 			throw new Error('Origin R2 staging bertabrakan');
 		storage = {
 			name,
@@ -116,5 +127,5 @@ export function buildBranchStagingConfigs({
 		for (const config of Object.values(backendConfigs)) config.vars.BRANCH_STORAGE_ORIGIN = origin;
 		backendConfigs.samarinda.services = [{ binding: 'BRANCH_STORAGE_LOCAL', service: name }];
 	}
-	return { gateway: frontend, backends: backendConfigs, storage };
+	return { gateway: frontend, backends: backendConfigs, storage, pages };
 }

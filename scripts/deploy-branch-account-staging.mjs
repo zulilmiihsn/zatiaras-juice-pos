@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
 import { wrangler } from './deploy-branch-worker-cli.mjs';
+import { deployBranchStagingPages } from './deploy-branch-staging-pages.mjs';
 
 if (process.env.GITHUB_ACTIONS !== 'true')
 	throw new Error('Deploy staging lintas akun hanya melalui workflow GitHub');
@@ -77,6 +78,31 @@ try {
 		wrangler(name, file, token, ['secret', 'bulk'], JSON.stringify(secrets));
 		console.log(`${name}: Worker dan secret staging tersedia`);
 	}
+	const gatewaySecrets = {
+		BRANCH_ROUTE_SECRET: derive('route'),
+		...Object.fromEntries(
+			branches.map((branch) => [`BRANCH_RELAY_${branch.toUpperCase()}`, derive(`relay:${branch}`)])
+		)
+	};
+	const { BRANCH_PUBLIC_ORIGIN: origin, BRANCH_STAGING_ALIAS_ORIGIN: alias } = configs.gateway.vars;
+	// Reserve and publish the exact Pages hostname before moving the public origin.
+	await deployBranchStagingPages({
+		config: configs.pages,
+		account: configs.gateway.account_id,
+		token: tokens.samarinda,
+		temporary,
+		sha: process.env.RELEASE_COMMIT_SHA ?? '',
+		prepareGateway: () =>
+			deploy(
+				'gateway-bootstrap',
+				{
+					...configs.gateway,
+					vars: { ...configs.gateway.vars, BRANCH_PUBLIC_ORIGIN: alias }
+				},
+				tokens.samarinda,
+				gatewaySecrets
+			)
+	});
 	if (configs.storage) {
 		const [bucket] = configs.storage.r2_buckets;
 		const response = await fetch(
@@ -131,13 +157,38 @@ try {
 			throw new Error(`${branch}: alarm maintenance belum aktif (HTTP ${status})`);
 		console.log(`${branch}: alarm maintenance staging aktif`);
 	}
-	await deploy('gateway', configs.gateway, tokens.samarinda, {
-		BRANCH_ROUTE_SECRET: derive('route'),
-		...Object.fromEntries(
-			branches.map((branch) => [`BRANCH_RELAY_${branch.toUpperCase()}`, derive(`relay:${branch}`)])
-		)
-	});
-	console.log(`Staging: ${configs.gateway.vars.BRANCH_PUBLIC_ORIGIN}/login`);
+	await deploy('gateway', configs.gateway, tokens.samarinda, gatewaySecrets);
+	const read = (url) => fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8_000) });
+	let reachable = false;
+	for (const delay of [0, 2000, 4000, 8000, 16000, 30000]) {
+		if (delay) await sleep(delay);
+		try {
+			const [login, csrf, asset, redirect] = await Promise.all([
+				read(`${origin}/login`),
+				read(`${origin}/api/csrf`),
+				read(`${origin}/_app/version.json`),
+				read(`${alias}/login?from=staging`)
+			]);
+			const loginHtml = await login.text();
+			const csrfBody = await csrf.json().catch(() => null);
+			const version = await asset.json().catch(() => null);
+			await redirect.body?.cancel();
+			reachable =
+				login.ok &&
+				loginHtml.includes('Masuk untuk memulai sesi kasir') &&
+				csrf.ok &&
+				typeof csrfBody?.token === 'string' &&
+				asset.ok &&
+				typeof version?.version === 'string' &&
+				redirect.status === 302 &&
+				redirect.headers.get('location') === `${origin}/login?from=staging`;
+		} catch {
+			// The newly published hostname may not have reached DNS or the edge yet.
+		}
+		if (reachable) break;
+	}
+	if (!reachable) throw new Error('Login, CSRF, aset, atau redirect staging belum terverifikasi.');
+	console.log(`Staging: ${origin}/login (login, CSRF, aset, dan redirect terverifikasi)`);
 } finally {
 	await rm(temporary, { recursive: true, force: true });
 }
