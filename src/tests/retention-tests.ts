@@ -822,6 +822,32 @@ await test('legacy SQL UTC timestamp and explicit offsets respect exact retentio
 		await f.close();
 	}
 });
+await test('daily technical retention prunes expired rate_limits rows and preserves active windows', async () => {
+	const f = await fixture();
+	try {
+		await f.sam
+			.prepare(
+				'INSERT INTO rate_limits(id,cabang_id,identifier,count,reset_at,updated_at) VALUES(?,?,?,?,?,?)'
+			)
+			.bind('sam:expired', 'samarinda', 'expired-ip', 5, NOW - 1000, NOW - 2000)
+			.run();
+		await f.sam
+			.prepare(
+				'INSERT INTO rate_limits(id,cabang_id,identifier,count,reset_at,updated_at) VALUES(?,?,?,?,?,?)'
+			)
+			.bind('sam:active', 'samarinda', 'active-ip', 2, NOW + 60_000, NOW - 1000)
+			.run();
+		await tick(f.env);
+		assert.equal(await count(f.sam, 'rate_limits'), 1);
+		const remaining = await f.sam
+			.prepare('SELECT id FROM rate_limits WHERE cabang_id=?')
+			.bind('samarinda')
+			.first<{ id: string }>();
+		assert.equal(remaining?.id, 'sam:active');
+	} finally {
+		await f.close();
+	}
+});
 console.log(
 	'retention-tests: actual scheduled consumer, fixed time, distinct shards; ' +
 		(process.argv.includes('--d1') ? 'workerd D1' : 'SQLite')

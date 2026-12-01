@@ -6,7 +6,7 @@ import { constantTimeEqual } from '$lib/server/secureCompare';
 import { appendAuditLog } from '$lib/server/auditLog';
 import { grantSessionPageUnlock, revokeBranchPageUnlocks } from '$lib/server/sessionStore';
 import { isProtectedPage, PROTECTED_PAGES } from '$lib/server/pageAccess';
-import { error as kitError } from '@sveltejs/kit';
+import { DomainError } from '$lib/server/domainError';
 
 export type SessionUser = App.Locals['authSession'];
 
@@ -42,7 +42,7 @@ export async function verifyPinForBranch(
 	page: unknown
 ): Promise<PinVerifyResult> {
 	if (!/^\d{4}$/.test(pin) || !isProtectedPage(page)) {
-		throw kitError(400, 'PIN atau halaman tidak valid');
+		throw new DomainError(400, 'PIN atau halaman tidak valid');
 	}
 
 	const rawDb = getRawDb(platform, branch);
@@ -118,7 +118,7 @@ export async function verifyPinForBranch(
 }
 
 /**
- * Ganti PIN cabang (pemilik). Throw kitError dengan status persis kontrak route.
+ * Ganti PIN cabang (pemilik). Throw DomainError dengan status persis kontrak route.
  */
 export async function changePinForBranch(
 	platform: App.Platform | undefined,
@@ -128,7 +128,7 @@ export async function changePinForBranch(
 	newPin: string
 ) {
 	const validationError = validateNewPin(newPin);
-	if (validationError) throw kitError(400, validationError);
+	if (validationError) throw new DomainError(400, validationError);
 
 	const rawDb = getRawDb(platform, branch);
 	const rateLimit = await consumeRateLimit(
@@ -139,9 +139,18 @@ export async function changePinForBranch(
 		PIN_CHANGE_WINDOW_MS,
 		platform
 	);
-	if (!rateLimit.available) throw kitError(503, 'Perubahan PIN sementara tidak tersedia');
+	if (!rateLimit.available)
+		throw new DomainError(
+			503,
+			'Perubahan PIN sementara tidak tersedia',
+			'RATE_LIMITER_UNAVAILABLE'
+		);
 	if (!rateLimit.allowed) {
-		throw kitError(429, `Terlalu banyak percobaan. Coba lagi ${rateLimit.retryAfterSeconds} detik`);
+		throw new DomainError(
+			429,
+			`Terlalu banyak percobaan. Coba lagi ${rateLimit.retryAfterSeconds} detik`,
+			{ code: 'RATE_LIMITED', retryAfterSeconds: rateLimit.retryAfterSeconds }
+		);
 	}
 
 	const settings = (await rawDb
@@ -150,24 +159,24 @@ export async function changePinForBranch(
 		)
 		.bind(branch)
 		.first()) as PinRow | null;
-	if (!settings) throw kitError(409, 'Pengaturan cabang belum tersedia');
+	if (!settings) throw new DomainError(409, 'Pengaturan cabang belum tersedia');
 
 	const hasLegacyPin = Boolean(settings.pin && settings.pin !== '1234');
 	const hasConfiguredPin = Boolean(settings.pin_hash || hasLegacyPin);
 	if (hasConfiguredPin) {
-		if (!/^\d{4}$/.test(currentPin)) throw kitError(400, 'PIN lama wajib diisi');
+		if (!/^\d{4}$/.test(currentPin)) throw new DomainError(400, 'PIN lama wajib diisi');
 		const currentValid = settings.pin_hash
 			? await verifyPinHash(currentPin, settings.pin_hash)
 			: constantTimeEqual(currentPin, settings.pin || '');
 		// 400, bukan 401: sesinya sah, yang salah inputnya. Klien memetakan 401 ke
 		// "sesi login berakhir", jadi PIN lama yang salah terbaca seperti sesi habis.
-		if (!currentValid) throw kitError(400, 'PIN lama salah');
+		if (!currentValid) throw new DomainError(400, 'PIN lama salah');
 	}
 
 	const unchanged = settings.pin_hash
 		? await verifyPinHash(newPin, settings.pin_hash)
 		: hasLegacyPin && constantTimeEqual(newPin, settings.pin || '');
-	if (unchanged) throw kitError(400, 'PIN baru harus berbeda');
+	if (unchanged) throw new DomainError(400, 'PIN baru harus berbeda');
 
 	const pinHash = await hashPin(newPin);
 	const updateResult = (await rawDb
@@ -179,7 +188,8 @@ export async function changePinForBranch(
 		)
 		.bind(pinHash, new Date().toISOString(), branch, String(settings.id), branch)
 		.run()) as unknown as { meta?: { changes?: number } };
-	if (!Number(updateResult?.meta?.changes ?? 0)) throw kitError(409, 'Pengaturan cabang berubah');
+	if (!Number(updateResult?.meta?.changes ?? 0))
+		throw new DomainError(409, 'Pengaturan cabang berubah');
 	try {
 		await revokeBranchPageUnlocks(platform, branch);
 	} catch (e) {

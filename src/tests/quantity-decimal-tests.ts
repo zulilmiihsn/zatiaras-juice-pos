@@ -7,7 +7,7 @@ import {
 } from '../lib/utils/currency.js';
 import { convertToBaseUnit, convertFromBaseUnit } from '../lib/utils/unitConversion.js';
 
-// R01: parser desimal Indonesia, bukan parser uang.
+// Parser desimal Indonesia, bukan parser uang.
 assert.equal(parseQuantityInput('0,5'), 0.5);
 assert.equal(parseQuantityInput('1.000'), 1000);
 assert.equal(parseQuantityInput('1.000,5'), 1000.5);

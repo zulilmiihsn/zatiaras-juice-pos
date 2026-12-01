@@ -106,6 +106,7 @@
 						/>
 						<div class="relative shrink-0 pr-1">
 							<select
+								aria-label="Satuan mutasi stok"
 								bind:value={s.mutasiUnit}
 								class="cursor-pointer appearance-none rounded-2xl border border-pink-200/90 bg-white py-2.5 pr-8 pl-3.5 text-xs font-black text-pink-700 shadow-2xs transition-all hover:bg-pink-50/50 focus:border-pink-500 focus:outline-none sm:text-sm"
 							>
@@ -565,3 +566,38 @@
 		</div>
 	</AppModal>
 {/if}
+
+<AppModal
+	open={s.showMutasiCloseConfirm}
+	labelledby="mutasi-close-confirm-title"
+	size="xs"
+	align="center"
+	zClass="z-alert"
+	backdropClose={false}
+	panelClass="bg-white p-6"
+	onClose={s.cancelCloseMutasiModal}
+>
+	<h2 id="mutasi-close-confirm-title" class="mb-1.5 text-base font-black text-slate-900">
+		Tutup Dialog Kulakan?
+	</h2>
+	<p class="mb-5 text-xs font-medium text-slate-500">
+		Permintaan kulakan mungkin sudah tersimpan. Menutup dialog tidak membatalkannya. Periksa riwayat
+		sebelum membuat kulakan baru. Tetap tutup?
+	</p>
+	<div class="flex w-full gap-2.5">
+		<button
+			type="button"
+			class="flex-1 cursor-pointer rounded-full border border-slate-200/90 bg-white py-2.5 text-xs font-bold text-slate-700 transition-all hover:bg-slate-50 active:scale-95"
+			onclick={s.cancelCloseMutasiModal}
+		>
+			Batal
+		</button>
+		<button
+			type="button"
+			class="flex-1 cursor-pointer rounded-full bg-rose-500 py-2.5 text-xs font-bold text-white shadow-md shadow-rose-500/20 transition-all hover:bg-rose-600 active:scale-95"
+			onclick={s.confirmCloseMutasiModal}
+		>
+			Tetap Tutup
+		</button>
+	</div>
+</AppModal>

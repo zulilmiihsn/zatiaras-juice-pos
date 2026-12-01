@@ -1,6 +1,7 @@
 import { error as kitError } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
-import { ArchiveUseCaseError, downloadArchiveForBranch } from '$lib/server/archiveUseCase';
+import { downloadArchiveForBranch } from '$lib/server/archive/archiveUseCase';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import type { RequestHandler } from './$types';
 
 /**
@@ -33,7 +34,6 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 			}
 		});
 	} catch (error) {
-		if (error instanceof ArchiveUseCaseError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

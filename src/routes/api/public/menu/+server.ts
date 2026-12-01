@@ -1,8 +1,8 @@
 import { json, error as kitError } from '@sveltejs/kit';
 import { constantTimeEqual } from '$lib/server/secureCompare';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { loadPublicMenu } from '$lib/server/webOrders/publicMenu';
 import { readWebOrdersConfig } from '$lib/server/webOrders/client';
-import { WebOrderError } from '$lib/server/webOrders/types';
 import type { RequestHandler } from './$types';
 
 /**
@@ -18,7 +18,6 @@ export const GET: RequestHandler = async ({ request, url, platform }) => {
 		const data = await loadPublicMenu(platform, url.searchParams.get('outlet') ?? '');
 		return json({ ok: true, ...data }, { headers: { 'cache-control': 'no-store' } });
 	} catch (error) {
-		if (error instanceof WebOrderError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

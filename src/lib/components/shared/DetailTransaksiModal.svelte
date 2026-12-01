@@ -73,9 +73,7 @@
 		<!-- Header Modal Bertema Pink Zatiaras -->
 		<div class="flex items-center justify-between border-b border-pink-100 px-5 py-4">
 			<div class="flex items-center gap-3">
-				<div
-					class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-200/80 bg-gradient-to-br from-pink-600 via-pink-500 to-rose-500 text-white shadow-sm shadow-pink-500/20"
-				>
+				<div class="icon-badge-gradient">
 					<Receipt class="h-5 w-5 stroke-[2.2] text-white" />
 				</div>
 				<div>
@@ -100,18 +98,13 @@
 				</div>
 			</div>
 
-			<button
-				type="button"
-				class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-pink-50 text-pink-500 transition-colors hover:bg-pink-100 hover:text-pink-700 active:scale-95"
-				onclick={() => onClose?.()}
-				aria-label="Tutup"
-			>
+			<button type="button" class="btn-icon-pink" onclick={() => onClose?.()} aria-label="Tutup">
 				<X class="h-4 w-4 stroke-[2.5]" />
 			</button>
 		</div>
 
 		<!-- Body Konten -->
-		<div class="max-h-[75vh] space-y-3 overflow-y-auto p-5">
+		<div class="max-h-[75dvh] space-y-3 overflow-y-auto p-5">
 			<!-- Kartu Utama Nominal & Deskripsi Bertema Pink -->
 			<div
 				class="rounded-2xl border border-pink-200/80 bg-gradient-to-br from-pink-50/80 via-white to-rose-50/50 p-4.5 shadow-2xs"

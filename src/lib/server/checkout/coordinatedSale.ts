@@ -4,9 +4,9 @@ import { resolveCheckoutQuote } from './quoteResolution';
 import { buildReceiptFromQuote } from './checkoutReceipt';
 import { CheckoutDomainError, normalizeMoney, normalizePaymentMethod } from './utils';
 import type { PosTransactionItemInput } from './types';
-import { reserveKioskInventory } from '../kioskInventory';
-import { enqueueKioskProjection } from '../kioskProjectionQueue';
-import { addCoordinatedSaleTotals } from '../coordinatedShift';
+import { reserveKioskInventory } from '../kiosk/kioskInventory';
+import { enqueueKioskProjection } from '../kiosk/kioskProjectionQueue';
+import { addCoordinatedSaleTotals } from '../kiosk/coordinatedShift';
 import type { DurableObjectStorage } from '@cloudflare/workers-types';
 
 interface SaleInput {

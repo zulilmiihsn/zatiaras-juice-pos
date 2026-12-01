@@ -35,6 +35,11 @@ export async function cleanTechnicalRows(
 			table: 'antrean_notification_events',
 			predicate: `julianday(created_at) < julianday(?) AND NOT EXISTS(SELECT 1 FROM antrean_notification_deliveries d WHERE d.cabang_id=antrean_notification_events.cabang_id AND d.event_id=antrean_notification_events.event_id AND d.state IN ('pending','leased')) AND NOT EXISTS(SELECT 1 FROM buku_kas b WHERE b.cabang_id=antrean_notification_events.cabang_id AND b.id=antrean_notification_events.buku_kas_id AND b.sumber='pos' AND b.preparation_state='pending')`,
 			cutoff
+		},
+		{
+			table: 'rate_limits',
+			predicate: 'reset_at <= ?',
+			cutoff: now
 		}
 	];
 	let deleted = 0;

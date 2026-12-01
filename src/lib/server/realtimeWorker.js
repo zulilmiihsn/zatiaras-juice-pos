@@ -8,10 +8,10 @@ import {
 } from './branchResolver';
 import { drainAuditOutbox } from './auditDrain';
 import { cleanTechnicalRows, cleanLocalRegistryDevices } from './technicalRetention';
-import { drainConfiguredKioskBranch } from './scheduledKioskProjection';
+import { drainConfiguredKioskBranch } from './kiosk/scheduledKioskProjection';
 import { checkOpsAlerts } from './opsAlerts';
 import { isLegacyCutoverPaused } from './cutoverMaintenance';
-export { RealtimeDurableObject } from './cashierRealtimeHub';
+export { RealtimeDurableObject } from './kiosk/cashierRealtimeHub';
 const DAILY_CRON = '0 3 * * *';
 const MINUTE_CRON = '* * * * *';
 const AUDIT_ROWS_PER_SHARD = 1000;

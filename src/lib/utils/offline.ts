@@ -24,14 +24,19 @@ export async function addPendingTransaction(
 	trx: unknown,
 	branch?: string
 ): Promise<PendingTransaction> {
-	const activeBranch =
-		branch ||
-		(typeof trx === 'object' && trx && 'branch' in trx
-			? String((trx as { branch?: unknown }).branch)
-			: typeof window !== 'undefined'
-				? localStorage.getItem('selectedBranch')?.toLowerCase() || 'samarinda'
-				: 'samarinda');
-	const pending = normalizePendingTransaction(trx, { branch: activeBranch });
+	const explicitBranch =
+		typeof branch === 'string' && branch.trim()
+			? branch.trim().toLowerCase()
+			: typeof trx === 'object' &&
+				  trx &&
+				  'branch' in trx &&
+				  typeof (trx as { branch?: unknown }).branch === 'string'
+				? (trx as { branch: string }).branch.trim().toLowerCase()
+				: getOfflineSessionBranch(readOfflineSessionSnapshot()) ||
+					(typeof window !== 'undefined'
+						? localStorage.getItem('selectedBranch')?.trim().toLowerCase() || undefined
+						: undefined);
+	const pending = normalizePendingTransaction(trx, { branch: explicitBranch });
 	await idbUpdate(
 		PENDING_KEY,
 		(existing: PendingTransaction[] | undefined) => {
@@ -98,6 +103,27 @@ export async function markPendingTransactionSyncing(queueId: string): Promise<vo
 	notifyPendingChanged();
 }
 
+export async function resetPendingTransactionToPending(queueId: string): Promise<void> {
+	const now = Date.now();
+	await idbUpdate(
+		PENDING_KEY,
+		(existing: PendingTransaction[] | undefined) =>
+			(Array.isArray(existing) ? existing : []).map((value) => {
+				const item = normalizePendingTransaction(value, { now });
+				if (item.queue_id !== queueId || item.status !== 'syncing') return item;
+				return {
+					...item,
+					status: 'pending' as const,
+					attempt_count: Math.max(0, item.attempt_count - 1),
+					updated_at: new Date(now).toISOString(),
+					next_attempt_at: 0
+				};
+			}),
+		pendingTransactionStore
+	);
+	notifyPendingChanged();
+}
+
 export async function markPendingTransactionFailed(
 	queueId: string,
 	input: {
@@ -144,7 +170,7 @@ export async function retryFailedPendingTransactions(
 				if (
 					item.status !== 'failed' ||
 					item.branch.toLowerCase() !== branch ||
-					(failureKinds && item.failure_kind && !failureKinds.includes(item.failure_kind))
+					(failureKinds && (!item.failure_kind || !failureKinds.includes(item.failure_kind)))
 				) {
 					return item;
 				}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { D1Database } from '@cloudflare/workers-types';
 import { branchContext } from '../lib/server/branchResolver';
-import { loadStockPolicy, writeStockPolicy } from '../lib/server/stockPolicy';
+import { loadStockPolicy, writeStockPolicy } from '../lib/server/stock/stockPolicy';
 import {
 	cancelStockReconciliation,
 	createStockReconciliation,
@@ -9,7 +9,7 @@ import {
 	loadStockReconciliation,
 	StockReconciliationError,
 	updateStockReconciliationCounts
-} from '../lib/server/stockReconciliation';
+} from '../lib/server/stock/stockReconciliation';
 import { isCsrfProtectedRequest } from '../lib/server/csrfPolicy';
 import { POST as CREATE } from '../routes/api/pengaturan/stok/reconciliation/+server';
 import { GET as ACTIVE } from '../routes/api/pengaturan/stok/reconciliation/active/+server';

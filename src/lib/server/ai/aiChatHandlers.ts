@@ -56,23 +56,27 @@ export async function checkAiChatRateLimit(
 	);
 
 	if (!rateLimit.available) {
+		const message = 'AI chat sementara tidak tersedia. Coba lagi beberapa saat.';
 		return {
 			status: 503,
 			body: {
 				success: false,
-				error: 'AI chat sementara tidak tersedia. Coba lagi beberapa saat.',
-				code: 'RATE_LIMITER_UNAVAILABLE'
+				code: 'RATE_LIMITER_UNAVAILABLE',
+				message,
+				error: message
 			},
 			headers: { 'Retry-After': '5' }
 		};
 	}
 	if (!rateLimit.allowed) {
+		const message = 'Terlalu banyak request. Coba lagi beberapa menit lagi.';
 		return {
 			status: 429,
 			body: {
 				success: false,
-				error: 'Terlalu banyak request. Coba lagi beberapa menit lagi.',
 				code: 'RATE_LIMITED',
+				message,
+				error: message,
 				retryAfterSeconds: rateLimit.retryAfterSeconds
 			},
 			headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) }
@@ -104,26 +108,32 @@ export async function handleAnalyzeTransaction(
 	try {
 		const { text } = (rawBody ?? {}) as { text?: unknown };
 		if (!text || typeof text !== 'string') {
+			const message = 'Teks transaksi diperlukan';
 			return fail(400, {
 				success: false,
-				error: 'Teks transaksi diperlukan',
-				code: 'VALIDATION_ERROR'
+				code: 'VALIDATION_ERROR',
+				message,
+				error: message
 			});
 		}
 		if (text.length > 2000) {
+			const message = 'Teks transaksi terlalu panjang';
 			return fail(400, {
 				success: false,
-				error: 'Teks transaksi terlalu panjang',
-				code: 'VALIDATION_ERROR'
+				code: 'VALIDATION_ERROR',
+				message,
+				error: message
 			});
 		}
 
 		const apiKey = deps.apiKey;
 		if (!apiKey) {
+			const message = 'API key OpenRouter tidak dikonfigurasi';
 			return fail(500, {
 				success: false,
-				error: 'API key OpenRouter tidak dikonfigurasi',
-				code: 'SERVICE_UNAVAILABLE'
+				code: 'SERVICE_UNAVAILABLE',
+				message,
+				error: message
 			});
 		}
 
@@ -144,11 +154,24 @@ export async function handleAnalyzeTransaction(
 				recommendations: analysis.recommendations
 			}
 		};
-	} catch {
+	} catch (error) {
+		if (error instanceof AiGatewayError) {
+			console.error('[aichat:analyze]', error.code, redactForLog(error.message));
+			const message = publicAiErrorMessage(error);
+			return fail(publicAiErrorStatus(error), {
+				success: false,
+				code: error.code === 'PAID_AI_REFUSED' ? 'SERVICE_UNAVAILABLE' : 'SERVER_ERROR',
+				message,
+				error: message
+			});
+		}
+		console.error('[aichat:analyze]', redactForLog(error));
+		const message = 'Terjadi kesalahan saat menganalisis transaksi';
 		return fail(500, {
 			success: false,
-			error: 'Terjadi kesalahan saat menganalisis transaksi',
-			code: 'SERVER_ERROR'
+			code: 'SERVER_ERROR',
+			message,
+			error: message
 		});
 	}
 }
@@ -185,36 +208,45 @@ export async function handleRegularChat(input: {
 		const { question, stream = true, history } = body;
 
 		if (!question || typeof question !== 'string') {
+			const message = 'Pertanyaan diperlukan';
 			return fail(400, {
 				success: false,
-				error: 'Pertanyaan diperlukan',
-				code: 'VALIDATION_ERROR'
+				code: 'VALIDATION_ERROR',
+				message,
+				error: message
 			});
 		}
 
 		const cleanQ = question.trim();
 		if (!cleanQ) {
+			const message = 'Pertanyaan tidak boleh kosong';
 			return fail(400, {
 				success: false,
-				error: 'Pertanyaan tidak boleh kosong',
-				code: 'VALIDATION_ERROR'
+				code: 'VALIDATION_ERROR',
+				message,
+				error: message
 			});
 		}
 
 		if (cleanQ.length > 2000) {
+			const message = 'Pertanyaan terlalu panjang';
 			return fail(400, {
 				success: false,
-				error: 'Pertanyaan terlalu panjang',
-				code: 'VALIDATION_ERROR'
+				code: 'VALIDATION_ERROR',
+				message,
+				error: message
 			});
 		}
 
 		const apiKey = deps.apiKey;
 		if (!apiKey) {
+			const message =
+				'Kunci AI belum dikonfigurasi. Minta pemilik mengaktifkannya atau lanjut tanpa AI.';
 			return fail(500, {
 				success: false,
-				error: 'Kunci AI belum dikonfigurasi. Minta pemilik mengaktifkannya atau lanjut tanpa AI.',
-				code: 'SERVICE_UNAVAILABLE'
+				code: 'SERVICE_UNAVAILABLE',
+				message,
+				error: message
 			});
 		}
 
@@ -225,10 +257,12 @@ export async function handleRegularChat(input: {
 				body.branch as string | null
 			);
 		} catch {
+			const message = 'Branch tidak sesuai session';
 			return fail(403, {
 				success: false,
-				error: 'Branch tidak sesuai session',
-				code: 'BRANCH_FORBIDDEN'
+				code: 'BRANCH_FORBIDDEN',
+				message,
+				error: message
 			});
 		}
 
@@ -261,7 +295,15 @@ export async function handleRegularChat(input: {
 			webSearchFlag: body.webSearch as boolean
 		});
 		if (pipeline.kind === 'empty') {
-			return { kind: 'json', status: 404, body: { success: false, ...pipeline.payload } };
+			return {
+				kind: 'json',
+				status: 404,
+				body: {
+					success: false,
+					message: pipeline.payload.error,
+					...pipeline.payload
+				}
+			};
 		}
 		const {
 			dataRequirements,
@@ -297,9 +339,12 @@ export async function handleRegularChat(input: {
 				upstreamRes.body?.cancel().catch(() => {
 					// Best-effort.
 				});
+				const message = 'Asisten AI sementara tidak dapat merespons. Silakan coba lagi.';
 				return fail(502, {
 					success: false,
-					error: 'Asisten AI sementara tidak dapat merespons. Silakan coba lagi.'
+					code: 'SERVER_ERROR',
+					message,
+					error: message
 				});
 			}
 
@@ -446,13 +491,15 @@ export async function handleRegularChat(input: {
 		if (!(error instanceof AiGatewayError && error.code === 'CLIENT_ABORTED')) {
 			console.error('[AI Chat Error]', redactForLog(error));
 		}
+		const message = publicAiErrorMessage(error);
 		return {
 			kind: 'json',
 			status: publicAiErrorStatus(error),
 			body: {
 				success: false,
-				error: publicAiErrorMessage(error),
-				code: 'SERVER_ERROR'
+				code: 'SERVER_ERROR',
+				message,
+				error: message
 			}
 		};
 	}

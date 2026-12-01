@@ -38,15 +38,28 @@ const countMatches = (re) => {
 	return n;
 };
 
-const anyCount = countMatches(/:\s*any\b|<any\b|\bas\s+any\b/g);
-const emptyCatch = countMatches(/catch\s*{\s*}/g);
+const anyCount = countMatches(
+	/:\s*any\b|<any\b|,\s*any(?=\s*[>,)])|\|\s*any\b|=\s*any(?=\s*[;,\n|>])|\bas\s+any\b/g
+);
+const emptyCatch = countMatches(/catch\s*(?:\([^)]*\))?\s*\{\s*\}/g);
 
 const routeDbImports = files
 	.filter((f) => {
 		const rel = relative(ROOT, f);
 		if (!rel.startsWith(`src${sep}routes`)) return false;
 		const text = readFileSync(f, 'utf8');
-		return /getD1Database|getRawDb|getDrizzleDb/.test(text);
+		return /getD1Database|getRawDb|getDrizzleDb|drizzle-orm|\$lib\/database\/schema/.test(text);
+	})
+	.map((f) => relative(ROOT, f).replace(/\\/g, '/'))
+	.sort();
+
+const serviceRouteHelperImports = files
+	.filter((f) => {
+		const rel = relative(ROOT, f).replace(/\\/g, '/');
+		return (
+			rel.startsWith('src/lib/server/services/') &&
+			/['"][^'"\n]*\/resourceRouteHelpers(?:\.js)?['"]/.test(readFileSync(f, 'utf8'))
+		);
 	})
 	.map((f) => relative(ROOT, f).replace(/\\/g, '/'))
 	.sort();
@@ -70,6 +83,7 @@ export function computeMetrics() {
 		emptyCatch,
 		routeDbImportFiles: routeDbImports,
 		routeDbImportCount: routeDbImports.length,
+		serviceRouteHelperImports,
 		errorCodes: [...codes].sort(),
 		errorCodeCount: codes.size,
 		testFiles

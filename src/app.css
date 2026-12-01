@@ -117,22 +117,12 @@ body {
 	}
 }
 
-html,
-body,
-*,
-*::before,
-*::after {
-	scrollbar-width: none !important; /* Firefox */
-	-ms-overflow-style: none !important; /* IE/Edge */
+.scrollbar-hide {
+	scrollbar-width: none;
+	-ms-overflow-style: none;
 }
-*::-webkit-scrollbar {
-	display: none !important; /* Chrome/Safari */
-}
-
-/* Custom scrollbar */
-::-webkit-scrollbar {
-	width: 0px;
-	height: 0px;
+.scrollbar-hide::-webkit-scrollbar {
+	display: none;
 }
 
 /* ── Global View Transitions (Route Navigations) ── */
@@ -230,10 +220,6 @@ button,
 input,
 [role='button'] {
 	touch-action: manipulation;
-}
-
-.modal-pin * {
-	touch-action: manipulation !important;
 }
 
 /* ── Modern Fluid Wave & Glassmorphism Aesthetic (24px Frosted Glass) ── */
@@ -383,5 +369,53 @@ input,
 	}
 	.form-input-pink {
 		@apply w-full rounded-xl border border-pink-100 bg-pink-50/30 text-sm text-slate-800 transition-all outline-none placeholder:text-slate-400 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-500/10 md:text-base;
+	}
+	.input-icon-trailing {
+		@apply absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 transition-colors hover:text-pink-600;
+	}
+	.icon-badge-pink {
+		@apply flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 md:h-11 md:w-11;
+	}
+	.icon-badge-gradient {
+		@apply flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-200/80 bg-gradient-to-br from-pink-600 via-pink-500 to-rose-500 text-white shadow-sm shadow-pink-500/20;
+	}
+	.btn-chip-nominal {
+		@apply w-full cursor-pointer rounded-full border border-slate-200/90 bg-white py-2 text-xs font-bold text-slate-700 shadow-xs transition-all hover:border-pink-300 hover:text-pink-600 active:scale-95 md:py-2.5;
+	}
+	.btn-icon-pink {
+		@apply flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-pink-50 text-pink-500 transition-colors hover:bg-pink-100 hover:text-pink-700 active:scale-95;
+	}
+	.btn-icon-stepper {
+		@apply flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white text-slate-700 shadow-2xs transition-all hover:text-pink-600 active:scale-90;
+	}
+	.btn-fab-pill {
+		@apply flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95;
+	}
+	.btn-action-pill {
+		@apply flex cursor-pointer items-center gap-2 rounded-full border border-pink-200/80 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 px-4.5 py-2.5 text-xs font-black text-white shadow-md shadow-pink-500/25 transition-all duration-200 hover:scale-105 active:scale-95 md:text-sm;
+	}
+	.btn-modal-primary {
+		@apply flex-1 cursor-pointer rounded-full bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 text-xs font-bold text-white shadow-md shadow-pink-500/25 transition-all hover:opacity-95 active:scale-95;
+	}
+	.btn-modal-secondary {
+		@apply flex-1 cursor-pointer rounded-full border border-slate-200/90 bg-white py-3 text-xs font-bold text-slate-700 transition-all hover:bg-slate-50 active:scale-95;
+	}
+	.empty-state-center {
+		@apply pointer-events-none flex min-h-[40dvh] flex-col items-center justify-center py-12 text-center;
+	}
+	.alert-error-inline {
+		@apply flex items-center gap-2 rounded-xl border border-rose-100 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-600;
+	}
+	.search-input-pill {
+		@apply min-h-[44px] w-full rounded-full border border-slate-200/80 bg-white/95 py-2.5 pr-4 pl-10 text-sm text-slate-900 shadow-xs backdrop-blur-md transition-all duration-200 outline-none placeholder:text-slate-400 focus:border-pink-500 focus:ring-4 focus:ring-pink-500/20 md:text-base;
+	}
+	.page-sheet-body {
+		@apply relative z-20 -mt-6 min-h-0 w-full max-w-full flex-1 overflow-x-hidden px-4 pb-24 md:pb-28;
+	}
+	.stat-tile-card {
+		@apply flex flex-col justify-between p-3.5 transition-all duration-200 hover:shadow-md active:scale-[0.99] sm:p-4.5;
+	}
+	.owner-menu-card {
+		@apply flex flex-col justify-between p-5 text-left transition-all duration-200 hover:shadow-lg active:scale-[0.98] md:p-6;
 	}
 }

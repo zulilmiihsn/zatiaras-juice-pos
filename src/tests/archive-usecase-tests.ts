@@ -4,8 +4,8 @@ import {
 	buildArchiveSnapshot,
 	summarizeManualRows,
 	ArchiveUseCaseError
-} from '$lib/server/archiveSnapshot';
-import { previewArchive, validateArchiveYear } from '$lib/server/archiveUseCase';
+} from '$lib/server/archive/archiveSnapshot';
+import { previewArchive, validateArchiveYear } from '$lib/server/archive/archiveUseCase';
 import { branchContext } from '$lib/server/branchResolver';
 import { createTestD1 } from './helpers/testD1';
 
@@ -177,7 +177,7 @@ try {
 			})
 		);
 	const before = await inventory();
-	const { previewArchiveRange } = await import('../lib/server/archiveUseCase');
+	const { previewArchiveRange } = await import('../lib/server/archive/archiveUseCase');
 	const range = await previewArchiveRange(
 		db,
 		branchContext('samarinda'),

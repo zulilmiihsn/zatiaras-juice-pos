@@ -7,7 +7,12 @@
 	import Archive from '@lucide/svelte/icons/archive';
 	import Download from '@lucide/svelte/icons/download';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
-	import { fetchWithCsrfRetry } from '$lib/utils/csrf';
+	import {
+		downloadArchiveJob,
+		executeArchiveChunk,
+		previewArchiveRange,
+		type ArchivePreview
+	} from '$lib/services/archiveClientService';
 	import { formatDateYmdWita } from '$lib/utils/dateTime';
 
 	const archiveExpiryWarning =
@@ -22,10 +27,7 @@
 	let period = $state(String(currentYear));
 	let from = $state(`${currentYear}-01-01`);
 	let through = $state(today);
-	let preview = $state<{
-		counts: { buku_kas: number; transaksi_kasir: number };
-		pending_orders: number;
-	} | null>(null);
+	let preview = $state<ArchivePreview | null>(null);
 	let previewError = $state('');
 	let previewLoading = $state(false);
 	let reviewHeading = $state<HTMLHeadingElement>();
@@ -45,9 +47,7 @@
 		previewError = '';
 		const selected = `${from}/${through}`;
 		try {
-			const response = await fetch(`/api/archive?${new URLSearchParams({ from, through })}`);
-			const data = await response.json();
-			if (!response.ok) throw new Error(data.message || 'Gagal memeriksa periode arsip');
+			const data = await previewArchiveRange(from, through);
 			if (selected !== `${from}/${through}` || destroyed) return;
 			preview = data;
 			showConfirm = true;
@@ -98,12 +98,7 @@
 		downloadState = 'downloading';
 		downloadMessage = '';
 		try {
-			const csrf = await fetch('/api/csrf').then((r) => (r.ok ? r.json() : null));
-			const res = await fetch(`/api/archive/download?job_id=${encodeURIComponent(jobId)}`, {
-				headers: csrf?.token ? { 'X-CSRF-Token': csrf.token } : {}
-			});
-			if (!res.ok) throw new Error('Unduhan arsip gagal. Coba lagi.');
-			triggerBrowserDownload(await res.text(), filename);
+			triggerBrowserDownload(await downloadArchiveJob(jobId), filename);
 			downloadState = 'downloaded';
 			return true;
 		} catch {
@@ -146,13 +141,7 @@
 			// Halaman memanggil ulang sampai selesai; tiap bagian baru diunduh dulu
 			// sebelum lanjut, dan unduhan gagal menghentikan loop (data aman di cloud).
 			for (let call = 0; call < MAX_ARCHIVE_CALLS && !destroyed; call++) {
-				const res = await fetchWithCsrfRetry('/api/archive', {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify(selectedRange)
-				});
-				const data = await res.json();
-				if (!res.ok) throw new Error(data?.message || 'Gagal mengarsipkan');
+				const data = await executeArchiveChunk(selectedRange);
 				last = data;
 				// 'resumed' = tak ada sisa; job lama sudah terhitung bila sesi ini mengarsipkan.
 				if (data.resumed) return finish();
@@ -317,6 +306,7 @@
 				{#if previewError}<p role="alert" class="mb-3 text-xs text-rose-600">{previewError}</p>{/if}
 				{#if !showConfirm}
 					<button
+						type="button"
 						bind:this={reviewButton}
 						onclick={reviewArchive}
 						disabled={!hydrated || loading || previewLoading || !validRange}
@@ -355,12 +345,14 @@
 						</p>
 						<div class="flex gap-2">
 							<button
+								type="button"
 								onclick={cancelReview}
 								class="btn-brand-secondary min-h-11 flex-1 px-3 text-sm"
 							>
 								Batal
 							</button>
 							<button
+								type="button"
 								onclick={doArchive}
 								aria-describedby="archive-confirm-retention"
 								disabled={!preview || preview.pending_orders > 0}

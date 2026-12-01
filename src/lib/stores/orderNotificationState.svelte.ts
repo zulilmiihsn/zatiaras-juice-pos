@@ -15,7 +15,6 @@ import type { ActiveOrderNotificationContext } from '$lib/utils/orderNotificatio
 import {
 	fetchNotificationPage,
 	getNotificationScope,
-	getOrderNotificationConfig,
 	notificationRegistration,
 	notificationScopeMatches,
 	registerNotificationDevice,
@@ -23,9 +22,16 @@ import {
 	verifyNotificationSession
 } from '$lib/services/orderNotificationService';
 import type { NotificationScope } from '$lib/services/orderNotificationService';
-import type { OrderNotificationConfig, OrderPushSubscription } from '$lib/types/orderNotifications';
+import type { OrderNotificationConfig } from '$lib/types/orderNotifications';
 import { readOfflineSessionSnapshot } from '$lib/auth/offlineSession';
 import { clearUserRole, setUserRole } from '$lib/stores/userRole.svelte';
+import { createOrderNotificationAudio } from '$lib/stores/orderNotificationAudio';
+import {
+	currentNotificationPermission,
+	inspectPushReadiness,
+	subscribeOrderPush,
+	unsubscribeOrderPush
+} from '$lib/stores/orderNotificationPush';
 
 let context = $state<ActiveOrderNotificationContext | null>(null);
 // null = preferensi perangkat belum terbaca; UI tidak boleh menebak default.
@@ -41,9 +47,7 @@ let notificationPermission = $state<NotificationPermission | 'unsupported'>('uns
 let busy = $state(false);
 let error = $state('');
 let status = $state('Memeriksa kesiapan perangkat…');
-let audio: AudioContext | null = null;
-const CHIME_FREQUENCIES = [659.25, 783.99, 987.77] as const;
-const activeNotes = new Set<OscillatorNode>();
+
 let ringBusy = false;
 let channel: BroadcastChannel | null = null;
 let running = false;
@@ -58,6 +62,10 @@ let lastRing = 0;
 let lastAckSeen = -1;
 let lastAckDelivered = -1;
 
+const audioController = createOrderNotificationAudio((ready) => {
+	audioReady = ready;
+});
+
 function visibleQueue(): boolean {
 	return (
 		queueAccessible &&
@@ -65,62 +73,17 @@ function visibleQueue(): boolean {
 		document.visibilityState === 'visible'
 	);
 }
+
 function announce() {
 	channel?.postMessage({ type: 'changed' });
 }
+
 async function unlockAudio(): Promise<void> {
-	try {
-		if (!audio) {
-			const created = new AudioContext();
-			created.onstatechange = () => {
-				if (audio === created) audioReady = running && created.state === 'running';
-			};
-			audio = created;
-		}
-		const currentAudio = audio;
-		const generation = disposedGeneration;
-		await currentAudio.resume();
-		if (audio === currentAudio && generation === disposedGeneration && running)
-			audioReady = currentAudio.state === 'running';
-	} catch {
-		audioReady = false;
-	}
+	const generation = disposedGeneration;
+	await audioController.unlock(() => running && generation === disposedGeneration);
 }
-function stopChime() {
-	for (const note of activeNotes) note.stop();
-	activeNotes.clear();
-}
-function chime() {
-	if (!audio || audio.state !== 'running') {
-		audioReady = false;
-		return;
-	}
-	const now = audio.currentTime;
-	for (let index = 0; index < CHIME_FREQUENCIES.length; index++) {
-		const oscillator = audio.createOscillator();
-		activeNotes.add(oscillator);
-		const gain = audio.createGain();
-		const start = now + index * 0.2;
-		oscillator.frequency.value = CHIME_FREQUENCIES[index];
-		gain.gain.setValueAtTime(0, start);
-		gain.gain.linearRampToValueAtTime(0.5, start + 0.02);
-		gain.gain.exponentialRampToValueAtTime(0.001, start + 0.17);
-		oscillator.connect(gain);
-		gain.connect(audio.destination);
-		oscillator.start(start);
-		oscillator.stop(start + 0.18);
-		oscillator.onended = () => {
-			activeNotes.delete(oscillator);
-			oscillator.disconnect();
-			gain.disconnect();
-		};
-	}
-}
+
 async function loadLocal(): Promise<void> {
-	// Suara adalah preferensi profil browser, bukan bagian sesi
-	// tervalidasi; dibaca sebelum guard scope agar reload offline atau
-	// validasi sesi yang gagal tidak menampilkan default `true`. Kegagalan
-	// baca suara tidak boleh menghentikan pembersihan konteks di bawah.
 	try {
 		soundEnabled = await readNotificationSound();
 		soundUnreadable = false;
@@ -138,7 +101,7 @@ async function loadLocal(): Promise<void> {
 		});
 		context = null;
 		pushActive = false;
-		stopChime();
+		audioController.stop();
 		announce();
 		return;
 	}
@@ -151,7 +114,7 @@ async function loadLocal(): Promise<void> {
 	) {
 		context = null;
 		pushActive = false;
-		stopChime();
+		audioController.stop();
 		return;
 	}
 	if (context?.context_id !== local?.context_id) {
@@ -160,11 +123,12 @@ async function loadLocal(): Promise<void> {
 	}
 	context = local;
 	if (!local) pushActive = false;
-	if (!context?.events.length || !soundEnabled) stopChime();
+	if (!context?.events.length || !soundEnabled) audioController.stop();
 }
+
 async function acknowledgeVisible(): Promise<void> {
 	if (!context || !visibleQueue() || !notificationScopeMatches(context)) return;
-	stopChime();
+	audioController.stop();
 	const captured = context;
 	const generation = disposedGeneration;
 	let cursor = captured.read_cursor;
@@ -190,11 +154,29 @@ async function acknowledgeVisible(): Promise<void> {
 		}
 	}
 }
+
 function synchronizeSessionRole() {
 	const snapshot = readOfflineSessionSnapshot();
 	if (snapshot && typeof snapshot.user.role === 'string')
 		setUserRole(snapshot.user.role, snapshot.user);
 	else clearUserRole();
+}
+
+async function refreshPushReadiness(): Promise<ServiceWorkerRegistration | undefined> {
+	const generation = disposedGeneration;
+	const result = await inspectPushReadiness();
+	pushReady = result.pushReady;
+	notificationPermission = result.permission;
+	if (!result.pushReady) {
+		pushActive = false;
+		workerReady = false;
+		return;
+	}
+	if (result.pushConfig !== null) pushConfig = result.pushConfig;
+	if (!running || generation !== disposedGeneration) return result.registration;
+	workerReady = result.workerReady;
+	pushActive = notificationRegistration.push_active && result.subscribed;
+	return result.registration;
 }
 
 async function reconcile(): Promise<void> {
@@ -247,8 +229,6 @@ async function reconcile(): Promise<void> {
 				pushActive = notificationRegistration.push_active;
 				if (!context || !notificationScopeMatches(context) || generation !== disposedGeneration)
 					return;
-				// Suara dibaca dari preferensi perangkat (loadLocal), bukan salinan
-				// konteks hasil registrasi yang bisa basi terhadap setSound paralel.
 				if (pushReady && !pushConfig)
 					void refreshPushReadiness().catch(() => {
 						pushConfig = null;
@@ -321,6 +301,7 @@ async function reconcile(): Promise<void> {
 		}
 	}
 }
+
 async function ring(): Promise<void> {
 	if (
 		ringBusy ||
@@ -349,7 +330,7 @@ async function ring(): Promise<void> {
 			return;
 		if (await claimNotificationAlarm(latest.context_id, clientId)) {
 			lastRing = Date.now();
-			chime();
+			audioController.chime();
 		}
 	};
 	try {
@@ -366,60 +347,7 @@ async function ring(): Promise<void> {
 		ringBusy = false;
 	}
 }
-function supportsNotificationWorker(worker: ServiceWorker | null): Promise<boolean> {
-	if (!worker) return Promise.resolve(false);
-	// iOS 16.4 supports Web Push but lacks withResolvers; its native Promise API needs an executor.
-	return new Promise((resolve) => {
-		const channel = new MessageChannel();
-		const finish = (supported: boolean) => {
-			clearTimeout(timeout);
-			channel.port1.close();
-			channel.port2.close();
-			resolve(supported);
-		};
-		const timeout = setTimeout(() => finish(false), 1500);
-		channel.port1.onmessage = (event: MessageEvent<unknown>) => {
-			const value = event.data;
-			finish(
-				typeof value === 'object' &&
-					value !== null &&
-					'type' in value &&
-					value.type === 'ANTREAN_CAPABILITIES' &&
-					'version' in value &&
-					value.version === 1
-			);
-		};
-		try {
-			worker.postMessage({ type: 'ANTREAN_CAPABILITIES' }, [channel.port2]);
-		} catch {
-			finish(false);
-		}
-	});
-}
-async function refreshPushReadiness(): Promise<ServiceWorkerRegistration | undefined> {
-	const generation = disposedGeneration;
-	pushReady = Boolean(
-		window.isSecureContext &&
-		'serviceWorker' in navigator &&
-		'PushManager' in window &&
-		'Notification' in window
-	);
-	notificationPermission =
-		typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
-	if (!pushReady) {
-		pushActive = false;
-		workerReady = false;
-		return;
-	}
-	if (navigator.onLine && getNotificationScope()) pushConfig = await getOrderNotificationConfig();
-	const registration = await navigator.serviceWorker.getRegistration();
-	const supported = await supportsNotificationWorker(registration?.active ?? null);
-	const subscribed = Boolean(registration && (await registration.pushManager.getSubscription()));
-	if (!running || generation !== disposedGeneration) return registration;
-	workerReady = supported;
-	pushActive = notificationRegistration.push_active && subscribed;
-	return registration;
-}
+
 export const orderNotifications = {
 	get context() {
 		return context;
@@ -481,7 +409,7 @@ export const orderNotifications = {
 			soundEnabled = enabled;
 			soundUnreadable = false;
 			if (enabled) await unlockAudio();
-			else stopChime();
+			else audioController.stop();
 			announce();
 			await reconcile();
 		} catch {
@@ -490,7 +418,7 @@ export const orderNotifications = {
 	},
 	async testSound() {
 		await unlockAudio();
-		if (audioReady) chime();
+		if (audioReady) audioController.chime();
 		else error = 'Suara diblokir browser. Izinkan audio lalu coba lagi.';
 	},
 	async activatePush() {
@@ -501,44 +429,9 @@ export const orderNotifications = {
 				throw new Error('Push memerlukan browser yang mendukung, koneksi online, dan HTTPS.');
 			if (!workerReady)
 				throw new Error('Perbarui aplikasi lalu muat ulang agar service worker notifikasi siap.');
-			const config = pushConfig;
-			if (!config?.push_configured || !config.vapid_public_key)
-				throw new Error(
-					'Push belum dikonfigurasi oleh pengelola server. Muat ulang saat online untuk memeriksa kesiapan.'
-				);
-			const permission = await Notification.requestPermission();
-			notificationPermission = permission;
-			if (permission !== 'granted')
-				throw new Error(
-					permission === 'denied'
-						? 'Izin notifikasi ditolak. Ubah izin di pengaturan browser.'
-						: 'Izin notifikasi belum diberikan.'
-				);
-			const registration = await navigator.serviceWorker.getRegistration();
-			if (!registration?.active || !(await supportsNotificationWorker(registration.active)))
-				throw new Error('Perbarui aplikasi lalu muat ulang agar service worker notifikasi siap.');
-			const key = config.vapid_public_key.replace(/-/g, '+').replace(/_/g, '/');
-			const applicationServerKey = Uint8Array.from(
-				atob(key.padEnd(Math.ceil(key.length / 4) * 4, '=')),
-				(char) => char.charCodeAt(0)
-			);
-			let subscription = await registration.pushManager.getSubscription();
-			// An IndexedDB reset can retain the native subscription but lose its ownership token.
-			if (subscription && !notificationRegistration.push_active) {
-				if (!(await subscription.unsubscribe())) {
-					throw new Error('Langganan lama belum dapat dilepas. Coba aktifkan push kembali.');
-				}
-				subscription = null;
-			}
-			subscription ??= await registration.pushManager.subscribe({
-				userVisibleOnly: true,
-				applicationServerKey
+			await subscribeOrderPush(pushConfig, (permission) => {
+				notificationPermission = permission;
 			});
-			const registered = await registerNotificationDevice(
-				subscription.toJSON() as OrderPushSubscription
-			);
-			if (!registered || !notificationRegistration.push_active)
-				throw new Error('Push browser tersedia tetapi belum terdaftar untuk sesi ini.');
 			pushActive = true;
 			status = 'Push aktif. Suara latar belakang ditentukan sistem operasi.';
 		} catch (cause) {
@@ -550,11 +443,7 @@ export const orderNotifications = {
 	async deactivatePush() {
 		busy = true;
 		try {
-			if (!navigator.onLine)
-				throw new Error('Online diperlukan untuk menonaktifkan push di server.');
-			await registerNotificationDevice(null);
-			const registration = await navigator.serviceWorker.getRegistration();
-			await (await registration?.pushManager.getSubscription())?.unsubscribe();
+			await unsubscribeOrderPush();
 			pushActive = false;
 			status = 'Push nonaktif. Notifikasi dalam aplikasi tetap aktif.';
 		} catch (cause) {
@@ -582,8 +471,7 @@ export const orderNotifications = {
 		};
 		if (channel) channel.onmessage = changed;
 		const wake = () => {
-			notificationPermission =
-				typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
+			notificationPermission = currentNotificationPermission();
 			void reconcile();
 		};
 		const visibility = () => {
@@ -647,7 +535,6 @@ export const orderNotifications = {
 		const generation = disposedGeneration;
 		void refreshPushReadiness()
 			.then((registration) => {
-				// First installation has no controller until navigation; activation still makes push usable.
 				if (pushReady && !registration?.active)
 					return navigator.serviceWorker.ready.then(() => {
 						if (running && generation === disposedGeneration) workerChanged();
@@ -679,13 +566,7 @@ export const orderNotifications = {
 				void updateNotificationQueueVisibility(context.context_id, clientId, false).catch(() => {
 					/* Expiring heartbeat handles closed storage. */
 				});
-			stopChime();
-			if (audio) audio.onstatechange = null;
-			void audio?.close().catch(() => {
-				/* Browser teardown can close audio first. */
-			});
-			audio = null;
-			audioReady = false;
+			audioController.close();
 			pushActive = false;
 			workerReady = false;
 			context = null;

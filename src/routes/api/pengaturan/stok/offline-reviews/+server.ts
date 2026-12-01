@@ -1,6 +1,7 @@
 import { error as kitError, json } from '@sveltejs/kit';
 import { requireAnyRole, requireAuthSession, requireSessionBranch } from '$lib/server/apiAuth';
-import { loadBranchOfflineReviews } from '$lib/server/stockOfflineReview';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
+import { loadBranchOfflineReviews } from '$lib/server/stock/stockOfflineReview';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
@@ -10,6 +11,10 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		if (key !== 'branch') throw kitError(400, `Parameter ${key} tidak dikenal`);
 	}
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
-	const items = await loadBranchOfflineReviews(platform, branch);
-	return json({ ok: true, data: { items } });
+	try {
+		const items = await loadBranchOfflineReviews(platform, branch);
+		return json({ ok: true, data: { items } });
+	} catch (error) {
+		httpErrorFromDomain(error);
+	}
 };

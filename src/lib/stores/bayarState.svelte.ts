@@ -14,7 +14,7 @@ import { printReceiptUnified } from '$lib/services/printerEngine';
 import { addPendingTransaction } from '$lib/utils/offline';
 import { ErrorHandler, parseApiError } from '$lib/utils/errorHandling';
 import { formatRupiah } from '$lib/utils/currency';
-import { createToastManager } from '$lib/utils/ui';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { transactionService } from '$lib/services/transactionService';
 import { cacheOrchestrator } from '$lib/utils/cacheOrchestrator';
 import { refreshBus } from '$lib/utils/refreshBus';
@@ -42,7 +42,6 @@ import type { CartItem } from '$lib/types/cart';
 import type { NotifModalType } from '$lib/types';
 
 export function createBayarState() {
-	const toastManager = createToastManager();
 	let cart = $state<CartItem[]>([]);
 	let customerName = $state('');
 	let paymentMethod = $state('');
@@ -122,7 +121,7 @@ export function createBayarState() {
 	}
 
 	function showErrorNotif(message: string) {
-		toastManager.showToastNotification(message, 'error');
+		showToast(message, 'error');
 	}
 
 	function generateTransactionCode() {
@@ -273,7 +272,11 @@ export function createBayarState() {
 			showQrisWarning = true;
 		}
 	}
+	function closeQrisWarning() {
+		if (!isProcessingPayment) showQrisWarning = false;
+	}
 	async function confirmQrisChecked() {
+		if (isProcessingPayment) return;
 		if (isOffline || !navigator.onLine) {
 			if (!hasOfflinePriceTokens(cart, localStorage.getItem('pos_catalog_expires_at'))) {
 				showQrisWarning = false;
@@ -285,12 +288,21 @@ export function createBayarState() {
 			showErrorNotif('Quote harga kedaluwarsa. Konfirmasi pembayaran ulang.');
 			return;
 		}
+		isProcessingPayment = true;
+		paymentTakingLong = false;
+		const timer = setTimeout(() => (paymentTakingLong = true), 8000);
 		showQrisWarning = false;
 		cashReceived = totalHarga.toString();
-		const success = await catatTransaksiKeLaporan();
-		if (success) {
-			clearCartStorage();
-			showSuccessModal = true;
+		try {
+			const success = await catatTransaksiKeLaporan();
+			if (success) {
+				clearCartStorage();
+				showSuccessModal = true;
+			}
+		} finally {
+			clearTimeout(timer);
+			isProcessingPayment = false;
+			paymentTakingLong = false;
 		}
 	}
 	function addCashTemplate(nom: number) {
@@ -520,12 +532,9 @@ export function createBayarState() {
 					queuedOffline: transactionQueuedOffline
 				})
 			);
-			toastManager.showToastNotification(
-				'Perintah cetak terkirim. Periksa hasil pada printer.',
-				'success'
-			);
+			showToast('Perintah cetak terkirim. Periksa hasil pada printer.', 'success');
 		} catch (error) {
-			toastManager.showToastNotification(
+			showToast(
 				error instanceof Error ? error.message : 'Gagal mengirim struk ke printer.',
 				'error'
 			);
@@ -630,7 +639,6 @@ export function createBayarState() {
 		get transactionQueuedOffline() {
 			return transactionQueuedOffline;
 		},
-		toastManager,
 		get showNotifModal() {
 			return showNotifModal;
 		},
@@ -670,6 +678,7 @@ export function createBayarState() {
 		confirmCancel,
 		closeModal,
 		handleBayar,
+		closeQrisWarning,
 		confirmQrisChecked,
 		addCashTemplate,
 		closeCashModal,

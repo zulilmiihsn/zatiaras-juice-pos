@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { getTableColumns, getTableName } from 'drizzle-orm';
+import * as drizzleSchema from '../lib/database/schema';
 
 /**
  * Migration Matrix & Schema Verification Tests (DB-002 / QA-002)
@@ -689,6 +691,43 @@ assert.throws(
 			WHERE cabang_id = 'samarinda' AND idempotency_key = 'matrix-review'`),
 	/INVALID_OFFLINE_STOCK_REVIEW_TRANSITION/
 );
+
+// 4. Schema-vs-migration parity: setiap tabel dan kolom hasil replay migrasi harus ada di barrel schema.ts.
+const sqlSchemaTables = new Map<string, string[]>();
+for (const tableRow of db
+	.prepare(
+		"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+	)
+	.all() as Array<{ name: string }>) {
+	const cols = (db.prepare(`PRAGMA table_info(${tableRow.name})`).all() as Array<{ name: string }>)
+		.map((c) => c.name)
+		.sort();
+	sqlSchemaTables.set(tableRow.name, cols);
+}
+
+const tsSchemaTables = new Map<string, string[]>();
+for (const exported of Object.values(drizzleSchema)) {
+	if (exported && typeof exported === 'object' && Symbol.for('drizzle:Name') in exported) {
+		const tableObj = exported as Parameters<typeof getTableName>[0];
+		tsSchemaTables.set(getTableName(tableObj), Object.keys(getTableColumns(tableObj)).sort());
+	}
+}
+
+assert.deepEqual(
+	[...tsSchemaTables.keys()].sort(),
+	[...sqlSchemaTables.keys()].sort(),
+	'Tabel di barrel schema.ts harus cocok 1:1 dengan seluruh migrasi SQL'
+);
+for (const [tableName, sqlCols] of sqlSchemaTables.entries()) {
+	assert.deepEqual(
+		tsSchemaTables.get(tableName),
+		sqlCols,
+		`Kolom tabel ${tableName} di schema.ts harus cocok dengan hasil migrasi SQL`
+	);
+}
+assert.ok(tsSchemaTables.has('kiosk_shift_cutover'));
+assert.ok(tsSchemaTables.has('kiosk_inventory_projection_permit'));
+assert.ok(tsSchemaTables.get('sesi_toko')?.includes('kiosk_managed'));
 
 console.log(
 	`migration-matrix-tests: Verified ${files.length}/${files.length} migrations against journal & manifest + Real SQLite PRAGMA quick_check: ok (100% integrity)`

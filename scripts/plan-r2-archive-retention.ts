@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BranchId } from '../src/lib/server/branchResolver';
 import { isBranchStorageKey } from '../src/lib/server/branchStoragePolicy';
-import { ARCHIVE_CHUNK_MAX_BYTES } from '../src/lib/server/archiveChunkReader';
+import { ARCHIVE_CHUNK_MAX_BYTES } from '../src/lib/server/archive/archiveChunkReader';
 import { canonicalizeExternalPath } from './external-backup-path.mjs';
 import { validateArchive } from './restore-archive-lib.mjs';
 import { compareArchiveVersion } from './archive-object-version.mjs';

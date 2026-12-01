@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { ARCHIVE_CHUNK_HEADERS } from '../lib/server/archiveUseCase';
+import { ARCHIVE_CHUNK_HEADERS } from '../lib/server/archive/archiveUseCase';
 import { POST } from '../routes/api/archive/+server';
-import { acquireArchiveJob } from '../lib/server/archiveService';
+import { acquireArchiveJob } from '../lib/server/archive/archiveService';
 import { createTestD1 } from './helpers/testD1';
 
 const { db, close } = await createTestD1();
@@ -111,7 +111,7 @@ try {
 	);
 	assert.deepEqual(await totals(), { rows: 1, amount: 0, active: 0 });
 	assert.equal(objects.size, 0);
-	const { runArchive } = await import('../lib/server/archiveUseCase');
+	const { runArchive } = await import('../lib/server/archive/archiveUseCase');
 	const { branchContext } = await import('../lib/server/branchResolver');
 	await db
 		.prepare(

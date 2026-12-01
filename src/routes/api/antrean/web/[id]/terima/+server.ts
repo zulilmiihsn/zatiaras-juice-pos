@@ -1,8 +1,7 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireAnyRole, requireAuthSession, requireSessionBranch } from '$lib/server/apiAuth';
-import { CheckoutDomainError } from '$lib/server/checkout/utils';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { acceptWebOrder } from '$lib/server/webOrders/useCase';
-import { WebOrderError } from '$lib/server/webOrders/types';
 import type { RequestHandler } from './$types';
 
 /** POST /api/antrean/web/[id]/terima: uang QRIS sudah cocok, jadikan penjualan POS dan mulai diproses. */
@@ -19,9 +18,6 @@ export const POST: RequestHandler = async ({ params, platform, locals }) => {
 		);
 		return json({ ok: true, data });
 	} catch (error) {
-		if (error instanceof WebOrderError || error instanceof CheckoutDomainError) {
-			throw kitError(error.status, error.message);
-		}
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

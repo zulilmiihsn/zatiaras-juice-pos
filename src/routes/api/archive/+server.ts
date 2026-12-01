@@ -1,12 +1,11 @@
 import { json, error as kitError } from '@sveltejs/kit';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import {
-	ArchiveUseCaseError,
 	previewArchiveForBranch,
 	previewArchiveRangeForBranch,
 	runArchiveForBranch
-} from '$lib/server/archiveUseCase';
+} from '$lib/server/archive/archiveUseCase';
 import type { RequestHandler } from './$types';
 
 /**
@@ -36,8 +35,7 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 				: await previewArchiveForBranch(platform, branch, year);
 		return json({ ok: true, preview: true, ...preview });
 	} catch (error) {
-		if (error instanceof ArchiveUseCaseError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };
 
@@ -109,7 +107,6 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 			...(result.job_id ? { job_id: result.job_id } : {})
 		});
 	} catch (error) {
-		if (error instanceof ArchiveUseCaseError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

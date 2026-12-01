@@ -3,7 +3,7 @@ import { constantTimeEqual } from './secureCompare';
 import { isBranchStorageKey } from './branchStoragePolicy';
 import { readBinaryBody, RequestBodyError } from './requestBody';
 import { PRODUCT_IMAGE_MAX_BYTES } from './r2ObjectPolicy';
-import { ARCHIVE_CHUNK_MAX_BYTES } from './archiveChunkReader';
+import { ARCHIVE_CHUNK_MAX_BYTES } from './archive/archiveChunkReader';
 
 interface SharedBucket {
 	get(

@@ -1,7 +1,7 @@
 import { branchContext, getD1Database, type BranchId } from './branchResolver';
-import { changeKioskPilot, getKioskPilotStatus } from './activateKioskPilot';
+import { changeKioskPilot, getKioskPilotStatus } from './kiosk/activateKioskPilot';
 import { constantTimeEqual } from './secureCompare';
-import { buildKioskCatalog } from './prepareKioskCatalog';
+import { buildKioskCatalog } from './kiosk/prepareKioskCatalog';
 import { verifyPosPricingToken } from './posPricingToken';
 import { withBranchStorage } from './branchStorageEnvironment';
 import type { createBranchStorageClient } from './branchStorageClient';

@@ -10,11 +10,11 @@ import { createTestD1 } from './helpers/testD1';
 
 import { branchContext } from '../lib/server/branchResolver';
 import { formatDateYmdWita } from '../lib/utils/dateTime';
-import { readKioskOrderHandoff } from '../lib/server/kioskOrderHandoff';
+import { readKioskOrderHandoff } from '../lib/server/kiosk/kioskOrderHandoff';
 import { allocateNomorHarian } from '../lib/server/checkout/nomorHarian';
-import { projectKioskEvent } from '../lib/server/kioskD1Projection';
+import { projectKioskEvent } from '../lib/server/kiosk/kioskD1Projection';
 import { signPosPricingToken } from '../lib/server/posPricingToken';
-import { openCoordinatedShift } from '../lib/server/coordinatedShift';
+import { openCoordinatedShift } from '../lib/server/kiosk/coordinatedShift';
 
 // Identitas akun sama, tetapi dua HP mengirim ID operasi berbeda.
 const memory = new Map<string, unknown>();
