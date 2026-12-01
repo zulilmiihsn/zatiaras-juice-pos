@@ -53,6 +53,17 @@ const routeDbImports = files
 	.map((f) => relative(ROOT, f).replace(/\\/g, '/'))
 	.sort();
 
+const serviceRouteHelperImports = files
+	.filter((f) => {
+		const rel = relative(ROOT, f).replace(/\\/g, '/');
+		return (
+			rel.startsWith('src/lib/server/services/') &&
+			/['"][^'"\n]*\/resourceRouteHelpers(?:\.js)?['"]/.test(readFileSync(f, 'utf8'))
+		);
+	})
+	.map((f) => relative(ROOT, f).replace(/\\/g, '/'))
+	.sort();
+
 const codes = new Set();
 for (const f of files) {
 	const text = readFileSync(f, 'utf8');
@@ -70,6 +81,7 @@ export function computeMetrics() {
 		emptyCatch,
 		routeDbImportFiles: routeDbImports,
 		routeDbImportCount: routeDbImports.length,
+		serviceRouteHelperImports,
 		errorCodes: [...codes].sort(),
 		errorCodeCount: codes.size,
 		testFiles
