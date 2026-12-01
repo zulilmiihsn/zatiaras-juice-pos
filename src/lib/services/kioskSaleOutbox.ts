@@ -1,4 +1,4 @@
-import { get, update } from 'idb-keyval';
+import { del, get, set, update } from 'idb-keyval';
 import { pendingTransactionStore } from '$lib/utils/idbStores';
 import { classifySyncFailure, getRetryDelayMs } from '$lib/utils/offlineQueue';
 import { fetchWithCsrfRetry } from '$lib/utils/csrf';
@@ -33,6 +33,7 @@ interface KioskPendingSale {
 }
 
 // A separate key prevents older app releases from replaying these rows as legacy D1 sales.
+const MAX_KIOSK_SALES = 1_000;
 const keyFor = (scope: KioskSaleScope) =>
 	`kiosk-sales-v1:${JSON.stringify([scope.branch, scope.userId])}`;
 
@@ -47,7 +48,7 @@ export async function enqueueKioskSale(scope: KioskSaleScope, sale: KioskSaleInt
 					throw new Error('ID penjualan sudah dipakai untuk transaksi lain.');
 				return rows;
 			}
-			if (rows.length >= 1_000)
+			if (rows.length >= MAX_KIOSK_SALES)
 				throw new Error(
 					'Antrean di HP penuh. Sinkronkan penjualan sebelum menerima pembayaran baru.'
 				);
@@ -59,6 +60,23 @@ export async function enqueueKioskSale(scope: KioskSaleScope, sale: KioskSaleInt
 
 export async function getQueuedKioskSales(scope: KioskSaleScope) {
 	return (await get<KioskPendingSale[]>(keyFor(scope), pendingTransactionStore)) ?? [];
+}
+
+export function isKioskQueueFull(count: number): boolean {
+	return count >= MAX_KIOSK_SALES;
+}
+
+export async function verifyKioskQueueStorage(): Promise<boolean> {
+	// An interrupted probe cannot become a queued sale or overwrite another tab's probe.
+	const key = 'kiosk-storage-probe:' + crypto.randomUUID();
+	try {
+		await set(key, key, pendingTransactionStore);
+		return (await get(key, pendingTransactionStore)) === key;
+	} catch {
+		return false;
+	} finally {
+		await del(key, pendingTransactionStore).catch(() => undefined);
+	}
 }
 
 export interface KioskConfirmedSale {

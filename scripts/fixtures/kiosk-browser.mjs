@@ -263,7 +263,23 @@ export async function exerciseKioskBrowser({
 		const restarted = pages[0].context();
 		await pages[0].goto(origin + '/pos');
 		await expect(pages[0].getByRole('heading', { name: 'Kasir', exact: true })).toBeVisible();
-		await pages[0].waitForFunction(() => navigator.serviceWorker.controller !== null);
+		await expect(pages[0].getByText('Siap jualan tanpa internet', { exact: true })).toBeVisible({
+			timeout: 20_000
+		});
+		const posPage = pages[0];
+		await posPage.getByLabel('Produk 1').selectOption('juice');
+		await posPage.getByLabel(/Uang diterima/).fill('12000');
+		await restarted.setOffline(true);
+		await expect(posPage.getByText(/Tanpa koneksi/)).toBeVisible();
+		await expect(posPage.getByLabel('Produk 1')).toHaveValue('juice');
+		await expect(posPage.getByLabel(/Uang diterima/)).toHaveValue('12000');
+		await expect(posPage.getByRole('button', { name: 'Tutup Toko', exact: true })).toBeDisabled();
+		await restarted.setOffline(false);
+		await expect(posPage.getByRole('button', { name: 'Tutup Toko', exact: true })).toBeEnabled({
+			timeout: 20_000
+		});
+		await expect(posPage.getByLabel('Produk 1')).toHaveValue('juice');
+		await expect(posPage.getByLabel(/Uang diterima/)).toHaveValue('12000');
 		await restarted.setOffline(true);
 		await pages[0].close();
 		pages[0] = await restarted.newPage();
@@ -291,7 +307,7 @@ export async function exerciseKioskBrowser({
 		pages[0] = await restarted.newPage();
 		expect((await pages[0].goto(origin + '/pos')).fromServiceWorker()).toBe(true);
 		await expect(pages[0].getByText(/Tanpa koneksi/)).toBeVisible();
-		await expect(pages[0].getByRole('button', { name: 'Tutup Toko', exact: true })).toHaveCount(0);
+		await expect(pages[0].getByRole('button', { name: 'Tutup Toko', exact: true })).toBeDisabled();
 		await pages[0].evaluate(() => {
 			const original = IDBDatabase.prototype.transaction;
 			IDBDatabase.prototype.transaction = function (...args) {

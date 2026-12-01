@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
+import { precacheAndRoute, cleanupOutdatedCaches, matchPrecache } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
 import { NetworkOnly, StaleWhileRevalidate } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
@@ -18,8 +18,24 @@ declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<PrecacheEn
 
 // Private API responses never enter runtime caches, even when the URL looks like an image.
 registerRoute(({ url }) => /^\/api(?:\/|$)/.test(url.pathname), new NetworkOnly());
-precacheAndRoute(self.__WB_MANIFEST);
+const buildAssets = self.__WB_MANIFEST;
+precacheAndRoute(buildAssets);
 cleanupOutdatedCaches();
+
+async function hasOfflineCashierShell(): Promise<boolean> {
+	const shell = await matchPrecache('/pos');
+	if (!shell?.ok) return false;
+	// Inspect the executable build assets, not optional catalog images or API responses.
+	const assets = buildAssets
+		.map((entry) => (typeof entry === 'string' ? entry : entry.url))
+		.filter((asset) => /(?:^|\/)_app\/immutable\/.*\.(?:js|css)$/.test(asset));
+	return (
+		assets.length > 0 &&
+		(
+			await Promise.all(assets.map(async (asset) => (await matchPrecache(asset))?.ok === true))
+		).every(Boolean)
+	);
+}
 
 // Shell kasir sudah diprecache. Navigasi lain tetap mengutamakan server tanpa menyimpan HTML privat.
 registerRoute(
@@ -326,6 +342,16 @@ self.addEventListener('message', (event) => {
 		new URL(event.source.url).origin !== self.location.origin
 	)
 		return;
+	if (message.type === 'POS_OFFLINE_SHELL' && event.ports[0]) {
+		const reply = event.ports[0];
+		event.waitUntil(
+			hasOfflineCashierShell().then(
+				(ready) => reply.postMessage(ready),
+				() => reply.postMessage(false)
+			)
+		);
+		return;
+	}
 	if (message.type === 'ANTREAN_CAPABILITIES') {
 		event.ports[0]?.postMessage({ type: 'ANTREAN_CAPABILITIES', version: 1 });
 		return;

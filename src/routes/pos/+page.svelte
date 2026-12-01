@@ -6,18 +6,47 @@
 	import { requireAuth } from '$lib/utils/authGuard';
 
 	let selection = $state<KioskPosResult | null>(null);
+	let checkoutBlocked = $state(false);
 	let operationId = $state('');
 
 	onMount(() => {
 		let disposed = false;
 		let request = 0;
+		let retryTimer: ReturnType<typeof setTimeout> | undefined;
+		let retryDelay = 1_000;
 		operationId = crypto.randomUUID();
 
 		async function refresh() {
+			clearTimeout(retryTimer);
 			const current = ++request;
 			const next = await loadKioskPosSession();
-			if (next.kind === 'legacy' && !(await requireAuth())) return;
-			if (!disposed && current === request) selection = next;
+			if (disposed || current !== request) return;
+			if (selection?.kind === 'kiosk') {
+				const previous = selection.session;
+				// Reconnection must never unmount the current cart or move it to another shift.
+				if (
+					next.kind !== 'kiosk' ||
+					next.session.branch !== previous.branch ||
+					next.session.userId !== previous.userId ||
+					(previous.shiftStatus.state === 'open' &&
+						(next.session.shiftStatus.state !== 'open' ||
+							next.session.shiftStatus.id !== previous.shiftStatus.id))
+				) {
+					checkoutBlocked = true;
+					return;
+				}
+			} else if (next.kind === 'legacy' && !(await requireAuth())) return;
+			if (!disposed && current === request) {
+				checkoutBlocked = false;
+				selection = next;
+				if (next.kind === 'kiosk' && next.offline && navigator.onLine) {
+					// The network event can arrive before requests actually reach the server.
+					retryTimer = setTimeout(() => void refresh(), retryDelay);
+					retryDelay = Math.min(retryDelay * 2, 15_000);
+				} else {
+					retryDelay = 1_000;
+				}
+			}
 		}
 
 		const reconnect = () => {
@@ -28,6 +57,7 @@
 		window.addEventListener('online', reconnect);
 		return () => {
 			disposed = true;
+			clearTimeout(retryTimer);
 			window.removeEventListener('online', reconnect);
 		};
 	});
@@ -37,6 +67,7 @@
 	{#key selection.session.branch + ':' + selection.session.userId}
 		<KioskCashier
 			atPos
+			{checkoutBlocked}
 			usingSnapshot={selection.offline}
 			data={{ user: selection.session, operationId }}
 		/>

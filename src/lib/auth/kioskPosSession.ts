@@ -61,6 +61,25 @@ export function rememberKioskPosSession(session: KioskCashierSession): void {
 	}
 }
 
+export function hasStoredKioskPosSession(session: KioskCashierSession): boolean {
+	try {
+		const value: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+		return (
+			record(value) &&
+			value.revision === getOfflineSessionRevision() &&
+			JSON.stringify(value.session) === JSON.stringify(session)
+		);
+	} catch {
+		return false;
+	}
+}
+
+export function hasUsableKioskCatalog(session: KioskCashierSession, now = Date.now()): boolean {
+	return Boolean(
+		session.catalogExpiresAt && session.catalogExpiresAt > now && session.products.length
+	);
+}
+
 export function clearKioskPosSession(): void {
 	try {
 		localStorage.removeItem(STORAGE_KEY);
@@ -105,8 +124,20 @@ export async function loadKioskPosSession(): Promise<KioskPosResult> {
 				const session: unknown = await response.json();
 				if (getOfflineSessionRevision() !== revision || !isCashierSession(session))
 					return { kind: 'unavailable' };
-				rememberKioskPosSession(session);
-				return { kind: 'kiosk', session, offline: false };
+				const cachedCatalog =
+					!hasUsableKioskCatalog(session) &&
+					hasUsableKioskCatalog(snapshot) &&
+					snapshot.branch === session.branch &&
+					snapshot.userId === session.userId;
+				const next = cachedCatalog
+					? {
+							...session,
+							products: snapshot.products,
+							catalogExpiresAt: snapshot.catalogExpiresAt
+						}
+					: session;
+				rememberKioskPosSession(next);
+				return { kind: 'kiosk', session: next, offline: false };
 			}
 		} catch {
 			// A network failure can use the already verified snapshot, never extend its expiry.
@@ -116,10 +147,8 @@ export async function loadKioskPosSession(): Promise<KioskPosResult> {
 	if (
 		getOfflineSessionRevision() !== revision ||
 		snapshot.expiresAt <= now ||
-		!snapshot.catalogExpiresAt ||
-		snapshot.catalogExpiresAt <= now ||
-		snapshot.shiftStatus.state !== 'open' ||
-		!snapshot.products.length
+		!hasUsableKioskCatalog(snapshot, now) ||
+		(snapshot.shiftStatus.state !== 'open' && snapshot.shiftStatus.state !== 'closed')
 	)
 		return { kind: 'unavailable' };
 	return { kind: 'kiosk', session: snapshot, offline: true };

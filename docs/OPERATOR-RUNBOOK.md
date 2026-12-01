@@ -450,9 +450,10 @@ Status dan tindakan harus dikonfirmasi oleh koordinator, walaupun laporan D1 mas
 menyusul. Gunakan PIN toko jika diminta. Jangan menutup salinan shift di D1 atau
 menghapus penanda alih jalur untuk mengatasi konflik.
 
-Setelah masuk sebagai kasir dan membuka `/pos` saat terhubung, pastikan service worker
-sudah aktif sebelum menguji buka ulang halaman saat internet putus. Buka ulang offline
-memerlukan sesi, shift terbuka, dan katalog yang sudah dikonfirmasi serta masih berlaku.
+Setelah masuk sebagai kasir dan membuka `/pos` saat terhubung, tunggu status **Siap jualan
+tanpa internet**. Status memeriksa halaman di cache, katalog yang tersimpan dan masih
+berlaku, shift yang sudah dikonfirmasi, dan penyimpanan antrean di HP. Saat koneksi
+berubah, kasir tetap di halaman yang sama dan isian pembayaran tidak direset.
 Buka/tutup toko tetap butuh koneksi. **Tersimpan di HP, belum masuk laporan** berarti
 penjualan sudah masuk antrean lokal, belum diterima server. Gunakan akun dan cabang yang
 sama untuk melanjutkan pengiriman saat koneksi pulih. Jangan bersihkan data browser atau

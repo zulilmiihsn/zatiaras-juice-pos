@@ -1,7 +1,13 @@
 <script lang="ts">
 	import type { KioskCashierSession } from '$lib/types/kioskCashier';
 	import type { ReceiptSnapshot } from '$lib/utils/receiptSnapshot';
-	import { clearKioskPosSession, rememberKioskPosSession } from '$lib/auth/kioskPosSession';
+	import {
+		clearKioskPosSession,
+		hasStoredKioskPosSession,
+		hasUsableKioskCatalog,
+		rememberKioskPosSession
+	} from '$lib/auth/kioskPosSession';
+	import { verifyKioskOfflineShell } from '$lib/services/kioskOfflineReadiness';
 	import { getOfflineSessionRevision, clearOfflineSessionSnapshot } from '$lib/auth/offlineSession';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
@@ -9,13 +15,19 @@
 	import {
 		enqueueKioskSale,
 		getQueuedKioskSales,
+		isKioskQueueFull,
 		syncKioskSales,
+		verifyKioskQueueStorage,
 		type KioskConfirmedSale,
 		type KioskSaleIntent
 	} from '$lib/services/kioskSaleOutbox';
 	let hydrated = $state(false);
 	let disconnected = $state(false);
 	let revoked = $state(false);
+	let clock = $state(Date.now());
+	let shellReady = $state<boolean | null>(null);
+	let outboxReady = $state<boolean | null>(null);
+	let probing = false;
 	let revision: string | null;
 	let mounted = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -28,12 +40,18 @@
 		const wake = () => {
 			if (!revoked) void deliverSales();
 		};
+		const refreshReadiness = () => {
+			clock = Date.now();
+			void probeReadiness();
+		};
 		const online = () => {
 			disconnected = false;
+			refreshReadiness();
 			wake();
 		};
 		const offline = () => {
 			disconnected = true;
+			refreshReadiness();
 		};
 		const confirmRevision = () => {
 			if (getOfflineSessionRevision() !== revision) revoked = true;
@@ -42,11 +60,23 @@
 		window.addEventListener('online', online);
 		window.addEventListener('offline', offline);
 		window.addEventListener('storage', confirmRevision);
+		document.addEventListener('visibilitychange', refreshReadiness);
+		navigator.serviceWorker?.addEventListener('controllerchange', refreshReadiness);
+		refreshReadiness();
+		// Registration may be installing when the first tab is opened; do not claim readiness yet.
+		const readinessTimer = window.setInterval(() => {
+			clock = Date.now();
+			if (shellReady !== true && navigator.onLine && 'serviceWorker' in navigator)
+				void probeReadiness(false);
+		}, 2_000);
 		return () => {
 			mounted = false;
 			window.removeEventListener('online', online);
 			window.removeEventListener('offline', offline);
 			window.removeEventListener('storage', confirmRevision);
+			document.removeEventListener('visibilitychange', refreshReadiness);
+			navigator.serviceWorker?.removeEventListener('controllerchange', refreshReadiness);
+			window.clearInterval(readinessTimer);
 			clearTimeout(timer);
 		};
 	});
@@ -54,7 +84,8 @@
 		data,
 		form,
 		atPos = false,
-		usingSnapshot = false
+		usingSnapshot = false,
+		checkoutBlocked = false
 	}: {
 		data: { user: KioskCashierSession; operationId: string };
 		form?: {
@@ -66,8 +97,64 @@
 		} | null;
 		atPos?: boolean;
 		usingSnapshot?: boolean;
+		checkoutBlocked?: boolean;
 	} = $props();
+	let queued = $state<Awaited<ReturnType<typeof getQueuedKioskSales>>>([]);
+	let draftCatalog = $state<{
+		products: KioskCashierSession['products'];
+		expiresAt: number | null;
+	} | null>(null);
 	const offline = $derived(disconnected || usingSnapshot);
+	const canChangeShift = $derived(hydrated && !offline && !checkoutBlocked && !revoked);
+	const prepared = $derived(shellReady === true && outboxReady === true);
+	const queueFull = $derived(isKioskQueueFull(queued.length));
+	const saleBlock = $derived(
+		checkoutBlocked || revoked || data.user.expiresAt <= clock
+			? 'Status toko atau sesi berubah. Perbarui sebelum menerima pembayaran.'
+			: !hasUsableKioskCatalog(data.user, clock) ||
+				  (draftCatalog && (draftCatalog.expiresAt ?? 0) <= clock)
+				? 'Katalog belum siap atau sudah kedaluwarsa. Perbarui sebelum menerima pembayaran.'
+				: queueFull
+					? 'Antrean penjualan di HP penuh. Sambungkan internet untuk mengirimnya.'
+					: outboxReady === false
+						? 'Penyimpanan transaksi di HP belum bisa digunakan.'
+						: null
+	);
+	const readinessText = $derived(
+		saleBlock ??
+			(!hydrated || shellReady === null || outboxReady === null
+				? 'Menyiapkan kasir…'
+				: !prepared || !hasStoredKioskPosSession(data.user)
+					? 'Perangkat belum siap membuka ulang kasir tanpa internet.'
+					: data.user.shiftStatus.state === 'closed'
+						? 'Katalog siap · Toko belum buka.'
+						: data.user.shiftStatus.state !== 'open'
+							? 'Status toko belum terkonfirmasi.'
+							: offline
+								? 'Tanpa koneksi · Penjualan disimpan di HP.'
+								: 'Siap jualan tanpa internet')
+	);
+
+	async function probeReadiness(recheckOutbox = true) {
+		if (probing || revoked) return;
+		probing = true;
+		try {
+			const [shell, outbox] = await Promise.all([
+				verifyKioskOfflineShell(),
+				recheckOutbox || outboxReady === null ? verifyKioskQueueStorage() : outboxReady
+			]);
+			if (mounted && !revoked) {
+				shellReady = shell;
+				outboxReady = outbox;
+			}
+		} finally {
+			probing = false;
+		}
+	}
+
+	function guardShiftForm(event: SubmitEvent) {
+		if (!canChangeShift || !navigator.onLine) event.preventDefault();
+	}
 	const newLine = (key: number) => ({
 		key,
 		productId: '',
@@ -76,8 +163,12 @@
 		addOnIds: [] as string[]
 	});
 	let cart = $state([newLine(0)]);
+	const products = $derived(draftCatalog?.products ?? data.user.products);
+	$effect(() => {
+		if (!cart.some((line) => line.productId)) draftCatalog = null;
+	});
 	function linePrice(line: ReturnType<typeof newLine>) {
-		const product = data.user.products.find((item) => item.id === line.productId);
+		const product = products.find((item) => item.id === line.productId);
 		if (!product) return 0;
 		return (
 			(line.portion === 'jumbo' ? (product.hargaJumbo ?? 0) : product.harga) +
@@ -89,7 +180,7 @@
 	let nextLine = 1;
 	let payment = $state('tunai');
 	const cartReady = $derived(
-		cart.every((line) => data.user.products.some((item) => item.id === line.productId))
+		cart.every((line) => products.some((item) => item.id === line.productId))
 	);
 	const cartTotal = $derived(
 		cart.reduce((sum, line) => sum + linePrice(line) * (line.qty || 0), 0)
@@ -99,7 +190,6 @@
 		message = $state('');
 	let savingSale = $state(false);
 	let saleStatus = $state('');
-	let queued = $state<Awaited<ReturnType<typeof getQueuedKioskSales>>>([]);
 	let confirmed = $state<KioskConfirmedSale | null>(null);
 	let lastSaleId: string | null = null;
 	const receipt = $derived(confirmed?.receipt ?? form?.receipt);
@@ -132,13 +222,10 @@
 
 	async function saveSale(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		event.preventDefault();
-		if (revoked || savingSale || !cartReady || data.user.shiftStatus.state !== 'open') return;
+		clock = Date.now();
+		if (saleBlock || savingSale || !cartReady || data.user.shiftStatus.state !== 'open') return;
 		if (getOfflineSessionRevision() !== revision) {
 			revoked = true;
-			return;
-		}
-		if (data.user.expiresAt <= Date.now() || (data.user.catalogExpiresAt ?? 0) <= Date.now()) {
-			saleStatus = 'Sesi atau katalog perlu diperbarui sebelum menerima pembayaran.';
 			return;
 		}
 		const fields = new FormData(event.currentTarget);
@@ -206,7 +293,7 @@
 
 <main data-hydrated={hydrated} class="page-content mx-auto max-w-lg p-6">
 	<h1 class="text-xl font-bold">Kasir</h1>
-	{#if offline}<p>Tanpa koneksi · Penjualan disimpan di HP.</p>{/if}
+	<p role="status" class="print:hidden">{readinessText}</p>
 	{#if revoked}
 		<p role="alert">Sesi kasir berubah. Muat ulang sebelum mencatat penjualan.</p>
 	{:else}
@@ -215,7 +302,7 @@
 			<p class="mt-4 font-bold">
 				Kios sudah buka · Modal awal Rp{data.user.shiftStatus.openingCash.toLocaleString('id-ID')}
 			</p>
-			{#if data.user.products.length}
+			{#if products.length}
 				<form
 					method="POST"
 					action="?/sale"
@@ -231,21 +318,28 @@
 					/>
 					<input type="hidden" name="shiftId" value={data.user.shiftStatus.id} />
 					{#each cart as line, index (line.key)}
-						{@const product = data.user.products.find((item) => item.id === line.productId)}
+						{@const product = products.find((item) => item.id === line.productId)}
 						<input type="hidden" name="unitPrice" value={linePrice(line)} />
 						<label
 							>Produk {index + 1}
 							<select
 								name="productId"
 								bind:value={line.productId}
-								onchange={() => {
+								onchange={(event) => {
+									if (event.currentTarget.value && !draftCatalog) {
+										// A background refresh must not silently reprice a payment in progress.
+										draftCatalog = {
+											products: data.user.products,
+											expiresAt: data.user.catalogExpiresAt
+										};
+									}
 									line.portion = 'reguler';
 									line.addOnIds = [];
 								}}
 								required
 							>
 								<option value="">Pilih produk</option>
-								{#each data.user.products as item (item.id)}
+								{#each products as item (item.id)}
 									<option value={item.id}>{item.nama} · {rupiah(item.harga)}</option>
 								{/each}
 							</select>
@@ -318,41 +412,52 @@
 					<button
 						type="submit"
 						class="btn-brand-primary"
-						disabled={!hydrated || !cartReady || savingSale}>Catat Pembayaran</button
+						disabled={!hydrated || !cartReady || savingSale || Boolean(saleBlock)}
+						>Catat Pembayaran</button
 					>
 				</form>
 			{:else}
 				<p>Katalog kios belum tersedia atau kedaluwarsa.</p>
 			{/if}
-			{#if !offline}
-				<form method="POST" action="/operasional?/close" class="my-4 grid gap-2 print:hidden">
-					<input type="hidden" name="id" value={data.user.shiftStatus.id} />
-					<label
-						><input type="checkbox" name="confirm" value="yes" required /> Saya ingin menutup shift untuk
-						cabang ini.</label
-					>
-					{#if data.user.pinRequired}<label
-							>PIN toko <input
-								type="password"
-								name="pin"
-								inputmode="numeric"
-								pattern={'[0-9]{4}'}
-								maxlength="4"
-								autocomplete="off"
-								required
-							/></label
-						>{/if}
-					<button type="submit" class="btn-brand-primary">Tutup Toko</button>
-				</form>
-			{/if}
+			<form
+				method="POST"
+				action="/operasional?/close"
+				onsubmit={guardShiftForm}
+				class="my-4 grid gap-2 print:hidden"
+			>
+				<input type="hidden" name="id" value={data.user.shiftStatus.id} />
+				<label
+					><input type="checkbox" name="confirm" value="yes" required /> Saya ingin menutup shift untuk
+					cabang ini.</label
+				>
+				{#if data.user.pinRequired}<label
+						>PIN toko <input
+							type="password"
+							name="pin"
+							inputmode="numeric"
+							pattern={'[0-9]{4}'}
+							maxlength="4"
+							autocomplete="off"
+							required
+						/></label
+					>{/if}
+				<button type="submit" class="btn-brand-primary" disabled={!canChangeShift}
+					>Tutup Toko</button
+				>
+			</form>
 		{:else if data.user.shiftStatus.state === 'uninitialized'}
 			<p class="mt-4">Cabang belum dialihkan ke mode operasional.</p>
 		{:else if data.user.shiftStatus.state === 'policy-blocked'}
 			<p class="mt-4">Izin buka toko belum terverifikasi.</p>
 		{:else if data.user.shiftStatus.state === 'unknown'}
 			<p class="mt-4">Status kios belum diketahui.</p>
-		{:else if !offline}
-			<form method="POST" action="/operasional?/open" class="my-4 grid gap-2">
+		{:else}
+			<form
+				method="POST"
+				action="/operasional?/open"
+				onsubmit={guardShiftForm}
+				class="my-4 grid gap-2"
+			>
 				<input type="hidden" name="id" value={data.operationId} />
 				<label
 					>Modal awal (Rp) <input
@@ -374,7 +479,8 @@
 							required
 						/></label
 					>{/if}
-				<button class="btn-brand-primary" type="submit">Buka Toko</button>
+				<button class="btn-brand-primary" type="submit" disabled={!canChangeShift}>Buka Toko</button
+				>
 			</form>
 		{/if}
 		<p role="status" class="print:hidden">{saleStatus || form?.message || ''}</p>

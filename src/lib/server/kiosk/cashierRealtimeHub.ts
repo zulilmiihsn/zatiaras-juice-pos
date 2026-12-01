@@ -384,7 +384,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 				if (identity.ok) {
 					const shiftStatus = await this.state.storage.transaction(readCoordinatedShift);
 					const catalog =
-						body.branch && shiftStatus.state === 'open'
+						body.branch && (shiftStatus.state === 'open' || shiftStatus.state === 'closed')
 							? await this.state.storage.get(KIOSK_CATALOG_KEY)
 							: null;
 					const products = isPosCatalogSnapshot(catalog)
