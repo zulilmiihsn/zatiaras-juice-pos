@@ -112,6 +112,11 @@ export async function readKioskSession(
 		expiresAt: data.expiresAt,
 		scope: 'operasional' as const,
 		shiftStatus: decodeShiftStatus(data.shiftStatus),
+		catalogExpiresAt:
+			typeof data.catalogExpiresAt === 'string' &&
+			Number.isFinite(Date.parse(data.catalogExpiresAt))
+				? Date.parse(data.catalogExpiresAt)
+				: null,
 		products: decodeKioskProducts(data.products),
 		pinRequired: data.pinRequired === true
 	};
@@ -178,6 +183,7 @@ export async function submitKioskSale(
 		}>;
 		cash: number;
 		payment: string;
+		expectedUserId?: string;
 	}
 ) {
 	return requestDevice(platform, session.branch, cookies, 'sale', { ...fields, sid: session.sid });

@@ -256,6 +256,10 @@ export class RealtimeDurableObject extends RealtimeHub {
 					result = { ok: false };
 					break;
 				}
+				if (body.expectedUserId !== undefined && body.expectedUserId !== identity.userId) {
+					result = { ok: true, status: 'rejected', message: 'Akun kasir sudah berubah.' };
+					break;
+				}
 				const branch = branchContext(normalizeBranch(body.branch));
 				const now = Date.now();
 				try {
@@ -379,18 +383,19 @@ export class RealtimeDurableObject extends RealtimeHub {
 				result = identity;
 				if (identity.ok) {
 					const shiftStatus = await this.state.storage.transaction(readCoordinatedShift);
-					const products =
+					const catalog =
 						body.branch && shiftStatus.state === 'open'
-							? readKioskCatalog(
-									await this.state.storage.get(KIOSK_CATALOG_KEY),
-									normalizeBranch(body.branch),
-									Date.now()
-								)
+							? await this.state.storage.get(KIOSK_CATALOG_KEY)
 							: null;
+					const products = isPosCatalogSnapshot(catalog)
+						? readKioskCatalog(catalog, normalizeBranch(body.branch), Date.now())
+						: null;
 					result = {
 						...identity,
 						shiftStatus,
 						pinRequired: Boolean(await this.state.storage.get(KIOSK_SHIFT_PIN)),
+						catalogExpiresAt:
+							products?.length && isPosCatalogSnapshot(catalog) ? catalog.expires_at : null,
 						products:
 							products?.map(({ id, nama, harga, hargaJumbo, addOns }) => ({
 								id,

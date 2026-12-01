@@ -28,9 +28,20 @@ export const POST: RequestHandler = async ({ request, cookies, platform, setHead
 	setHeaders(noStore);
 	const scope = requireKioskScope(cookies);
 	try {
-		return json(
-			await acceptKioskSale(platform, cookies, scope, await readJsonBody(request, 64 * 1024))
-		);
+		const body = await readJsonBody(request, 64 * 1024);
+		if (
+			!body ||
+			typeof body !== 'object' ||
+			!('expectedBranch' in body) ||
+			!('expectedUserId' in body) ||
+			typeof body.expectedUserId !== 'string' ||
+			!body.expectedUserId ||
+			body.expectedUserId.length > 128 ||
+			!('sale' in body)
+		)
+			error(400, 'Data penjualan atau identitas kasir tidak valid.');
+		if (body.expectedBranch !== scope.branch) error(409, 'Cabang kasir sudah berubah.');
+		return json(await acceptKioskSale(platform, cookies, scope, body.sale, body.expectedUserId));
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}

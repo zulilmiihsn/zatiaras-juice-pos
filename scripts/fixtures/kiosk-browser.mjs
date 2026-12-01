@@ -235,12 +235,37 @@ export async function exerciseKioskBrowser({
 		expect(session.products).toEqual(
 			expect.arrayContaining([expect.objectContaining({ id: 'juice' })])
 		);
+		const buy = async (page) => {
+			await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
+			await page.getByLabel('Produk 1').selectOption('juice');
+			await page.getByLabel(/Uang diterima/).fill('12000');
+			await page.getByRole('button', { name: 'Catat Pembayaran' }).click();
+		};
+		const restarted = pages[0].context();
+		await restarted.setOffline(true);
+		await pages[0].evaluate(() => {
+			const original = IDBDatabase.prototype.transaction;
+			IDBDatabase.prototype.transaction = function (...args) {
+				if (this.name === 'zatiaras-pending-transactions-v2' && args[1] === 'readwrite') {
+					IDBDatabase.prototype.transaction = original;
+					throw new DOMException('Test storage quota', 'QuotaExceededError');
+				}
+				return original.apply(this, args);
+			};
+		});
+		await buy(pages[0]);
+		await expect(pages[0].getByText(/Gagal menyimpan di HP/)).toBeVisible();
+		await expect(pages[0].getByText('Tersimpan di HP, belum masuk laporan.')).toHaveCount(0);
+		await pages[0].getByRole('button', { name: 'Catat Pembayaran' }).click();
+		await expect(pages[0].getByText('Tersimpan di HP, belum masuk laporan.')).toBeVisible();
+		await expect(pages[0].getByRole('region', { name: 'Struk kios' })).toHaveCount(0);
+		await pages[0].close();
+		await restarted.setOffline(false);
+		pages[0] = await restarted.newPage();
+		await pages[0].goto(origin + '/operasional');
+		await buy(pages[1]);
 		const orderNumbers = await Promise.all(
 			pages.map(async (page) => {
-				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
-				await page.getByLabel('Produk 1').selectOption('juice');
-				await page.getByLabel(/Uang diterima/).fill('12000');
-				await page.getByRole('button', { name: 'Catat Pembayaran' }).click();
 				const receipt = page.getByRole('region', { name: 'Struk kios' });
 				await expect(receipt).toContainText('Kembalian: Rp2.000');
 				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
@@ -260,15 +285,16 @@ export async function exerciseKioskBrowser({
 			cash: 12000,
 			lines: [{ productId: 'juice', qty: 1, unitPrice: 10000, portion: 'reguler', addOnIds: [] }]
 		};
-		const send = (body, protect = true) =>
+		const send = (sale, overrides = {}, protect = true) =>
 			pages[0].request.post(endpoint, {
 				headers: protect ? { 'x-csrf-token': csrf } : {},
-				data: body
+				data: { expectedBranch: branch, expectedUserId: session.userId, sale, ...overrides }
 			});
-		expect((await send(data, false)).status()).toBe(403);
+		expect((await send(data, {}, false)).status()).toBe(403);
 		expect(
-			(await send({ ...data, branch: branch === 'berau' ? 'samarinda' : 'berau' })).status()
-		).toBe(400);
+			(await send(data, { expectedBranch: branch === 'berau' ? 'samarinda' : 'berau' })).status()
+		).toBe(409);
+		expect((await send(data, { expectedUserId: 'different-cashier' })).status()).toBe(409);
 		expect((await send({ ...data, cash: 13000 })).status()).toBe(409);
 		expect(
 			(await send({ ...data, id: 'stale-shift-sale', shiftId: 'different-shift' })).status()
@@ -286,10 +312,17 @@ export async function exerciseKioskBrowser({
 		} finally {
 			await noSession.context().close();
 		}
+		await restarted.setOffline(true);
+		await buy(pages[0]);
+		await expect(pages[0].getByText('Tersimpan di HP, belum masuk laporan.')).toBeVisible();
 		await pages[1].getByRole('checkbox', { name: /menutup shift/ }).check();
 		await pages[1].getByLabel('PIN toko').fill('9876');
 		await pages[1].getByRole('button', { name: 'Tutup Toko', exact: true }).click();
 		await expect(pages[1].getByText(/Shift ditutup/)).toBeVisible();
+		await restarted.setOffline(false);
+		await expect(pages[0].getByText(/Perlu diperiksa.*Shift aktif sudah berubah/)).toBeVisible();
+		await pages[0].reload();
+		await expect(pages[0].getByText(/Perlu diperiksa.*Shift aktif sudah berubah/)).toBeVisible();
 		expect(errors).toEqual([]);
 	} finally {
 		try {

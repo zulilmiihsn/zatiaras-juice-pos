@@ -450,6 +450,13 @@ Status dan tindakan harus dikonfirmasi oleh koordinator, walaupun laporan D1 mas
 menyusul. Gunakan PIN toko jika diminta. Jangan menutup salinan shift di D1 atau
 menghapus penanda alih jalur untuk mengatasi konflik.
 
+Pada layar kios yang sudah terbuka, **Tersimpan di HP, belum masuk laporan** berarti
+penjualan sudah masuk antrean lokal, belum diterima server. Buka kembali layar dengan
+akun dan cabang yang sama saat koneksi pulih untuk meneruskan pengiriman. Jangan
+bersihkan data browser atau catat ulang penjualan tersebut. **Perlu diperiksa** berarti
+server menolak pengiriman, misalnya karena shift sudah berganti; antrean tetap disimpan.
+Langkah ini belum menyediakan pembukaan ulang layar kios saat perangkat masih offline.
+
 Login valid/invalid; kunci PIN; buka/tutup sesi; checkout tunai dan non-tunai (total,
 kembalian, ledger, stok, ringkasan, struk); satu replay offline tanpa duplikat; void dan
 ubah metode bayar; laporan dan pajak; realtime di dua browser; cetak struk di printer

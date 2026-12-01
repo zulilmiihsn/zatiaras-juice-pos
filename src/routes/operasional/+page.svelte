@@ -3,9 +3,24 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { logoutSession } from '$lib/services/sessionService';
+	import {
+		enqueueKioskSale,
+		getQueuedKioskSales,
+		syncKioskSales,
+		type KioskConfirmedSale,
+		type KioskSaleIntent
+	} from '$lib/services/kioskSaleOutbox';
 	let hydrated = $state(false);
 	onMount(() => {
 		hydrated = true;
+		const wake = () => void deliverSales();
+		wake();
+		window.addEventListener('online', wake);
+		const timer = window.setInterval(wake, 15_000);
+		return () => {
+			window.removeEventListener('online', wake);
+			window.clearInterval(timer);
+		};
 	});
 	let { data, form }: PageProps = $props();
 	const newLine = (key: number) => ({
@@ -37,6 +52,84 @@
 	const rupiah = (value: number) => `Rp${value.toLocaleString('id-ID')}`;
 	let busy = $state(false),
 		message = $state('');
+	let savingSale = $state(false);
+	let saleStatus = $state('');
+	let queued = $state<Awaited<ReturnType<typeof getQueuedKioskSales>>>([]);
+	let confirmed = $state<KioskConfirmedSale | null>(null);
+	let lastSaleId: string | null = null;
+	const receipt = $derived(confirmed?.receipt ?? form?.receipt);
+	const saleScope = () => ({ branch: data.user.branch, userId: data.user.userId });
+
+	async function deliverSales() {
+		try {
+			const scope = saleScope();
+			const delivered = await syncKioskSales(scope);
+			queued = await getQueuedKioskSales(scope);
+			const latest = lastSaleId ? delivered.get(lastSaleId) : [...delivered.values()].at(-1);
+			if (latest) {
+				confirmed = latest;
+				saleStatus = 'Penjualan diterima. Menunggu sinkronisasi ke laporan.';
+			}
+		} catch {
+			// The intent remains in IndexedDB until an authoritative receipt is confirmed.
+			saleStatus ||= 'Penjualan belum bisa dikirim. Coba lagi saat koneksi tersedia.';
+		}
+	}
+
+	async function saveSale(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+		event.preventDefault();
+		if (savingSale || !cartReady || data.user.shiftStatus.state !== 'open') return;
+		if (data.user.expiresAt <= Date.now() || (data.user.catalogExpiresAt ?? 0) <= Date.now()) {
+			saleStatus = 'Sesi atau katalog perlu diperbarui sebelum menerima pembayaran.';
+			return;
+		}
+		const fields = new FormData(event.currentTarget);
+		const cash = payment === 'tunai' ? Number(fields.get('cash')) : cartTotal;
+		const qrisConfirmed = fields.get('qrisConfirmed') === 'yes';
+		if (
+			!Number.isSafeInteger(cartTotal) ||
+			cartTotal <= 0 ||
+			!Number.isSafeInteger(cash) ||
+			cash < cartTotal ||
+			(payment === 'qris' && !qrisConfirmed)
+		) {
+			saleStatus = 'Periksa nominal dan konfirmasi pembayaran.';
+			return;
+		}
+		const sale: KioskSaleIntent = {
+			id: crypto.randomUUID(),
+			shiftId: data.user.shiftStatus.id,
+			payment: payment === 'qris' ? 'qris' : 'tunai',
+			cash,
+			qrisConfirmed,
+			lines: cart.map((line) => ({
+				productId: line.productId,
+				qty: line.qty,
+				unitPrice: linePrice(line),
+				portion: line.portion === 'jumbo' ? 'jumbo' : 'reguler',
+				addOnIds: [...line.addOnIds]
+			}))
+		};
+		const saleForm = event.currentTarget;
+		savingSale = true;
+		try {
+			await enqueueKioskSale(saleScope(), sale);
+		} catch (cause) {
+			saleStatus =
+				'Gagal menyimpan di HP. ' +
+				(cause instanceof Error ? cause.message : 'Periksa penyimpanan perangkat.');
+			return;
+		} finally {
+			savingSale = false;
+		}
+		lastSaleId = sale.id;
+		confirmed = null;
+		cart = [newLine(nextLine++)];
+		payment = 'tunai';
+		saleForm.reset();
+		saleStatus = 'Tersimpan di HP, belum masuk laporan.';
+		void deliverSales();
+	}
 	async function logout() {
 		busy = true;
 		try {
@@ -60,7 +153,7 @@
 			Kios sudah buka · Modal awal Rp{data.user.shiftStatus.openingCash.toLocaleString('id-ID')}
 		</p>
 		{#if data.user.products.length}
-			<form method="POST" action="?/sale" class="my-4 grid gap-2 print:hidden">
+			<form method="POST" action="?/sale" onsubmit={saveSale} class="my-4 grid gap-2 print:hidden">
 				<input
 					type="hidden"
 					name="id"
@@ -148,8 +241,10 @@
 						di aplikasi pembayaran.</label
 					>
 				{/if}
-				<button type="submit" class="btn-brand-primary" disabled={!hydrated || !cartReady}
-					>Catat Pembayaran</button
+				<button
+					type="submit"
+					class="btn-brand-primary"
+					disabled={!hydrated || !cartReady || savingSale}>Catat Pembayaran</button
 				>
 			</form>
 		{:else}
@@ -206,22 +301,30 @@
 			<button class="btn-brand-primary" type="submit">Buka Toko</button>
 		</form>
 	{/if}
-	<p role="status" class="print:hidden">{form?.message ?? ''}</p>
-	{#if form?.receipt}
+	<p role="status" class="print:hidden">{saleStatus || form?.message || ''}</p>
+	{#if queued.length > 0}
+		<section aria-label="Penjualan di HP" class="my-4 print:hidden">
+			<p>{queued.filter((item) => !item.review).length} penjualan menunggu dikirim</p>
+			{#each queued.filter((item) => item.review) as entry (entry.sale.id)}
+				<p>Perlu diperiksa · {entry.sale.id.slice(0, 8)}: {entry.review}</p>
+			{/each}
+		</section>
+	{/if}
+	{#if receipt}
 		<section aria-label="Struk kios" class="my-4 border p-4">
 			<h2 class="font-bold">Struk ZatiarasPOS · {data.user.branch}</h2>
-			{#if typeof form.orderNumber === 'number'}<p>Nomor pesanan: {form.orderNumber}</p>{/if}
-			<p>ID: {form.receiptId}</p>
-			<p>{form.receipt.committed_at}</p>
+			<p>Nomor pesanan: {confirmed?.orderNumber ?? form?.orderNumber}</p>
+			<p>ID: {confirmed?.receiptId ?? form?.receiptId}</p>
+			<p>{receipt.committed_at}</p>
 			<ul>
-				{#each form.receipt.items as item}
+				{#each receipt.items as item}
 					<li>{item.jumlah} × {item.nama} · {rupiah(item.nominal)}</li>
 				{/each}
 			</ul>
-			<p>Total: {rupiah(form.receipt.total_amount)}</p>
-			<p>Pembayaran: {form.receipt.metode_bayar === 'tunai' ? 'Tunai' : 'QRIS (dicatat kasir)'}</p>
-			{#if form.receipt.metode_bayar === 'tunai' && form.receipt.change !== null}
-				<p>Kembalian: {rupiah(form.receipt.change)}</p>
+			<p>Total: {rupiah(receipt.total_amount)}</p>
+			<p>Pembayaran: {receipt.metode_bayar === 'tunai' ? 'Tunai' : 'QRIS (dicatat kasir)'}</p>
+			{#if receipt.metode_bayar === 'tunai' && receipt.change !== null}
+				<p>Kembalian: {rupiah(receipt.change)}</p>
 			{/if}
 			<button type="button" class="btn-brand-primary print:hidden" onclick={() => window.print()}
 				>Cetak Struk</button
