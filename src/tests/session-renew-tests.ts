@@ -140,7 +140,7 @@ try {
 	await grantSessionPageUnlock(platform, await reload(), 'laporan', now + MS_PER_HOUR);
 	assert.deepEqual((await reload()).unlockedPages, ['laporan']);
 	await grantSessionPageUnlock(platform, await reload(), 'laporan', now + MS_PER_HOUR);
-	await grantSessionPageUnlock(platform, await reload(), 'stok', now + MS_PER_HOUR);
+	await grantSessionPageUnlock(platform, await reload(), ['stok', 'laporan'], now + MS_PER_HOUR);
 	assert.deepEqual((await reload()).unlockedPages, ['laporan', 'stok']);
 	await grantSessionPageUnlock(
 		platform,
@@ -188,13 +188,43 @@ try {
 	);
 	await deleteAuthSession(undefined, undefined);
 	await deleteAuthSession(undefined, 'invalid-session');
-	await deleteAuthSession(platform, created.id);
+	const disconnectRequests: Array<{ branch: string; request: Request }> = [];
+	let hubAvailable = false;
+	const hubPlatform: App.Platform = {
+		env: {
+			...platform.env,
+			REALTIME_HUB: {
+				idFromName: (name: string) => name,
+				get: (branch: unknown) => ({
+					fetch: async (request: Request) => {
+						disconnectRequests.push({ branch: String(branch), request });
+						if (!hubAvailable) throw new Error('Realtime tidak tersedia');
+						return new Response(null, { status: 204 });
+					}
+				})
+			}
+		}
+	};
+	await setTimes(now, now + TTL);
+	assert.ok(await getAuthSession(platform, created.id));
+	await deleteAuthSession(hubPlatform, created.id);
+	assert.equal(disconnectRequests.length, 1);
+	assert.equal(disconnectRequests[0].branch, 'samarinda');
+	assert.equal(new URL(disconnectRequests[0].request.url).pathname, '/disconnect-session');
+	assert.equal(disconnectRequests[0].request.method, 'POST');
+	assert.deepEqual(await disconnectRequests[0].request.json(), { sessionId: created.id });
 	assert.equal(
 		await db.prepare('SELECT id FROM auth_sessions WHERE id=?').bind(created.id).first('id'),
 		null
 	);
 	assert.ok(await getAuthSession(platform, other.id), 'Logout preserves other branch sessions');
 	await deleteAuthSession(platform, created.id);
+	hubAvailable = true;
+	await deleteAuthSession(hubPlatform, other.id);
+	assert.equal(disconnectRequests.length, 2);
+	assert.equal(disconnectRequests[1].branch, 'balikpapan');
+	assert.deepEqual(await disconnectRequests[1].request.json(), { sessionId: other.id });
+	assert.equal(await getAuthSession(platform, other.id), null);
 
 	console.log('session-renew-tests: policy/persist/cookie/expired/failure-logged passed');
 } finally {

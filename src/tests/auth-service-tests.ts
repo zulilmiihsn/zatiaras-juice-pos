@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import bcrypt from 'bcryptjs';
+import { requireSessionBranch } from '../lib/server/apiAuth';
 import { attemptLogin } from '../lib/server/services/authService';
 import { createTestD1 } from './helpers/testD1';
 import test from 'node:test';
@@ -27,6 +28,27 @@ async function seedProfil(
 		)
 		.run();
 }
+
+test('branch guard tidak menyamarkan kegagalan pembacaan sesi sebagai input cabang invalid', () => {
+	const failure = new Error('Pembacaan sesi gagal');
+	const authSession: NonNullable<App.Locals['authSession']> = {
+		id: 'session-test',
+		userId: 'user-test',
+		username: 'kasir-test',
+		role: 'kasir',
+		createdAt: 0,
+		expiresAt: 1,
+		unlockedPages: [],
+		unlockExpiresAt: 0,
+		get branch(): never {
+			throw failure;
+		}
+	};
+	assert.throws(
+		() => requireSessionBranch({ authSession }),
+		(error) => error === failure
+	);
+});
 
 test('kasir mendaftarkan akunnya sendiri; verifier tidak masuk respons browser', async () => {
 	const { POST } = await import('../routes/api/perangkat-kasir/+server');
