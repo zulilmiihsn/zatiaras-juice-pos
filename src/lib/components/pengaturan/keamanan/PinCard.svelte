@@ -14,9 +14,7 @@
 <div class="soft-float-card p-5 md:p-6">
 	<div class="mb-4 flex items-center justify-between border-b border-pink-100/80 pb-3.5">
 		<div class="flex items-center gap-3">
-			<div
-				class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 md:h-11 md:w-11"
-			>
+			<div class="icon-badge-pink">
 				<KeyRound class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" />
 			</div>
 			<div>
@@ -60,7 +58,7 @@
 					<button
 						type="button"
 						onclick={() => (s.showOldPin = !s.showOldPin)}
-						class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 transition-colors hover:text-pink-600"
+						class="input-icon-trailing"
 						aria-label={s.showOldPin ? 'Sembunyikan PIN' : 'Lihat PIN'}
 					>
 						{#if s.showOldPin}
@@ -98,7 +96,7 @@
 					<button
 						type="button"
 						onclick={() => (s.showNewPin = !s.showNewPin)}
-						class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 transition-colors hover:text-pink-600"
+						class="input-icon-trailing"
 						aria-label={s.showNewPin ? 'Sembunyikan PIN' : 'Lihat PIN'}
 					>
 						{#if s.showNewPin}
@@ -128,7 +126,7 @@
 					<button
 						type="button"
 						onclick={() => (s.showConfirmPin = !s.showConfirmPin)}
-						class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 transition-colors hover:text-pink-600"
+						class="input-icon-trailing"
 						aria-label={s.showConfirmPin ? 'Sembunyikan PIN' : 'Lihat PIN'}
 					>
 						{#if s.showConfirmPin}
@@ -142,9 +140,7 @@
 		</div>
 
 		{#if s.pinError}
-			<div
-				class="flex items-center gap-2 rounded-xl border border-rose-100 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-600"
-			>
+			<div class="alert-error-inline">
 				<AlertCircle class="h-4 w-4 shrink-0" />
 				<span>{s.pinError}</span>
 			</div>

@@ -51,3 +51,8 @@ test-results/
 
 # Konfigurasi agen AI lokal (hook berisi path absolut mesin pengembang)
 /.codex/
+
+# Mockup sesi brainstorming dan cache tooling lokal
+/.superpowers/
+/.pnpm-store/
+/build-logs/

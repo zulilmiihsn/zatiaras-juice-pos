@@ -1,29 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { ownerUsernameForTest } from './helpers';
-
-function readUatPassword(): string {
-	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
-	const password = existsSync('.env')
-		? readFileSync('.env', 'utf8')
-				.split(/\r?\n/)
-				.find((line) => line.startsWith('UAT_PASSWORD='))
-				?.slice('UAT_PASSWORD='.length)
-				.trim()
-		: '';
-	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
-	return password;
-}
-
-async function loginAsOwner(page: Page, title: string) {
-	await page.goto('/login');
-	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
-	await page.getByLabel('Pilih Cabang').selectOption('samarinda');
-	await page.getByPlaceholder('Masukkan username').fill(ownerUsernameForTest(title));
-	await page.getByPlaceholder('Masukkan password').fill(readUatPassword());
-	await page.getByRole('button', { name: 'Masuk', exact: true }).click();
-	await expect(page).toHaveURL(/\/$/);
-}
+import { loginAsOwner } from './helpers';
 
 async function openSimulator(page: Page, title: string) {
 	await loginAsOwner(page, title);

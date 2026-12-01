@@ -1,7 +1,7 @@
 import { json, error as kitError } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
-import { parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
 import { parseDataLimit } from '$lib/server/dataPagination';
 import {
 	getBahanListForBranch,
@@ -20,8 +20,12 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
 	const limit = parseDataLimit(url.searchParams.get('limit'), 2000, 5000);
 
-	const rows = await getBahanListForBranch(platform, branch, limit);
-	return json(rows);
+	try {
+		const rows = await getBahanListForBranch(platform, branch, limit);
+		return json(rows);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const POST: RequestHandler = async ({ request, platform, locals }) => {
@@ -32,9 +36,13 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 	const body = await parseBody<WriteBody>(request);
 	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
 
-	const rows = payloadRows(body.payload, branch);
-	const result = await insertBahanRowsForBranch(platform, branch, session, rows);
-	return json(result);
+	try {
+		const rows = payloadRows(body.payload, branch);
+		const result = await insertBahanRowsForBranch(platform, branch, session, rows);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
@@ -45,14 +53,18 @@ export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
 	const body = await parseBody<WriteBody>(request);
 	if (!body?.payload || !body.where?.id) throw kitError(400, 'Payload / id tidak valid');
 
-	const result = await updateBahanRowForBranch(
-		platform,
-		branch,
-		session,
-		String(body.where.id),
-		body.payload as Record<string, unknown>
-	);
-	return json(result);
+	try {
+		const result = await updateBahanRowForBranch(
+			platform,
+			branch,
+			session,
+			String(body.where.id),
+			body.payload as Record<string, unknown>
+		);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
@@ -63,6 +75,10 @@ export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
 	const id = url.searchParams.get('id');
 	if (!id) throw kitError(400, 'id diperlukan');
 
-	const result = await deleteBahanRowForBranch(platform, branch, session, id);
-	return json(result);
+	try {
+		const result = await deleteBahanRowForBranch(platform, branch, session, id);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

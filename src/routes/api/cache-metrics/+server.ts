@@ -172,7 +172,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress, locals }
 			{
 				success: false,
 				code: 'RATE_LIMITED',
-				message: 'Too many metric events',
+				message: 'Terlalu banyak permintaan metrik',
 				retryAfterSeconds: Math.ceil(WINDOW_MS / 1000)
 			},
 			{ status: 429 }
@@ -190,14 +190,14 @@ export const POST: RequestHandler = async ({ request, getClientAddress, locals }
 	const normalizedPage = typeof payload.page === 'string' ? payload.page.trim().toLowerCase() : '';
 	if (!ALLOWED_PAGES.has(normalizedPage)) {
 		return json(
-			{ success: false, code: 'VALIDATION_ERROR', message: 'Invalid page' },
+			{ success: false, code: 'VALIDATION_ERROR', message: 'Halaman tidak valid' },
 			{ status: 400 }
 		);
 	}
 
 	if (!payload.stats || typeof payload.stats !== 'object') {
 		return json(
-			{ success: false, code: 'VALIDATION_ERROR', message: 'Invalid stats' },
+			{ success: false, code: 'VALIDATION_ERROR', message: 'Data statistik tidak valid' },
 			{ status: 400 }
 		);
 	}
@@ -237,15 +237,14 @@ export const POST: RequestHandler = async ({ request, getClientAddress, locals }
 
 export const GET: RequestHandler = async ({ url, locals }) => {
 	if (!locals.authSession) {
-		return json({
-			success: true,
-			authenticated: false,
-			summary: null
-		});
+		return json(
+			{ success: false, code: 'UNAUTHORIZED', message: 'Sesi berakhir. Silakan login kembali' },
+			{ status: 401 }
+		);
 	}
 
 	if (locals.authSession.role !== 'admin' && locals.authSession.role !== 'pemilik') {
-		return json({ success: false, code: 'FORBIDDEN', message: 'Forbidden' }, { status: 403 });
+		return json({ success: false, code: 'FORBIDDEN', message: 'Akses ditolak' }, { status: 403 });
 	}
 
 	const windowMinutes = clampWindowMinutes(url.searchParams.get('windowMinutes'));

@@ -4,7 +4,7 @@ import {
 	loadStockPolicy,
 	StockPolicyConflictError,
 	writeStockPolicy
-} from '../lib/server/stockPolicy';
+} from '../lib/server/stock/stockPolicy';
 import { GET, PUT } from '../routes/api/pengaturan/stok/+server';
 import { createTestD1 } from './helpers/testD1';
 import { executeCheckout, CheckoutUseCaseError } from '../lib/server/checkout/checkoutUseCase';
@@ -15,7 +15,7 @@ import {
 	createStockReconciliation,
 	finalizeStockReconciliation,
 	updateStockReconciliationCounts
-} from '../lib/server/stockReconciliation';
+} from '../lib/server/stock/stockReconciliation';
 
 const { db, close } = await createTestD1();
 const samarinda = branchContext('samarinda');

@@ -2,6 +2,7 @@
 	import type { PageProps } from './$types';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { logoutSession } from '$lib/services/sessionService';
 	let hydrated = $state(false);
 	onMount(() => {
 		hydrated = true;
@@ -39,8 +40,8 @@
 	async function logout() {
 		busy = true;
 		try {
-			const response = await fetch('/api/logout', { method: 'POST' });
-			if (!response.ok) throw new Error();
+			const ok = await logoutSession();
+			if (!ok) throw new Error();
 			await goto('/login');
 		} catch {
 			message = 'Logout belum terkonfirmasi. Coba lagi.';

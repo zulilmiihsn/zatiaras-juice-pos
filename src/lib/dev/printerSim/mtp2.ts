@@ -161,11 +161,13 @@ export class VirtualMtp2 {
 	/** Font ROM: pola tetap di Node, perkiraan font browser di halaman simulator. */
 	glyph: RomGlyph = patternGlyph;
 	private style: TextStyle = { ...RESET_STYLE };
+	private lineSpacingDots: number;
 	private lineChars: RomChar[] = [];
 	private lineAlign: TextStyle['align'] = 'left';
 
 	constructor(config: Partial<Mtp2Config> = {}) {
 		this.config = { ...DEFAULT_MTP2_CONFIG, ...config };
+		this.lineSpacingDots = this.config.lineSpacingDots;
 		this.buffer = new Uint8Array(this.config.bufferBytes);
 	}
 
@@ -337,7 +339,7 @@ export class VirtualMtp2 {
 		if (b0 === 0x0a) {
 			this.consume(1);
 			this.command('LF', now);
-			this.printLine(this.config.lineSpacingDots, now);
+			this.printLine(this.lineSpacingDots, now);
 			return true;
 		}
 		if (b0 === 0x1b) {
@@ -347,6 +349,7 @@ export class VirtualMtp2 {
 				this.consume(2);
 				this.command('ESC @', now, 'reset printer');
 				this.style = { ...RESET_STYLE };
+				this.lineSpacingDots = this.config.lineSpacingDots;
 				this.lineChars = [];
 				return true;
 			}
@@ -360,6 +363,7 @@ export class VirtualMtp2 {
 			}
 			if (b1 === 0x32) {
 				this.consume(2);
+				this.lineSpacingDots = this.config.lineSpacingDots;
 				this.command('ESC 2', now);
 				return true;
 			}
@@ -376,8 +380,11 @@ export class VirtualMtp2 {
 					this.printLine(n, now);
 				} else if (b1 === 0x64) {
 					this.command('ESC d', now, `${n} baris`);
-					this.printLine(n * this.config.lineSpacingDots, now);
-				} else this.command(b1 === 0x33 ? 'ESC 3' : 'ESC !', now, `n=${n}`);
+					this.printLine(n * this.lineSpacingDots, now);
+				} else if (b1 === 0x33) {
+					this.lineSpacingDots = n;
+					this.command('ESC 3', now, `n=${n}`);
+				} else this.command('ESC !', now, `n=${n}`);
 				return true;
 			}
 		}

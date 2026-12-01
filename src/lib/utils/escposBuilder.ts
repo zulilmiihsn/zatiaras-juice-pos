@@ -16,8 +16,9 @@ export interface ReceiptBitmap {
 	bytes: Uint8Array;
 }
 
-/** Blank gaps of at least 1 mm are fed instead of sent as image rows. */
-const MIN_FEED_ROWS = 8;
+// Keep short gaps inside GS v 0; switching to ESC J can change the feed on some printers.
+// Only use a separate feed for gaps of at least 24 dots (about 3 mm).
+const MIN_FEED_ROWS = 24;
 
 export class EscPosBuilder {
 	private buffer: number[] = [];
@@ -121,12 +122,23 @@ export class EscPosBuilder {
 		return this;
 	}
 
-	/**
-	 * ESC J prints the pending text line and moves the paper n dots from that line's top
-	 * (1/203 inch on 203 dpi thermal heads); 255 is the most one command moves.
-	 */
+	/** ESC J: feed a blank gap, in chunks of at most 255 dots. Use LF for text lines. */
 	feedDots(dots: number): this {
 		for (let left = dots; left > 0; left -= 255) this.buffer.push(0x1b, 0x4a, Math.min(left, 255));
+		return this;
+	}
+
+	/** ESC 3 n: atur jarak baris (pitch dari atas baris ke baris berikutnya) dalam dot. */
+	lineSpacing(dots: number): this {
+		if (!Number.isInteger(dots) || dots < 0 || dots > 255)
+			throw new Error('Jarak baris struk tidak valid.');
+		this.buffer.push(0x1b, 0x33, dots);
+		return this;
+	}
+
+	/** ESC 2: kembalikan jarak baris ke bawaan printer (umumnya 30 dot). */
+	resetLineSpacing(): this {
+		this.buffer.push(0x1b, 0x32);
 		return this;
 	}
 
@@ -152,21 +164,27 @@ export function buildReceiptEscPos(bitmap: ReceiptBitmap): Uint8Array {
 	return builder.toBytes();
 }
 
-/** Struk mode teks: logo sebagai gambar kecil, isi dengan font printer, jarak baris lewat ESC J. */
+/** Struk mode teks: logo sebagai gambar kecil, isi dengan font printer, jarak baris lewat ESC 3 + LF. */
 export function buildReceiptTextEscPos(
 	blocks: ReceiptTextBlock[],
 	logo: ReceiptBitmap
 ): Uint8Array {
 	const builder = new EscPosBuilder();
+	let activePitch = -1;
 	for (const block of blocks) {
 		if (block.type === 'logo') builder.align('left').raster(logo);
 		else if (block.type === 'feed') builder.feedDots(block.dots);
 		else {
+			const pitch = ROM_CELL_HEIGHT * block.scale + TEXT_LINE_GAP;
+			if (pitch !== activePitch) {
+				builder.lineSpacing(pitch);
+				activePitch = pitch;
+			}
 			builder.align(block.align).bold(block.bold);
 			for (const run of textBlockRuns(block)) builder.scale(run.scale).text(run.text);
-			builder.feedDots(ROM_CELL_HEIGHT * block.scale + TEXT_LINE_GAP);
+			builder.feed(1);
 		}
 	}
-	builder.bold(false).scale(1).align('left').cut();
+	builder.bold(false).scale(1).align('left').resetLineSpacing().cut();
 	return builder.toBytes();
 }

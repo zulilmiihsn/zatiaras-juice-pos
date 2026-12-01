@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-// R04: rantai save tak menimpa; edit cepat konvergen tanpa 409 palsu;
+// Rantai save tak menimpa; edit cepat konvergen tanpa 409 palsu;
 // branch salah tak tercache silang.
 
 type Store = { rev: number; settings: Record<string, unknown> };

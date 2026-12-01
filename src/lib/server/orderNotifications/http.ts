@@ -1,9 +1,9 @@
 import { error, json } from '@sveltejs/kit';
 import { requireAnyRole, requireAuthSession, requireSessionBranch } from '../apiAuth';
 import type { BranchContext } from '../branchResolver';
+import { DomainError } from '../domainError';
 import type { AuthSession } from '../sessionStore';
 import type { NotificationEnv } from './repository';
-import { NotificationError } from './useCase';
 import { readJsonBody, RequestBodyError } from '../requestBody';
 
 export async function notificationResponse<T>(
@@ -24,7 +24,7 @@ export async function notificationResponse<T>(
 		return json({ ok: true, data }, { headers: { 'Cache-Control': 'no-store' } });
 	} catch (cause) {
 		event.setHeaders?.({ 'Cache-Control': 'no-store' });
-		if (cause instanceof NotificationError) throw error(cause.status, cause.message);
+		if (cause instanceof DomainError) throw error(cause.status, cause.message);
 		throw cause;
 	}
 }

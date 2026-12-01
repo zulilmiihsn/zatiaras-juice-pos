@@ -3,7 +3,7 @@ import { resepProduk } from '$lib/database/schema';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
-import { error as kitError } from '@sveltejs/kit';
+import { DomainError } from '$lib/server/domainError';
 import { finiteNumber } from '$lib/server/payloadFields';
 
 export type Database = ReturnType<typeof getDb>;
@@ -67,7 +67,7 @@ async function normalizeRecipeRows(
 			jumlah <= 0 ||
 			!RECIPE_PORSI.has(porsi)
 		) {
-			throw kitError(400, 'Resep bahan tidak valid');
+			throw new DomainError(400, 'Resep bahan tidak valid');
 		}
 		return {
 			id: typeof row.id === 'string' && row.id ? row.id : crypto.randomUUID(),
@@ -98,7 +98,7 @@ async function normalizeRecipeRows(
 		Number(owned?.bahan) !== new Set(rows.map((row) => row.bahan_id)).size ||
 		Number(owned?.produk) !== new Set(rows.map((row) => row.produk_id)).size
 	) {
-		throw kitError(400, 'Produk atau bahan resep tidak ditemukan di cabang ini');
+		throw new DomainError(400, 'Produk atau bahan resep tidak ditemukan di cabang ini');
 	}
 	return rows;
 }
@@ -118,7 +118,7 @@ export async function insertResepRows(
 		...row,
 		cabang_id: branch
 	}));
-	if (rows.length === 0) throw kitError(400, 'Resep bahan tidak valid');
+	if (rows.length === 0) throw new DomainError(400, 'Resep bahan tidak valid');
 
 	await db.insert(resepProduk).values(rows);
 	await publish(platform, branch, 'resep_produk', 'insert', {

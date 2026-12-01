@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { dev } from '$app/environment';
 import type { RequestHandler } from './$types';
-import { parseKioskSession, closeKioskSession } from '$lib/server/kioskSession';
+import { parseKioskSession, closeKioskSession } from '$lib/server/kiosk/kioskSession';
 import { deleteAuthSession } from '$lib/server/sessionStore';
 import { newCsrfToken, setCsrfCookie } from '$lib/server/csrfPolicy';
 

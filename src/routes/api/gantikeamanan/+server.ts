@@ -12,9 +12,10 @@ export const POST: RequestHandler = async ({ request, getClientAddress, locals, 
 	const requesterRole = locals.authSession?.role;
 	if (requesterRole !== 'pemilik' && requesterRole !== 'admin') {
 		return new Response(
-			JSON.stringify({ success: false, code: 'FORBIDDEN', message: 'Forbidden' }),
+			JSON.stringify({ success: false, code: 'FORBIDDEN', message: 'Akses ditolak' }),
 			{
-				status: 403
+				status: 403,
+				headers: { 'Content-Type': 'application/json' }
 			}
 		);
 	}

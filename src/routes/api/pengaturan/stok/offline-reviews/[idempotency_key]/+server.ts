@@ -1,7 +1,7 @@
 import { error as kitError, json } from '@sveltejs/kit';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { requireAnyRole, requireAuthSession, requireSessionBranch } from '$lib/server/apiAuth';
-import { resolveBranchOfflineReview } from '$lib/server/stockOfflineReview';
+import { resolveBranchOfflineReview } from '$lib/server/stock/stockOfflineReview';
 import type { RequestHandler } from './$types';
 
 const FIELDS = new Set(['branch', 'expected_revision', 'action']);
@@ -41,13 +41,6 @@ export const PUT: RequestHandler = async ({ request, platform, locals, params })
 		});
 		return json({ ok: true, data: row });
 	} catch (error) {
-		if (
-			error instanceof Error &&
-			'status' in error &&
-			typeof (error as { status?: number }).status === 'number'
-		) {
-			throw kitError((error as { status: number }).status, error.message);
-		}
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

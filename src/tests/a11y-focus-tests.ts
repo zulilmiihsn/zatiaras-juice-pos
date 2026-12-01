@@ -58,4 +58,4 @@ assert.equal(
 	false
 );
 
-console.log('a11y-focus-tests: trapFocusStep contract passed (AUD-023/054)');
+console.log('a11y-focus-tests: trapFocusStep contract passed');

@@ -103,10 +103,7 @@
 			</a>
 
 			<!-- 4. Ganti Keamanan -->
-			<a
-				href="/pengaturan/pemilik/gantikeamanan"
-				class="soft-float-card group flex flex-col justify-between p-5 text-left transition-all duration-200 hover:shadow-lg active:scale-[0.98] md:p-6"
-			>
+			<a href="/pengaturan/pemilik/gantikeamanan" class="soft-float-card group owner-menu-card">
 				<div>
 					<div
 						class="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 shadow-2xs transition-transform group-hover:scale-105 md:h-12 md:w-12"
@@ -124,10 +121,7 @@
 			</a>
 
 			<!-- 5. Riwayat Transaksi -->
-			<a
-				href="/pengaturan/pemilik/riwayat"
-				class="soft-float-card group flex flex-col justify-between p-5 text-left transition-all duration-200 hover:shadow-lg active:scale-[0.98] md:p-6"
-			>
+			<a href="/pengaturan/pemilik/riwayat" class="soft-float-card group owner-menu-card">
 				<div>
 					<div
 						class="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 shadow-2xs transition-transform group-hover:scale-105 md:h-12 md:w-12"
@@ -145,10 +139,7 @@
 			</a>
 
 			<!-- 6. Arsip Data -->
-			<a
-				href="/pengaturan/pemilik/arsip"
-				class="soft-float-card group flex flex-col justify-between p-5 text-left transition-all duration-200 hover:shadow-lg active:scale-[0.98] md:p-6"
-			>
+			<a href="/pengaturan/pemilik/arsip" class="soft-float-card group owner-menu-card">
 				<div>
 					<div
 						class="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 shadow-2xs transition-transform group-hover:scale-105 md:h-12 md:w-12"

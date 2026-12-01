@@ -2,7 +2,7 @@ import { json, error as kitError } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
 import { decodeDataCursor, parseDataLimit } from '$lib/server/dataPagination';
-import { parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
 import {
 	requirePageAccessForBranch,
 	requireSessionReadAccessForBranch
@@ -14,7 +14,6 @@ import {
 	deleteBukuKasRowForBranch,
 	deleteBukuKasByTransactionForBranch
 } from '$lib/server/services/bukuKasService';
-import { LedgerValidationError } from '$lib/server/ledgerValidation';
 import type { BranchContext } from '$lib/server/branchResolver';
 import type { RequestHandler } from './$types';
 
@@ -67,15 +66,19 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		metode: url.searchParams.get('metode')
 	};
 
-	const result = await getBukuKasListForBranch(
-		platform,
-		branch,
-		filter,
-		limit,
-		cursor,
-		cursorPagination
-	);
-	return json(result.isPage ? result.page : result.rows);
+	try {
+		const result = await getBukuKasListForBranch(
+			platform,
+			branch,
+			filter,
+			limit,
+			cursor,
+			cursorPagination
+		);
+		return json(result.isPage ? result.page : result.rows);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 function ledgerWriteRows(payload: unknown, branch: BranchContext): Record<string, unknown>[] {
@@ -108,14 +111,11 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 
 	const rows = payloadRows(ledgerWriteRows(body.payload, branch), branch);
 
-	let result;
 	try {
-		result = await insertBukuKasRowsForBranch(platform, branch, session, rows);
-	} catch (error) {
-		if (error instanceof LedgerValidationError) throw kitError(error.status, error.message);
-		throw error;
+		return json(await insertBukuKasRowsForBranch(platform, branch, session, rows));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
 	}
-	return json(result);
 };
 
 export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
@@ -135,20 +135,19 @@ export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
 		throw kitError(403, 'Branch tidak sesuai session');
 	ledgerWriteRows(body.payload, branch);
 	const rowId = String(body.where.id);
-	let result;
 	try {
-		result = await updateBukuKasRowForBranch(
-			platform,
-			branch,
-			session,
-			rowId,
-			body.payload as Record<string, unknown>
+		return json(
+			await updateBukuKasRowForBranch(
+				platform,
+				branch,
+				session,
+				rowId,
+				body.payload as Record<string, unknown>
+			)
 		);
-	} catch (error) {
-		if (error instanceof LedgerValidationError) throw kitError(error.status, error.message);
-		throw error;
+	} catch (cause) {
+		httpErrorFromDomain(cause);
 	}
-	return json(result);
 };
 
 export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
@@ -162,16 +161,14 @@ export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
 
 	await requirePageAccessForBranch(platform, branch, session, 'catat');
 
-	if (transactionId) {
-		const result = await deleteBukuKasByTransactionForBranch(
-			platform,
-			branch,
-			session,
-			transactionId
-		);
-		return json(result);
+	try {
+		if (transactionId) {
+			return json(
+				await deleteBukuKasByTransactionForBranch(platform, branch, session, transactionId)
+			);
+		}
+		return json(await deleteBukuKasRowForBranch(platform, branch, session, String(id)));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
 	}
-
-	const result = await deleteBukuKasRowForBranch(platform, branch, session, String(id));
-	return json(result);
 };

@@ -1,4 +1,5 @@
 import { fetchWithCsrfRetry } from '$lib/utils/csrf';
+import { getSession } from '$lib/services/sessionService';
 import { isStaffRole } from '$lib/utils/roles';
 import {
 	getOfflineSessionBranch,
@@ -60,12 +61,8 @@ export async function verifyNotificationSession(): Promise<NotificationScope | n
 	const capturedScope = getNotificationScope();
 	const revision = getOfflineSessionRevision();
 	const capturedContext = await readNotificationContext();
-	const response = await fetch('/api/session', {
-		credentials: 'include',
-		signal: AbortSignal.timeout(8000)
-	});
-	if (!response.ok) throw new Error('Sesi notifikasi belum dapat diperiksa.');
-	const payload = await response.json();
+	const payload = await getSession();
+	if (!payload) throw new Error('Sesi notifikasi belum dapat diperiksa.');
 	if (revision !== getOfflineSessionRevision()) return getNotificationScope();
 	const latestScope = getNotificationScope();
 	if (

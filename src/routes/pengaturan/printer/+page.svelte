@@ -2,7 +2,6 @@
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 	import HeaderBackButton from '$lib/components/shared/HeaderBackButton.svelte';
 	import DetailStrukForm, {
 		type SaveState,
@@ -11,7 +10,7 @@
 	import KoneksiPrinterPanel from '$lib/components/pengaturan/printer/KoneksiPrinterPanel.svelte';
 	import ReceiptPreview from '$lib/components/pengaturan/printer/ReceiptPreview.svelte';
 	import TampilanStrukPanel from '$lib/components/pengaturan/printer/TampilanStrukPanel.svelte';
-	import { createToastManager } from '$lib/utils/ui';
+	import { showToast } from '$lib/stores/toastState.svelte';
 	import { transactionService } from '$lib/services/transactionService';
 	import { buildSampleReceipt } from '$lib/utils/receiptPrint';
 	import { renderReceipt, type RenderedReceipt } from '$lib/utils/receiptRaster';
@@ -216,7 +215,7 @@
 		} catch (error) {
 			// Tampilan kembali ke pilihan yang benar-benar tersimpan.
 			applyPrinterConfig(getPrinterConfig());
-			toastManager.showToastNotification(
+			showToast(
 				error instanceof Error ? error.message : 'Pengaturan printer gagal disimpan.',
 				'error'
 			);
@@ -231,9 +230,9 @@
 			deviceName = result.name;
 			printerMethod = kind;
 			if (!simpanKoneksiPrinter()) return;
-			toastManager.showToastNotification(`Terhubung ke ${result.name}!`, 'success');
+			showToast(`Terhubung ke ${result.name}!`, 'success');
 		} catch (err: unknown) {
-			toastManager.showToastNotification(
+			showToast(
 				err instanceof Error
 					? err.message
 					: kind === 'bluetooth'
@@ -250,18 +249,13 @@
 		isTestingPrint = true;
 		try {
 			await testPrintUnified(printerMethod, paperSize, sampleReceipt, androidApp, printMode);
-			toastManager.showToastNotification('Perintah tes cetak terkirim!', 'success');
+			showToast('Perintah tes cetak terkirim!', 'success');
 		} catch (err: unknown) {
-			toastManager.showToastNotification(
-				err instanceof Error ? err.message : 'Gagal tes cetak.',
-				'error'
-			);
+			showToast(err instanceof Error ? err.message : 'Gagal tes cetak.', 'error');
 		} finally {
 			isTestingPrint = false;
 		}
 	}
-
-	const toastManager = createToastManager();
 
 	onMount(() => {
 		void loadPengaturan();
@@ -269,7 +263,6 @@
 
 	onDestroy(() => {
 		clearTimeout(noticeTimer);
-		toastManager.dispose();
 	});
 </script>
 
@@ -288,6 +281,7 @@
 		<div class="glass-card mb-5 flex gap-2 overflow-x-auto rounded-2xl p-1.5 shadow-md">
 			{#each TABS as tab (tab.id)}
 				<button
+					type="button"
 					class="min-w-[110px] flex-1 cursor-pointer rounded-xl px-4 py-2.5 text-xs font-bold transition-colors duration-150 md:py-3 md:text-sm {activeTab ===
 					tab.id
 						? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-xs shadow-pink-500/20'
@@ -350,12 +344,3 @@
 		{/if}
 	</div>
 </div>
-
-{#if toastManager.showToast}
-	<ToastNotification
-		show={toastManager.showToast}
-		message={toastManager.toastMessage}
-		type={toastManager.toastType}
-		position="top"
-	/>
-{/if}

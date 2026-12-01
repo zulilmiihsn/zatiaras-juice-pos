@@ -39,9 +39,7 @@
 	<!-- Header Modal Bertema Zatiaras -->
 	<div class="mb-5 flex items-center justify-between border-b border-pink-100/70 pb-3.5">
 		<div class="flex items-center gap-3">
-			<div
-				class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-200/80 bg-gradient-to-br from-pink-600 via-pink-500 to-rose-500 text-white shadow-sm shadow-pink-500/20"
-			>
+			<div class="icon-badge-gradient">
 				<SlidersHorizontal class="h-4.5 w-4.5 stroke-[2.2]" />
 			</div>
 			<div>
@@ -51,7 +49,7 @@
 		</div>
 		<button
 			type="button"
-			class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-pink-50 text-pink-500 transition-colors hover:bg-pink-100 hover:text-pink-700 active:scale-95"
+			class="btn-icon-pink"
 			onclick={() => (showFilter = false)}
 			aria-label="Tutup filter"
 		>
@@ -76,6 +74,7 @@
 		>
 			{#each [{ id: 'harian', label: 'Harian' }, { id: 'mingguan', label: 'Mingguan' }, { id: 'bulanan', label: 'Bulanan' }, { id: 'tahunan', label: 'Tahunan' }] as p}
 				<button
+					type="button"
 					class="cursor-pointer rounded-full px-4 py-2.5 text-xs font-extrabold transition-all duration-200 active:scale-95 {filterType ===
 					p.id
 						? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md ring-2 shadow-pink-500/25 ring-pink-500/20'
@@ -162,12 +161,14 @@
 	<!-- Button Actions -->
 	<div class="flex gap-2.5">
 		<button
+			type="button"
 			class="flex-1 cursor-pointer rounded-full border border-slate-200/90 bg-white py-3 text-xs font-extrabold text-slate-600 shadow-2xs transition-all duration-200 hover:bg-slate-50 active:scale-[0.98] sm:text-sm"
 			onclick={() => (showFilter = false)}
 		>
 			Batal
 		</button>
 		<button
+			type="button"
 			class="flex-1 cursor-pointer rounded-full bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 text-xs font-extrabold text-white shadow-lg shadow-pink-500/25 transition-all duration-200 hover:brightness-105 active:scale-[0.98] sm:text-sm"
 			onclick={onapply}
 		>

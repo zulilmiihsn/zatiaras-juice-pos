@@ -12,6 +12,8 @@ overrides:
   '@humanfs/node@<0.16.8': 0.16.8
   browserslist@<=4.28.6: 4.28.7
   cookie@<0.7.0: 0.7.2
+  # Pertahankan lini v7 untuk ESLint dan build PWA; 7.1.0 menutup GHSA-ghv9-86vm-4v8m.
+  cross-spawn@>=7.0.0 <7.1.0: 7.1.0
   # fast-uri dinaikkan ke 3.1.8 (GHSA-qw65-cvwx-89v3 + GHSA-58mr-gqgx-xq4g, gate audit CI).
   fast-uri@<3.1.8: 3.1.8
   # undici dinaikkan ke 7.30.1 (GHSA-xjj6-f33q-929c + GHSA-rfgv-xxqx-mfg5 + GHSA-w293-vg96-wgc3, gate audit CI).

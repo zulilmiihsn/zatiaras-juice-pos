@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { branchContext } from '../lib/server/branchResolver';
-import { signStockPolicyEpoch, verifyStockPolicyEpoch } from '../lib/server/stockPolicyEpoch';
-import { writeStockPolicy } from '../lib/server/stockPolicy';
+import { signStockPolicyEpoch, verifyStockPolicyEpoch } from '../lib/server/stock/stockPolicyEpoch';
+import { writeStockPolicy } from '../lib/server/stock/stockPolicy';
 import { signPosPricingToken } from '../lib/server/posPricingToken';
 import {
 	createStockReconciliation,
 	finalizeStockReconciliation,
 	updateStockReconciliationCounts
-} from '../lib/server/stockReconciliation';
+} from '../lib/server/stock/stockReconciliation';
 import { CheckoutUseCaseError, executeCheckout } from '../lib/server/checkout/checkoutUseCase';
 import {
 	approveCurrentReview,
 	ensurePendingReview,
 	loadOfflineReview,
 	withdrawReview
-} from '../lib/server/stockOfflineReview';
+} from '../lib/server/stock/stockOfflineReview';
 import { classifySyncFailure } from '../lib/utils/offlineQueue';
 import { MS_PER_DAY } from '../lib/constants/time';
 import { GET as CATALOG_GET } from '../routes/api/pos/catalog/+server';

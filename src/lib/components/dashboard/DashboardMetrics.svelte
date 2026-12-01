@@ -10,7 +10,7 @@
 		omzet = null as number | null,
 		modalAwal = null as number | null,
 		avgTransaksi = null as number | null,
-		jamRamai = '' as string
+		jamRamai: _jamRamai = '' as string
 	} = $props();
 </script>
 

@@ -2,7 +2,6 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import AppModal from '$lib/components/shared/AppModal.svelte';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 	import ModalSheet from '$lib/components/shared/ModalSheet.svelte';
 	import NotifModal from '$lib/components/shared/NotifModal.svelte';
 	import { formatRupiah } from '$lib/utils/currency';
@@ -82,7 +81,7 @@
 	>
 		{#if s.cart.length === 0}
 			<div
-				class="glass-card flex min-h-[50vh] flex-col items-center justify-center rounded-[24px] p-8 text-center shadow-lg"
+				class="glass-card flex min-h-[50dvh] flex-col items-center justify-center rounded-[24px] p-8 text-center shadow-lg"
 			>
 				<ShoppingBag class="mb-4 h-12 w-12 text-slate-400" />
 				<div class="mb-2 text-xl font-bold text-slate-900">Keranjang Masih Kosong</div>
@@ -242,6 +241,7 @@
 					<!-- 4. Konfirmasi & Batalkan Buttons -->
 					<div class="mt-1 flex flex-col gap-2.5">
 						<button
+							type="button"
 							class="w-full cursor-pointer rounded-full bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-4 text-base font-bold text-white shadow-xl shadow-pink-500/25 transition-all duration-200 hover:opacity-95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
 							onclick={s.handleBayar}
 							disabled={!s.canPay}
@@ -288,10 +288,12 @@
 	</div>
 	<div class="flex flex-col gap-2.5">
 		<button
+			type="button"
 			class="min-h-[46px] w-full cursor-pointer rounded-full bg-rose-500 py-3 text-sm font-bold text-white shadow-md shadow-rose-500/20 transition-all hover:bg-rose-600 active:scale-[0.98]"
 			onclick={s.confirmCancel}>Ya, Batalkan</button
 		>
 		<button
+			type="button"
 			class="min-h-[46px] w-full cursor-pointer rounded-full bg-slate-100 py-3 text-sm font-bold text-slate-600 transition-all hover:bg-slate-200 active:scale-[0.98]"
 			onclick={s.closeModal}>Tutup</button
 		>
@@ -300,12 +302,13 @@
 
 {#if s.showCashModal}
 	<ModalSheet open={s.showCashModal} title="Pembayaran Tunai" onClose={s.closeCashModal}>
-		<fieldset disabled={s.isProcessingPayment} class="pb-6 md:min-h-[60vh] md:pb-8">
+		<fieldset disabled={s.isProcessingPayment} class="pb-6 md:min-h-[60dvh] md:pb-8">
 			<div class="mb-4 text-center text-xs font-semibold text-slate-500 md:mb-6 md:text-sm">
 				Masukkan jumlah uang diterima dari pelanggan
 			</div>
 			<input
 				type="text"
+				aria-label="Jumlah uang diterima"
 				inputmode="numeric"
 				pattern="[0-9]*"
 				class="mb-3.5 w-full rounded-2xl border-2 border-pink-200/90 bg-pink-50/40 px-4 py-3 text-center text-2xl font-black text-slate-900 transition-all outline-none focus:border-pink-500 focus:bg-white focus:ring-4 focus:ring-pink-500/15 md:mb-5 md:py-4 md:text-3xl"
@@ -368,6 +371,7 @@
 					</p>
 				{/if}
 				<button
+					type="button"
 					class="min-h-[48px] w-full cursor-pointer rounded-full bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-pink-500/25 transition-all hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
 					onclick={s.finishCash}
 					disabled={s.isProcessingPayment || s.kembalian < 0 || !s.cashReceived}
@@ -387,6 +391,7 @@
 	zClass="z-alert"
 	panelClass="bg-white"
 	backdropClose={false}
+	onClose={s.closeQrisWarning}
 >
 	<div class="qris-warning-modal flex flex-col items-center gap-4 p-8 pb-6">
 		<div
@@ -410,10 +415,20 @@
 			bukti pembayaran atau aplikasi merchant sebelum melanjutkan. Aplikasi ini tidak memverifikasi
 			pembayaran QRIS.
 		</div>
-		<button
-			class="warning-btn mt-2 min-h-[46px] w-full cursor-pointer rounded-full bg-gradient-to-r from-pink-600 to-rose-500 py-3 text-sm font-bold text-white shadow-md shadow-pink-500/20 transition-all hover:brightness-105 active:scale-[0.98]"
-			onclick={s.confirmQrisChecked}>Sudah Diperiksa</button
-		>
+		<div class="mt-2 flex w-full gap-2.5">
+			<button
+				type="button"
+				disabled={s.isProcessingPayment}
+				class="min-h-[46px] flex-1 cursor-pointer rounded-full border border-slate-200 bg-white py-3 text-sm font-bold text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+				onclick={s.closeQrisWarning}>Batal</button
+			>
+			<button
+				type="button"
+				disabled={s.isProcessingPayment}
+				class="warning-btn min-h-[46px] flex-1 cursor-pointer rounded-full bg-gradient-to-r from-pink-600 to-rose-500 py-3 text-sm font-bold text-white shadow-md shadow-pink-500/20 transition-all hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+				onclick={s.confirmQrisChecked}>Sudah Diperiksa</button
+			>
+		</div>
 	</div>
 </AppModal>
 
@@ -480,6 +495,7 @@
 	</div>
 	<div class="flex w-full flex-col gap-2.5 pt-1">
 		<button
+			type="button"
 			class="min-h-[46px] w-full cursor-pointer rounded-full bg-emerald-600 py-3 text-sm font-bold text-white shadow-md shadow-emerald-600/20 transition-all hover:bg-emerald-700 active:scale-[0.98]"
 			disabled={s.isPrinting}
 			aria-busy={s.isPrinting}
@@ -487,21 +503,17 @@
 			>{s.isPrinting ? 'Mengirim struk...' : 'Cetak Struk'}</button
 		>
 		<button
+			type="button"
 			class="min-h-[46px] w-full cursor-pointer rounded-full border-2 border-pink-600 bg-white py-3 text-sm font-bold text-pink-700 transition-all hover:bg-pink-50 active:scale-[0.98]"
 			onclick={s.handleGoToAntrean}>Lihat Antrean</button
 		>
 		<button
+			type="button"
 			class="min-h-[46px] w-full cursor-pointer rounded-full bg-gradient-to-r from-pink-600 to-rose-500 py-3 text-sm font-bold text-white shadow-md shadow-pink-500/20 transition-all hover:brightness-105 active:scale-[0.98]"
 			onclick={s.handleBackToKasir}>Kembali ke Kasir</button
 		>
 	</div>
 </AppModal>
-
-<ToastNotification
-	show={s.toastManager.showToast}
-	message={s.toastManager.toastMessage}
-	type={s.toastManager.toastType}
-/>
 
 <NotifModal
 	show={s.showNotifModal}

@@ -7,7 +7,7 @@ import { parse } from 'svelte/compiler';
  * dan dijalankan langsung untuk melihat angka + lokasi:
  *   node scripts/frontend-consistency.mjs [--details] [--json]
  * Tiap metrik = jumlah pelanggaran satu pola; target akhir hampir semuanya 0.
- * Daftar kartu dan resep perbaikan ada di docs/FRONTEND-CONSISTENCY.md.
+ * Daftar kartu dan resep perbaikan historis ada di docs/archive/FRONTEND-CONSISTENCY.md.
  */
 
 const ROOT = process.cwd();

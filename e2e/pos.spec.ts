@@ -1,22 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { ownerUsernameForTest } from './helpers';
-
-function readUatPassword(): string {
-	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
-	if (!existsSync('.env')) throw new Error('UAT_PASSWORD tidak tersedia');
-	const password = readFileSync('.env', 'utf8')
-		.split(/\r?\n/)
-		.find((line) => line.startsWith('UAT_PASSWORD='))
-		?.slice('UAT_PASSWORD='.length)
-		.trim();
-	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
-	return password;
-}
-
-async function loginAsOwner(page: Page) {
-	return loginAs(page, ownerUsernameForTest(test.info().title));
-}
+import { loginAsOwner, readUatPassword } from './helpers';
 
 async function loginAs(page: Page, username: string) {
 	await page.goto('/login');
@@ -505,14 +488,14 @@ for (const viewport of [
 				.click({ noWaitAfter: true });
 			// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
 			await page.waitForTimeout(500);
-			expect(historyDetailRequests).toBe(
-				0,
+			expect(
+				historyDetailRequests,
 				'snapshot reprint must not query current transaction details'
-			);
-			expect(currentSettingsRequests).toBe(
-				settingsRequestsBeforePrint,
+			).toBe(0);
+			expect(
+				currentSettingsRequests,
 				'history reprint must not fetch additional receipt settings'
-			);
+			).toBe(settingsRequestsBeforePrint);
 		} finally {
 			if (transactionId) await cleanupTransaction(page, transactionId);
 		}
