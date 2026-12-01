@@ -129,37 +129,28 @@ export async function insertBukuKasRows(
 	// Validasi seluruh batch sebelum tulis apa pun: satu baris invalid
 	// menolak seluruh batch tanpa mutasi. Tanpa fallback 0.
 	const validRows = validateManualLedgerRows(rows);
+	if (new Set(validRows.map((row) => row.id)).size !== validRows.length)
+		throw new DomainError(409, 'ID catatan kas tidak boleh berulang dalam satu pengiriman.');
 
-	// Dedup by id
-	const newRows: Array<Record<string, unknown>> = [];
-	for (const row of validRows) {
-		const existing = await rawDb
-			.prepare('SELECT id FROM buku_kas WHERE cabang_id = ? AND id = ? LIMIT 1')
-			.bind(branch, String(row.id))
-			.first();
-		if (!existing) newRows.push(row);
-	}
-	if (newRows.length === 0) {
-		return { ok: true, data: validRows, duplicate: true };
-	}
+	// Let the unique index arbitrate simultaneous retries; other constraints still reject the batch.
+	const inserted = await db
+		.insert(bukuKas)
+		.values(
+			(validRows as (typeof bukuKas.$inferInsert)[]).map((row) => ({ ...row, cabang_id: branch }))
+		)
+		.onConflictDoNothing({ target: [bukuKas.cabang_id, bukuKas.id] })
+		.returning({ id: bukuKas.id, transaction_id: bukuKas.transaction_id });
+	const first = inserted[0];
+	if (!first) return { ok: true, data: validRows, duplicate: true };
 
-	await db.insert(bukuKas).values(newRows as (typeof bukuKas.$inferInsert)[]);
 	await publish(platform, branch, 'buku_kas', 'insert', {
-		id: newRows[0]?.id as string | undefined,
-		transaction_id: newRows[0]?.transaction_id as string | undefined
+		id: first.id,
+		transaction_id: first.transaction_id ?? undefined
 	});
-	await auditDataChange(
-		rawDb,
-		branch,
-		session,
-		'buku_kas',
-		'insert',
-		newRows[0]?.id as string | number | null | undefined,
-		{
-			count: newRows.length,
-			transaction_id: newRows[0]?.transaction_id
-		}
-	);
+	await auditDataChange(rawDb, branch, session, 'buku_kas', 'insert', first.id, {
+		count: inserted.length,
+		transaction_id: first.transaction_id
+	});
 	return { ok: true, data: validRows };
 }
 

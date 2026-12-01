@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { POST, PATCH } from '../routes/api/buku-kas/+server';
 import { createTestD1 } from './helpers/testD1';
 import { normalizeCost } from '$lib/utils/currency';
+import { branchContext } from '$lib/server/branchResolver';
+import { insertBukuKasRowsForBranch } from '$lib/server/services/bukuKasService';
 import {
 	LedgerValidationError,
 	validateLedgerNominal,
@@ -286,6 +288,68 @@ try {
 			)?.n,
 			1
 		);
+	});
+	await test('concurrent first writes with the same manual-ledger ID acknowledge one insert and one duplicate', async () => {
+		const id = 'concurrent-manual-insert';
+		const row = validRow({ id, cabang_id: 'samarinda', nominal: '25000.6' });
+		const insert = () =>
+			insertBukuKasRowsForBranch(
+				platform,
+				branchContext('samarinda'),
+				session as App.Locals['authSession'],
+				[{ ...row }]
+			);
+		const replies = await Promise.all([insert(), insert()]);
+		assert.equal(replies.filter((reply) => reply.duplicate === true).length, 1);
+		assert.ok(replies.every((reply) => reply.data[0]?.nominal === 25001));
+		assert.equal(
+			(
+				await db
+					.prepare('SELECT COUNT(*) AS n FROM buku_kas WHERE cabang_id=? AND id=?')
+					.bind('samarinda', id)
+					.first<{ n: number }>()
+			)?.n,
+			1
+		);
+		assert.equal(
+			(
+				await db
+					.prepare(
+						"SELECT COUNT(*) AS n FROM audit_logs WHERE cabang_id=? AND action='buku_kas.insert' AND entity_id=?"
+					)
+					.bind('samarinda', id)
+					.first<{ n: number }>()
+			)?.n,
+			1
+		);
+	});
+	await test('manual ledger insert skips same-branch duplicates without suppressing foreign ID conflicts', async () => {
+		const existing = validRow({ id: 'mixed-existing' });
+		await write('POST', { payload: existing });
+		const next = await write('POST', { payload: [existing, validRow({ id: 'mixed-new' })] });
+		assert.equal((await next.json()).duplicate, undefined);
+		const repeated = validRow({ id: 'ambiguous-batch-id' });
+		const beforeRepeated = await snapshot();
+		await assert.rejects(
+			write('POST', { payload: [repeated, { ...repeated, nominal: 500 }] }),
+			hasStatus(409)
+		);
+		assert.deepEqual(await snapshot(), beforeRepeated);
+		const foreign = 'foreign-owned-manual-id';
+		await db
+			.prepare(
+				`INSERT INTO buku_kas(id,cabang_id,waktu,sumber,tipe,jenis,nominal)
+			VALUES(?,'berau','2026-10-05T00:00:00.000Z','catat','in','lainnya',500)`
+			)
+			.bind(foreign)
+			.run();
+		const before = await snapshot();
+		await assert.rejects(
+			write('POST', {
+				payload: [validRow({ id: 'foreign-conflict-head' }), validRow({ id: foreign })]
+			})
+		);
+		assert.deepEqual(await snapshot(), before);
 	});
 	await test('PATCH invalid domain and known scope conflicts cannot bypass canonical validation or revision', async () => {
 		await db
