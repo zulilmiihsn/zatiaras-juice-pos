@@ -107,6 +107,7 @@ export async function readKioskSession(
 		return null;
 	return {
 		username: data.username,
+		userId: data.userId,
 		branch: session.branch,
 		expiresAt: data.expiresAt,
 		scope: 'operasional' as const,

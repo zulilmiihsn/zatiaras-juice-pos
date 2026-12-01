@@ -129,6 +129,7 @@ export async function exerciseKioskBrowser({
 			await page.getByPlaceholder('Masukkan password').fill(password);
 			await page.getByRole('button', { name: 'Masuk', exact: true }).click();
 			await expect(page).toHaveURL(origin + '/');
+			expect((await page.request.get(origin + '/api/pos/kiosk')).status()).toBe(401);
 			let mode = { shift: 'closed', pending: 2, paused: false };
 			await page.route('**/api/perangkat-kasir', (route) =>
 				route.request().method() === 'GET' ? route.fulfill({ json: mode }) : route.continue()
@@ -221,6 +222,19 @@ export async function exerciseKioskBrowser({
 		).toBe(true);
 		await expect(pages[0].getByText(/Kios sudah buka/)).toBeVisible();
 		await pages[1].reload();
+		const endpoint = origin + '/api/pos/kiosk';
+		const bootstrap = await pages[0].request.get(endpoint);
+		expect(bootstrap.status()).toBe(200);
+		expect(bootstrap.headers()['cache-control']).toContain('no-store');
+		const session = await bootstrap.json();
+		expect(session).toMatchObject({
+			branch,
+			userId: expect.any(String),
+			shiftStatus: { state: 'open' }
+		});
+		expect(session.products).toEqual(
+			expect.arrayContaining([expect.objectContaining({ id: 'juice' })])
+		);
 		const orderNumbers = await Promise.all(
 			pages.map(async (page) => {
 				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
@@ -236,6 +250,42 @@ export async function exerciseKioskBrowser({
 			})
 		);
 		expect(new Set(orderNumbers).size).toBe(2);
+		const csrf = (await (await pages[0].request.get(origin + '/api/csrf')).json()).token;
+		const receipt = pages[0].getByRole('region', { name: 'Struk kios' });
+		const id = (await receipt.getByText(/^ID:/).textContent()).slice(4).trim();
+		const data = {
+			id,
+			shiftId: session.shiftStatus.id,
+			payment: 'tunai',
+			cash: 12000,
+			lines: [{ productId: 'juice', qty: 1, unitPrice: 10000, portion: 'reguler', addOnIds: [] }]
+		};
+		const send = (body, protect = true) =>
+			pages[0].request.post(endpoint, {
+				headers: protect ? { 'x-csrf-token': csrf } : {},
+				data: body
+			});
+		expect((await send(data, false)).status()).toBe(403);
+		expect(
+			(await send({ ...data, branch: branch === 'berau' ? 'samarinda' : 'berau' })).status()
+		).toBe(400);
+		expect((await send({ ...data, cash: 13000 })).status()).toBe(409);
+		expect(
+			(await send({ ...data, id: 'stale-shift-sale', shiftId: 'different-shift' })).status()
+		).toBe(409);
+		const replay = await send(data);
+		expect(replay.status()).toBe(200);
+		expect(await replay.json()).toMatchObject({
+			receiptId: id,
+			orderNumber: Number(orderNumbers[0].split(':')[1]),
+			receipt: { total_amount: 10000, change: 2000 }
+		});
+		const noSession = await browser.newPage();
+		try {
+			expect((await noSession.request.get(endpoint)).status()).toBe(401);
+		} finally {
+			await noSession.context().close();
+		}
 		await pages[1].getByRole('checkbox', { name: /menutup shift/ }).check();
 		await pages[1].getByLabel('PIN toko').fill('9876');
 		await pages[1].getByRole('button', { name: 'Tutup Toko', exact: true }).click();
