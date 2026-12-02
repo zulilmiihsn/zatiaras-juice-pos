@@ -27,6 +27,15 @@ artefak yang sama. ID deployment saja belum membuktikan propagasi. Workflow menu
 secara terbatas sampai login publik merujuk aset rilis dan hash semua aset entry cocok;
 jika tidak, Pages kembali ke deployment sebelumnya.
 
+Mode aplikasi saat shift aktif adalah
+`branch_production_candidate=rolling:<ID CI baseline>:<ID run Deploy rolling staging>`
+untuk target yang sama. Jalankan `dry_run=true` lebih dulu. Kandidat harus lulus CI,
+latihan staging untuk pasangan versi yang sama, dan verifikasi operator; pastikan
+backup aktif yang sudah diverifikasi tersedia dan minta persetujuan rilis produksi.
+Mode ini tidak menjalankan migrasi, cutover, atau restore. Baseline tanpa tag SHA
+Worker dan probe readiness tetap harus diperbarui sekali melalui jalur shift tertutup.
+Perhatikan batas retensi aset dan rollback di [ADR 0008](adr/0008-rilis-saat-shift-aktif.md).
+
 Pilihan workflow satu akun `production` dan `staging`, package command deploy/setup
 legacy, serta restore/migrasi/rollback/wipe remote berbasis binding legacy ditolak pada
 branch rilis ini. Jangan memanggil Wrangler secara langsung untuk melewati pengaman.

@@ -67,13 +67,9 @@ on:
         type: boolean
         default: false
       branch_production_candidate:
-        description: 'Backend produksi: true untuk kandidat tertutup, refresh untuk update backend aktif saja'
-        type: choice
+        description: 'true: cutover tertutup; refresh: Worker dengan shift tutup; rolling:<CI baseline>:<run staging>: Worker + Pages saat buka'
+        type: string
         default: 'false'
-        options:
-          - 'false'
-          - 'true'
-          - refresh
       branch_production_pages_paused:
         description: 'Pages produksi: true untuk cutover tertutup, refresh untuk sinkron aset saat kasir buka'
         type: choice
@@ -178,6 +174,9 @@ jobs:
           case "$BRANCH_PRODUCTION_CANDIDATE" in
             false) ;;
             true|refresh) branch_modes=$((branch_modes + 1)) ;;
+            rolling:*)
+              [[ "$BRANCH_PRODUCTION_CANDIDATE" =~ ^rolling:[0-9]{1,16}:[0-9]{1,16}$ ]] || exit 1
+              branch_modes=$((branch_modes + 1)) ;;
             *) exit 1 ;;
           esac
           case "$BRANCH_PRODUCTION_STORAGE_MODE" in
@@ -218,6 +217,7 @@ jobs:
           # atau ref staging terpilih, lalu buktikan HEAD = SHA rilis;
           # manifest verify mengunci sisanya.
           ref: ${{ env.RELEASE_SOURCE_REF }}
+          fetch-depth: ${{ startsWith(inputs.branch_production_candidate, 'rolling:') && '0' || '1' }}
 
       - name: Assert Release SHA
         run: |
@@ -243,10 +243,28 @@ jobs:
       - name: Verify Artifact Provenance
         run: node scripts/preflight-release.mjs --verify-only
 
+      - name: Setup pinned Node.js for rolling preflight
+        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+
+      - name: Verify rolling baseline and staging proof without contacting Cloudflare
+        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKEND_MODE: ${{ inputs.branch_production_candidate }}
+        run: |
+          node scripts/fetch-rolling-evidence.mjs
+
+      - name: Compare rolling release artifacts (read-only)
+        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        run: node scripts/production-rolling-evidence.mjs --verify-only
+
   deploy:
     name: Deploy to ${{ inputs.target }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ startsWith(inputs.branch_production_candidate, 'rolling:') && 35 || 15 }}
     needs: [verify]
     if: inputs.dry_run == 'false'
     environment: ${{ inputs.target }}
@@ -261,6 +279,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           ref: ${{ env.RELEASE_SOURCE_REF }}
+          fetch-depth: ${{ startsWith(inputs.branch_production_candidate, 'rolling:') && '0' || '1' }}
 
       - name: Assert Release SHA
         run: |
@@ -290,20 +309,13 @@ jobs:
       - name: Verify Artifact Provenance
         run: node scripts/preflight-release.mjs --verify-only
 
-      - name: Download previous staging artifact for rolling rehearsal
-        if: startsWith(inputs.branch_route_drill, 'rolling:')
+      - name: Download verified rolling baseline and required staging proof
+        if: startsWith(inputs.branch_route_drill, 'rolling:') || startsWith(inputs.branch_production_candidate, 'rolling:')
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH_ROUTE_DRILL: ${{ inputs.branch_route_drill }}
-        run: |
-          previous_ci_run="${BRANCH_ROUTE_DRILL#rolling:}"
-          [[ "$previous_ci_run" =~ ^[0-9]+$ ]]
-          metadata="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$previous_ci_run" --jq '[.head_sha, .conclusion, .path, .head_branch] | @tsv')"
-          IFS=$'\t' read -r previous_sha conclusion workflow branch <<< "$metadata"
-          [[ "$previous_sha" =~ ^[0-9a-f]{40}$ && "$previous_sha" != "$RELEASE_COMMIT_SHA" ]]
-          [[ "$conclusion" == success && "$workflow" == .github/workflows/ci.yml && "$branch" == release/branch-account-staging ]]
-          gh run download "$previous_ci_run" --repo "$GITHUB_REPOSITORY" --name "release-$previous_sha" --dir "$RUNNER_TEMP/zpos-staging-previous-release"
-          printf 'ZPOS_STAGING_ROLLING_PREVIOUS_SHA=%s\n' "$previous_sha" >> "$GITHUB_ENV"
+          BACKEND_MODE: ${{ inputs.branch_production_candidate }}
+        run: node scripts/fetch-rolling-evidence.mjs
 
       - name: Deploy isolated branch account staging
         if: inputs.target == 'branch-account-staging' && !inputs.branch_smoke && !inputs.branch_restore && !inputs.branch_r2_check && !inputs.branch_r2_prepare && !inputs.branch_r2_smoke && !inputs.branch_maintenance_check && !inputs.branch_backup_readiness_check && !inputs.branch_schema_check && !inputs.branch_production_d1_prepare && !inputs.branch_production_d1_check && inputs.branch_production_candidate == 'false' && !inputs.branch_production_connect_paused && !inputs.branch_production_operational_prep && inputs.branch_activation_ack == '' && inputs.branch_public_open_ack == '' && inputs.branch_production_pages_paused == 'false' && !inputs.branch_production_storage_readonly && inputs.branch_production_storage_writes == 'false' && !inputs.branch_cutover_preflight && inputs.branch_route_drill != 'true'
@@ -314,6 +326,14 @@ jobs:
           BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
           BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
         run: node scripts/deploy-branch-account-staging.mjs
+
+      - name: Record verified staging rolling release pair
+        if: startsWith(inputs.branch_route_drill, 'rolling:')
+        uses: actions/upload-artifact@v5
+        with:
+          name: rolling-staging-proof-${{ inputs.sha }}
+          path: ${{ runner.temp }}/zpos-rolling-staging-proof.json
+          if-no-files-found: error
 
       - name: Smoke test isolated branch account staging
         if: inputs.target == 'branch-account-staging' && inputs.branch_smoke
@@ -427,6 +447,16 @@ jobs:
           if [[ "$BRANCH_ACTIVATION_ACK" == STOCK_AND_CUTOFF_CONFIRMED ]]; then args+=(--activate-closed); fi
           if [[ "$BRANCH_PUBLIC_OPEN_ACK" == ACTIVATION_STOCK_CUTOFF_CONFIRMED ]]; then args+=(--serve-operational); fi
           node scripts/deploy-branch-production-candidate.mjs "${args[@]}"
+
+      - name: Roll production Workers and Pages with both client versions retained
+        if: inputs.target == 'branch-account-staging' && startsWith(inputs.branch_production_candidate, 'rolling:')
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_PRODUCTION_PREP_KEY: ${{ secrets.BRANCH_PRODUCTION_PREP_KEY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/deploy-branch-production-candidate.mjs --rolling-live
 
       - name: Deploy the production Pages gateway after backend verification
         if: inputs.target == 'branch-account-staging' && (inputs.branch_production_pages_paused == 'true' || inputs.branch_production_pages_paused == 'refresh' || inputs.branch_public_open_ack != '')

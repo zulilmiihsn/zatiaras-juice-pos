@@ -1,6 +1,6 @@
 # ADR 0008: Rilis aplikasi saat shift aktif
 
-**Status:** Usulan; belum diaktifkan untuk produksi.
+**Status:** Workflow terpadu tersedia untuk verifikasi; belum pernah dijalankan di produksi.
 
 ## Masalah
 
@@ -76,8 +76,8 @@ aktif cocok dengan baseline. Jika pengalihan atau pemeriksaan gagal, rollback
 berjalan terbalik dan hanya menyasar versi kandidat yang dibuat oleh rilis itu;
 versi asing atau hasil yang belum pasti memerlukan pemeriksaan operator. Tes
 failure injection mencakup kegagalan pemeriksaan, respons hilang sebelum atau
-sesudah perpindahan, dan perubahan versi dari luar. Pengaman ini belum menyatukan
-rollback Worker dan Pages dan tidak melonggarkan gate shift tertutup pada `refresh`.
+sesudah perpindahan, dan perubahan versi dari luar. Pengaman ini juga dipakai saat tahap akhir Pages gagal. Gate shift tertutup pada
+`refresh` tetap sama.
 
 `branch_route_drill=true` menjalankan latihan routing dan rollback di Cloudflare
 pada Worker dan Pages sintetis sementara. Jika probe Worker kedua ditolak, dua
@@ -86,6 +86,25 @@ harus tetap menyajikan file kedua versi. Tes kemudian beralih ke shell Pages bar
 lalu mengembalikan shell lama yang masih membawa kedua aset. Proyek dan Worker
 sementara dibersihkan; tidak ada binding data toko dalam latihan ini.
 
-Probe baca-saja tersedia di branch pengembangan, tetapi bukan izin deploy.
-Versi produksi yang belum mendukung probe perlu transisi awal melalui jalur rilis
-tertutup yang sudah terverifikasi. Tidak ada perubahan pada prosedur backup produksi.
+### Workflow produksi terpadu
+
+Untuk rilis aplikasi yang kompatibel, `branch_production_candidate=rolling:<ID CI
+baseline>:<ID run Deploy rolling staging>` memilih mode Worker + Pages. Mode
+staging harus menerbitkan bukti untuk pasangan SHA baseline dan kandidat yang sama.
+`dry_run=true` memverifikasi kedua artefak dan bukti staging tanpa menghubungi
+Cloudflare. Uji browser staging dan persetujuan rilis produksi tetap diperlukan.
+
+Sebelum menyentuh trafik, Worker harus memakai tag SHA baseline, Pages harus
+menunjuk baseline yang sama, probe koordinator harus sehat, dan skema/config tetap
+sama. Upload versi Worker belum mengalihkan trafik. Setelah Pages menyajikan kedua
+aset dengan shell lama, workflow memeriksa ID Pages persiapan dan hash entry
+kandidat sebelum mengganti tiap Worker. Jika finalisasi gagal, Pages kembali ke
+shell persiapan dengan kedua aset dan Worker dipulihkan ke versi awal yang diketahui.
+Versi atau deployment yang tidak dimiliki percobaan ini tidak ditimpa.
+
+Versi produksi yang belum memiliki probe dan tag memerlukan transisi awal melalui
+jalur shift tertutup. Jangan ulang rolling pada Pages yang masih ditandai dari
+percobaan rolling sebelumnya. Setelah versi lama tidak dipakai dan shift tutup,
+gunakan jalur refresh terverifikasi untuk menyiapkan baseline lagi. Jika runner
+terhenti, cek ID Pages dan versi setiap Worker dari summary sebelum tindakan manual.
+Backup tetap mengikuti runbook; jangan restore D1 untuk membatalkan perubahan kode.

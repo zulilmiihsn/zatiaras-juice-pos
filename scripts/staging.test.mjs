@@ -18,10 +18,11 @@ import { buildBranchProductionCandidateConfigs } from './branch-production-candi
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
 import { rolloutWorkerVersions, soleWorkerVersion } from './rolling-worker-versions.mjs';
 import { exerciseRollingPages } from './test-fixtures/rolling-pages-staging.mjs';
+import { assertRollingReleaseEvidence } from './production-rolling-evidence.mjs';
 import {
 	immutableAssetHash,
 	immutablePageAssets,
-	retainPreviousImmutableAssets,
+	mergeVerifiedImmutableAssets,
 	waitForPublicPagesAssets
 } from './pages-release-assets.mjs';
 
@@ -42,6 +43,51 @@ test('Deploy stays within the GitHub manual dispatch input limit', () => {
 	assert.ok(
 		fields.length > 0 && fields.length <= 25,
 		`GitHub dispatch tidak menerima ${fields.length} input`
+	);
+});
+
+test('production rolling requires staging proof for the exact artifact pair and unchanged schema', () => {
+	const previous = 'a'.repeat(40);
+	const candidate = 'b'.repeat(40);
+	const manifest = {
+		schema: 2,
+		artifact_root: '.svelte-kit/cloudflare',
+		config_checksums: { config: 'a' },
+		migration_checksums: { schema: 'b' }
+	};
+	const before = { ...manifest, commit_sha: previous };
+	const next = { ...manifest, commit_sha: candidate };
+	const proof = { schema: 1, target: 'branch-account-staging', previous, candidate };
+	const expected = { previous, candidate };
+	assert.doesNotThrow(() => assertRollingReleaseEvidence(before, next, proof, expected));
+	for (const wrong of [
+		{ ...proof, previous: 'c'.repeat(40) },
+		{ ...proof, candidate: previous },
+		{ ...proof, target: 'production' }
+	])
+		assert.throws(
+			() => assertRollingReleaseEvidence(before, next, wrong, expected),
+			/pasangan versi/
+		);
+	assert.throws(
+		() =>
+			assertRollingReleaseEvidence(
+				before,
+				{ ...next, migration_checksums: { schema: 'c' } },
+				proof,
+				expected
+			),
+		/skema/
+	);
+	assert.throws(
+		() =>
+			assertRollingReleaseEvidence(
+				before,
+				{ ...next, config_checksums: { config: 'c' } },
+				proof,
+				expected
+			),
+		/konfigurasi/
 	);
 });
 
@@ -166,6 +212,35 @@ await test('Worker rollout rolls back only its own versions and stops before cha
 			);
 		});
 	}
+});
+
+await test('a failed final Pages publish rolls back all promoted Worker versions', async () => {
+	const plan = ['samarinda', 'balikpapan', 'berau'].map((branch, i) => ({
+		branch,
+		before: `00000000-0000-4000-8000-${i + 1}00000000000`,
+		next: `00000000-0000-4000-8000-${i + 4}00000000000`
+	}));
+	const activeVersions = new Map(plan.map(({ branch, before }) => [branch, before]));
+	const writes = [];
+	await assert.rejects(
+		rolloutWorkerVersions(plan, {
+			active: async ({ branch }) => activeVersions.get(branch),
+			promote: async ({ branch }, version) => {
+				writes.push([branch, version]);
+				activeVersions.set(branch, version);
+			},
+			verify: async ({ branch }, version) => assert.equal(activeVersions.get(branch), version),
+			finalize: async () => {
+				for (const { branch, next } of plan) assert.equal(activeVersions.get(branch), next);
+				throw Error('Pages gagal, shell persiapan tetap tersedia');
+			}
+		}),
+		/Pages gagal/
+	);
+	assert.deepEqual(writes, [
+		...plan.map(({ branch, next }) => [branch, next]),
+		...plan.toReversed().map(({ branch, before }) => [branch, before])
+	]);
 });
 
 await test('Pages staging never moves the Worker if the project cannot be safely claimed', async (t) => {
@@ -308,9 +383,15 @@ await test('Pages waits for public login and assets to converge after canonical 
 					headers: { 'x-zpos-gateway': 'branch-open' }
 				})
 			: asset();
-	const verify = (delays) =>
-		waitForPublicPagesAssets(fetchPublic, hashes, async () => current, delays);
+	const verify = (delays, expectedLoginEntry) =>
+		waitForPublicPagesAssets(fetchPublic, hashes, async () => current, {
+			delays,
+			expectedLoginEntry
+		});
 	await assert.rejects(verify([0]), /Login publik belum merujuk aset rilis/);
+	hashes.set(html, immutableAssetHash(expected));
+	await assert.rejects(verify([0], app), /Login publik belum memakai versi yang diminta/);
+	hashes.delete(html);
 	html = app;
 	await assert.rejects(verify([0, 0]), /Aset publik tidak tersedia/);
 	let attempts = 0;
@@ -350,7 +431,7 @@ await test('Pages retains both immutable builds without copying mutable files or
 			[shared]: immutableAssetHash(sharedBytes),
 			'service-worker.js': immutableAssetHash(Buffer.from('old worker'))
 		};
-		const retain = (hashes = files) => retainPreviousImmutableAssets(oldRoot, newRoot, hashes);
+		const retain = (hashes = files) => mergeVerifiedImmutableAssets(oldRoot, newRoot, hashes);
 		await retain();
 		assert.deepEqual(await readFile(join(newRoot, oldApp)), oldBytes);
 		assert.deepEqual(await readFile(join(newRoot, shared)), sharedBytes);

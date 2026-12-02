@@ -11,6 +11,14 @@ export function immutableAssetHash(bytes) {
 		.digest('hex');
 }
 
+export function applicationEntrypoint(files) {
+	const paths = Object.keys(files).filter((file) =>
+		/^_app\/immutable\/entry\/app\.[\w-]+\.js$/.test(file)
+	);
+	assert.equal(paths.length, 1, 'Artefak harus memuat tepat satu entry aplikasi');
+	return `/${paths[0]}`;
+}
+
 /** Read immutable JS/CSS entrypoints from SvelteKit's SSR response. */
 export function immutablePageAssets(html) {
 	const paths = [
@@ -25,8 +33,8 @@ export function immutablePageAssets(html) {
 	return paths.sort();
 }
 
-/** Merge only previous immutable assets into a fresh, owned Pages staging directory. */
-export async function retainPreviousImmutableAssets(previousRoot, stagingRoot, previousHashes) {
+/** Merge the other release's immutable assets into a fresh, owned Pages staging directory. */
+export async function mergeVerifiedImmutableAssets(previousRoot, stagingRoot, previousHashes) {
 	const prefix = '_app/immutable/';
 	const entries = Object.entries(previousHashes).filter(([file]) => file.startsWith(prefix));
 	assert.ok(
@@ -75,7 +83,7 @@ export async function waitForPublicPagesAssets(
 	fetchPublic,
 	assetHashes,
 	isExpectedDeployment,
-	delays = [0, 2000, 4000, 8000, 16_000, 20_000, 20_000]
+	{ delays = [0, 2000, 4000, 8000, 16_000, 20_000, 20_000], expectedLoginEntry } = {}
 ) {
 	assert.ok(delays.length, 'Verifikasi aset memerlukan minimal satu percobaan');
 	let lastFailure;
@@ -88,10 +96,16 @@ export async function waitForPublicPagesAssets(
 				await login.body?.cancel();
 				throw Error('Login publik Pages belum siap');
 			}
+			const links = immutablePageAssets(await login.text());
 			assert.ok(
-				immutablePageAssets(await login.text()).every((path) => assetHashes.has(path)),
+				links.every((path) => assetHashes.has(path)),
 				'Login publik belum merujuk aset rilis'
 			);
+			if (expectedLoginEntry)
+				assert.ok(
+					links.includes(expectedLoginEntry),
+					'Login publik belum memakai versi yang diminta'
+				);
 			for (const [asset, sha256] of assetHashes) {
 				const response = await fetchPublic(asset);
 				if (response.status !== 200) {

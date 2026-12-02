@@ -13,7 +13,7 @@ import { snapshotBuiltAssets, verifyBuiltSnapshot } from './test-fixtures/compil
 import {
 	immutableAssetHash,
 	immutablePageAssets,
-	retainPreviousImmutableAssets
+	mergeVerifiedImmutableAssets
 } from './pages-release-assets.mjs';
 import { wranglerInvocation } from './wrangler-cli.mjs';
 import {
@@ -101,7 +101,7 @@ async function prepareRollingFixture(candidateAssets) {
 	const app = join(previousBuildCopy, manifest.artifact_root);
 	const previousAssets = join(fixtures, 'previous-assets');
 	await snapshotBuiltAssets(app, previousAssets);
-	const retained = await retainPreviousImmutableAssets(app, candidateAssets, manifest.files);
+	const retained = await mergeVerifiedImmutableAssets(app, candidateAssets, manifest.files);
 
 	// Reuse the fixture's real branch adapter around the previous CI-built app, but never point it at remote bindings.
 	const entry = 'branch-account-worker.mjs';

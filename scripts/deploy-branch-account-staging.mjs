@@ -8,7 +8,7 @@ import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
 import { wrangler } from './deploy-branch-worker-cli.mjs';
 import { deployBranchStagingPages } from './deploy-branch-staging-pages.mjs';
-import { immutableAssetHash, retainPreviousImmutableAssets } from './pages-release-assets.mjs';
+import { immutableAssetHash, mergeVerifiedImmutableAssets } from './pages-release-assets.mjs';
 import {
 	ARTIFACT_ROOT,
 	MANIFEST_PATH,
@@ -102,7 +102,7 @@ try {
 			nextManifest.migration_checksums,
 			'Latihan rolling tidak mengubah skema'
 		);
-		const retained = await retainPreviousImmutableAssets(
+		const retained = await mergeVerifiedImmutableAssets(
 			join(oldRoot, ARTIFACT_ROOT),
 			publicAssets,
 			oldManifest.files
@@ -273,6 +273,19 @@ try {
 		if (reachable) break;
 	}
 	if (!reachable) throw new Error('Login, CSRF, aset, atau redirect staging belum terverifikasi.');
+	if (previousSha) {
+		await verifyEntryHashes(entryHashes);
+		await writeFile(
+			join(process.env.RUNNER_TEMP, 'zpos-rolling-staging-proof.json'),
+			JSON.stringify({
+				schema: 1,
+				target: 'branch-account-staging',
+				previous: previousSha,
+				candidate: process.env.RELEASE_COMMIT_SHA
+			}),
+			{ flag: 'wx', mode: 0o600 }
+		);
+	}
 	console.log(`Staging: ${origin}/login (login, CSRF, aset, dan redirect terverifikasi)`);
 } finally {
 	await rm(temporary, { recursive: true, force: true });

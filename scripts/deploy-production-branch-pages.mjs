@@ -20,10 +20,13 @@ import {
 import { wrangler, wranglerPages } from './deploy-branch-worker-cli.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
 import {
+	applicationEntrypoint,
 	immutableAssetHash,
 	immutablePageAssets,
+	mergeVerifiedImmutableAssets,
 	waitForPublicPagesAssets
 } from './pages-release-assets.mjs';
+import { ARTIFACT_ROOT, MANIFEST_PATH, readManifest } from './preflight-release.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
@@ -48,16 +51,78 @@ const token = process.env.BRANCH_CF_TOKEN_SAMARINDA;
 assert.ok(token);
 const name = 'zatiaraspos';
 const connectionPath = '/internal/cutover/connection';
+const livePath = '/internal/release/readiness';
 const probeKey = derive(`candidate-pages-probe:${sha}`);
-const refreshAssets = process.argv.includes('--refresh-assets');
+const rollingPhase =
+	process.argv[2] === '--prepare-rolling'
+		? 'prepare'
+		: process.argv[2] === '--finish-rolling'
+			? 'finish'
+			: null;
+const refreshAssets = rollingPhase !== null || process.argv.includes('--refresh-assets');
 const openPublic = process.argv.includes('--open-public');
-if (refreshAssets) assert.deepEqual(process.argv.slice(2), ['--refresh-assets']);
+if (refreshAssets)
+	assert.deepEqual(process.argv.slice(2), [
+		rollingPhase ? `--${rollingPhase}-rolling` : '--refresh-assets'
+	]);
 if (openPublic)
 	assert.equal(process.env.BRANCH_PUBLIC_OPEN_ACK, 'ACTIVATION_STOCK_CUTOFF_CONFIRMED');
 const serveOpen = openPublic || refreshAssets;
 const previousGate = refreshAssets ? 'open' : openPublic ? 'new' : 'legacy';
 const backendOrigins = new Map();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const rolling = await readRollingPhase();
+const checkout = rolling?.phase === 'prepare' ? rolling.checkout : process.cwd();
+const deploySha = rolling?.phase === 'prepare' ? rolling.previous : sha;
+const matchesRelease = (deployment) => {
+	const metadata = deployment.deployment_trigger?.metadata;
+	return (
+		metadata?.commit_hash === deploySha && (!rolling || metadata.commit_message === rolling.marker)
+	);
+};
+
+async function readRollingPhase() {
+	if (!rollingPhase) return null;
+	const dir = process.env.ZPOS_ROLLING_DIRECTORY;
+	const previous = process.env.ZPOS_ROLLING_PREVIOUS_SHA;
+	assert.ok(dir);
+	assert.match(previous ?? '', /^[a-f0-9]{40}$/);
+	assert.notEqual(previous, sha);
+	const attempt = `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`;
+	assert.match(attempt, /^\d{1,16}-\d{1,4}$/);
+	const checkout = join(dir, 'previous');
+	const before = readManifest(join(checkout, MANIFEST_PATH));
+	const next = readManifest();
+	assert.equal(before.commit_sha, previous);
+	assert.equal(next.commit_sha, sha);
+	const previousEntry = applicationEntrypoint(before.files);
+	const nextEntry = applicationEntrypoint(next.files);
+	assert.notEqual(previousEntry, nextEntry, 'Rilis rolling memerlukan dua build klien berbeda');
+	const state = join(dir, 'pages-prepared.json');
+	const preparation = rollingPhase === 'finish' ? JSON.parse(await readFile(state, 'utf8')) : null;
+	if (preparation) {
+		assert.equal(preparation.previous, previous);
+		assert.equal(preparation.candidate, sha);
+		assert.equal(preparation.attempt, attempt);
+		assert.match(preparation.id, uuid);
+		assert.ok(
+			Array.isArray(preparation.previousLogin) && preparation.previousLogin.includes(previousEntry)
+		);
+	}
+	return {
+		phase: rollingPhase,
+		checkout,
+		previous,
+		before,
+		next,
+		previousEntry,
+		nextEntry,
+		state,
+		preparation,
+		attempt,
+		marker: `zpos-rolling-${rollingPhase} ${attempt}`
+	};
+}
 
 async function cloud(branch, path, method = 'GET') {
 	const credential = process.env[`BRANCH_CF_TOKEN_${branch.toUpperCase()}`];
@@ -128,6 +193,27 @@ async function waitGate(kind, expectedId) {
 	throw Error(`Status URL kasir belum terverifikasi (${kind})`);
 }
 const before = await canonical();
+if (rolling) {
+	assert.equal(
+		before.deployment_trigger.metadata.commit_hash,
+		rolling.previous,
+		'Pages aktif tidak cocok dengan baseline'
+	);
+	const message = before.deployment_trigger.metadata.commit_message;
+	if (rolling.phase === 'prepare') {
+		assert.ok(
+			!message?.startsWith('zpos-rolling-'),
+			'Pages masih menyimpan dua versi dari rilis rolling; gunakan jalur shift tertutup'
+		);
+	} else {
+		assert.equal(
+			before.id,
+			rolling.preparation.id,
+			'Pages bukan deployment persiapan yang terverifikasi'
+		);
+		assert.equal(message, `zpos-rolling-prepare ${rolling.attempt}`);
+	}
+}
 assert.ok(await verifyGate(previousGate), 'URL wajib berada dalam tahap jeda yang sesuai');
 const destinations = {};
 for (const branch of branches) {
@@ -140,9 +226,11 @@ for (const branch of branches) {
 }
 const dir = await mkdtemp(join(process.env.RUNNER_TEMP, 'zpos-pages-paused-'));
 let uploadAttempted = false;
+let observedUpload = false;
+let priorLoginHashes;
 try {
 	const publicDir = join(dir, 'public');
-	const source = resolve('.svelte-kit/cloudflare');
+	const source = resolve(checkout, ARTIFACT_ROOT);
 	const { gateway, backends } = buildBranchProductionCandidateConfigs({
 		inventory,
 		destinations,
@@ -155,11 +243,12 @@ try {
 		branches.map((branch) => [branch, derive(`candidate-relay:${branch}`)])
 	);
 	const requiredAssets = new Set();
+	const loginEntry = rolling?.phase === 'prepare' ? rolling.previousEntry : rolling?.nextEntry;
 	for (const branch of branches) {
 		const origin = gateway.vars[`BRANCH_ORIGIN_${branch.toUpperCase()}`];
 		backendOrigins.set(branch, origin);
 		const response = await fetchOrigin(
-			connectionPath,
+			rolling ? livePath : connectionPath,
 			{
 				headers: { 'x-zatiaras-relay-key': relays[branch], 'x-zatiaras-relay-branch': branch }
 			},
@@ -168,8 +257,15 @@ try {
 		await response.body?.cancel();
 		assert.equal(response.status, 204, `${branch}: probe backend belum terverifikasi`);
 		if (serveOpen) {
-			assert.equal(response.headers.get('x-zpos-operational-ready'), 'yes');
-			assert.equal(response.headers.get('x-zpos-coordinator-shift'), 'closed');
+			assert.equal(
+				response.headers.get(rolling ? 'x-zpos-live-refresh-ready' : 'x-zpos-operational-ready'),
+				'yes'
+			);
+			const state = response.headers.get('x-zpos-coordinator-shift');
+			assert.ok(
+				state === 'closed' || (rolling && state === 'open'),
+				`${branch}: status shift tidak terverifikasi`
+			);
 			const login = await fetchOrigin(
 				'/login',
 				{
@@ -183,10 +279,34 @@ try {
 			assert.equal(login.status, 200, `${branch}: backend belum siap melayani relay`);
 			const html = await login.text();
 			assert.ok(/Masuk untuk memulai sesi kasir/.test(html));
-			for (const asset of immutablePageAssets(html)) requiredAssets.add(asset);
+			const assets = immutablePageAssets(html);
+			if (loginEntry)
+				assert.ok(
+					assets.includes(loginEntry),
+					`${branch}: Worker belum memakai versi yang diminta`
+				);
+			for (const asset of assets) requiredAssets.add(asset);
 		}
 	}
 	await snapshotBuiltAssets(source, publicDir);
+	if (rolling) {
+		const other = rolling.phase === 'prepare' ? rolling.next : rolling.before;
+		const otherRoot =
+			rolling.phase === 'prepare' ? resolve(ARTIFACT_ROOT) : join(rolling.checkout, ARTIFACT_ROOT);
+		await mergeVerifiedImmutableAssets(otherRoot, publicDir, other.files);
+		const previousLinks = rolling.preparation?.previousLogin ?? [...requiredAssets];
+		priorLoginHashes = new Map(
+			previousLinks.map((path) => {
+				const hash = rolling.before.files[path.slice(1)];
+				assert.match(hash ?? '', /^[a-f0-9]{64}$/);
+				return [path, hash];
+			})
+		);
+		for (const path of previousLinks) requiredAssets.add(path);
+		for (const manifest of [rolling.before, rolling.next])
+			for (const file of Object.keys(manifest.files))
+				if (file.startsWith('_app/immutable/entry/')) requiredAssets.add(`/${file}`);
+	}
 	const assetHashes = new Map();
 	for (const asset of requiredAssets) {
 		const bytes = await readFile(join(publicDir, asset.slice(1))).catch(() => {
@@ -198,7 +318,7 @@ try {
 	}
 	const routes = JSON.parse(await readFile(join(source, '_routes.json'), 'utf8'));
 	assert.ok(routes.include.includes('/*'));
-	for (const path of ['/login', '/api/veriflogin', connectionPath]) {
+	for (const path of ['/login', '/api/veriflogin', connectionPath, livePath]) {
 		assert.ok(
 			!routes.exclude.some((rule) =>
 				rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule
@@ -219,7 +339,7 @@ try {
 		JSON.stringify({
 			name: 'zpos-pages-bundle-only',
 			account_id: account,
-			main: resolve('staging/branch-account-pages.mjs'),
+			main: resolve(checkout, 'staging/branch-account-pages.mjs'),
 			compatibility_date: gateway.compatibility_date,
 			compatibility_flags: gateway.compatibility_flags
 		}),
@@ -291,24 +411,27 @@ try {
 		'--branch',
 		'main',
 		'--commit-hash',
-		sha
+		deploySha,
+		...(rolling ? ['--commit-message', rolling.marker] : [])
 	]);
 	let active;
 	for (const delay of [0, 2000, 4000, 8000, 16000]) {
 		if (delay) await sleep(delay);
 		const candidate = await canonical();
-		if (candidate.id !== before.id && candidate.deployment_trigger.metadata.commit_hash === sha) {
+		if (candidate.id !== before.id && matchesRelease(candidate)) {
 			active = candidate;
 			break;
 		}
 	}
 	assert.ok(active, 'Deployment Pages baru belum terkonfirmasi');
+	observedUpload = true;
 	await waitGate(serveOpen ? 'open' : 'new', active.id);
 	if (serveOpen) {
 		await waitForPublicPagesAssets(
 			fetchOrigin,
 			assetHashes,
-			async () => (await canonical()).id === active.id
+			async () => (await canonical()).id === active.id,
+			{ expectedLoginEntry: loginEntry }
 		);
 		console.log(
 			`${assetHashes.size} aset entry login dari backend cocok dengan aset publik Pages.`
@@ -354,6 +477,19 @@ try {
 			console.log(`${branch}: rute Pages produksi ke D1/R2 terverifikasi, login tetap ditolak`);
 		}
 	assert.equal((await canonical()).id, active.id, 'Deployment Pages berubah selama probe');
+	if (rolling?.phase === 'prepare') {
+		await writeFile(
+			rolling.state,
+			JSON.stringify({
+				id: active.id,
+				previous: rolling.previous,
+				candidate: sha,
+				attempt: rolling.attempt,
+				previousLogin: [...priorLoginHashes.keys()]
+			}),
+			{ flag: 'wx', mode: 0o600 }
+		);
+	}
 	await appendFile(
 		process.env.GITHUB_STEP_SUMMARY,
 		`Pages branch gateway (${serveOpen ? 'open' : 'paused'}): \`${active.id}\`\n`
@@ -363,18 +499,32 @@ try {
 		try {
 			const active = await canonical();
 			if (active.id !== before.id) {
-				assert.equal(
-					active.deployment_trigger.metadata.commit_hash,
-					sha,
-					'Menolak rollback deployment lain'
-				);
+				assert.ok(matchesRelease(active), 'Menolak rollback deployment lain');
 				await cloud(
 					'samarinda',
 					`pages/projects/${name}/deployments/${before.id}/rollback`,
 					'POST'
 				);
+			} else if (rolling && !observedUpload) {
+				throw Error(
+					'Hasil upload rolling belum pasti; jangan mengulang sebelum deployment diperiksa'
+				);
 			}
 			await waitGate(previousGate, before.id);
+			if (rolling) {
+				const hashes = new Map(priorLoginHashes);
+				if (rolling.phase === 'finish') {
+					for (const manifest of [rolling.before, rolling.next])
+						for (const [path, hash] of Object.entries(manifest.files))
+							if (path.startsWith('_app/immutable/entry/')) hashes.set(`/${path}`, hash);
+				}
+				await waitForPublicPagesAssets(
+					fetchOrigin,
+					hashes,
+					async () => (await canonical()).id === before.id,
+					{ expectedLoginEntry: rolling.previousEntry }
+				);
+			}
 			console.log(
 				refreshAssets
 					? 'Pages kembali ke versi open sebelumnya; backend dan D1 tidak diubah.'

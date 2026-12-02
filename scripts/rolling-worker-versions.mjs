@@ -11,7 +11,7 @@ export function soleWorkerVersion({ deployments }) {
 }
 
 /** Promote prepared versions only. A deployment or rollback never rewrites data bindings. */
-export async function rolloutWorkerVersions(plan, { active, promote, verify }) {
+export async function rolloutWorkerVersions(plan, { active, promote, verify, finalize }) {
 	assert.ok(plan.length && new Set(plan.map(({ branch }) => branch)).size === plan.length);
 	for (const target of plan) {
 		assert.match(target.before, workerVersionId);
@@ -37,6 +37,7 @@ export async function rolloutWorkerVersions(plan, { active, promote, verify }) {
 		}
 		for (const target of plan)
 			assert.equal(await active(target), target.next, `${target.branch}: versi aktif berubah`);
+		if (finalize) await finalize();
 	} catch (cause) {
 		const failures = [];
 		for (const { target, observedNext } of attempted.reverse()) {
