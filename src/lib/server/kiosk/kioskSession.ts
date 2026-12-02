@@ -221,13 +221,15 @@ export async function openKioskShift(
 	session: NonNullable<ReturnType<typeof parseKioskSession>>,
 	id: string,
 	openingCash: number,
-	pin: unknown
+	pin: unknown,
+	expectedUserId?: string
 ) {
 	return requestDevice(platform, session.branch, cookies, 'shift-open', {
 		sid: session.sid,
 		id,
 		openingCash,
-		pin
+		pin,
+		expectedUserId
 	});
 }
 export async function closeKioskShift(
@@ -235,12 +237,14 @@ export async function closeKioskShift(
 	cookies: Pick<Cookies, 'get'>,
 	session: NonNullable<ReturnType<typeof parseKioskSession>>,
 	id: string,
-	pin: unknown
+	pin: unknown,
+	expectedUserId?: string
 ) {
 	return requestDevice(platform, session.branch, cookies, 'shift-close', {
 		sid: session.sid,
 		id,
-		pin
+		pin,
+		expectedUserId
 	});
 }
 

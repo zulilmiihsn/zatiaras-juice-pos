@@ -42,6 +42,19 @@ branch rilis ini. Jangan memanggil Wrangler secara langsung untuk melewati penga
 Backup manual tetap boleh; uji pemulihan penuh tersedia di Workerd lokal. Pemulihan
 backup D1 penuh di Cloudflare dan pemulihan koordinator produksi belum tersertifikasi.
 
+### Kasir di `/pos`
+
+Sesi perangkat kasir masuk ke `/pos` dan memakai koordinator cabang untuk buka/tutup shift
+serta penjualan. Gunakan status **Toko buka/tutup** di layar kasir untuk mengubah shift.
+PIN tetap mengikuti kebijakan cabang. Tab lama di `/operasional` tetap memakai koordinator
+sama. Jangan mengalihkan penjualan ke penulis D1 lama.
+
+Perangkat kasir harus bisa mencapai layanan kasir untuk menerima pembayaran. Jika respons
+terputus, buka **Periksa pembayaran** dan ulangi pembayaran yang sama; jangan buat penjualan
+baru untuk pesanan itu. Pembayaran yang terkonfirmasi di kasir dapat belum muncul di laporan
+sampai D1 menerima sinkronisasi. Jangan menghapus data browser ketika status pembayaran
+belum terkonfirmasi.
+
 ## 1. Backup tiga D1 aktif
 
 Simpan inventaris tepercaya di luar repo dan workspace. Schema JSON

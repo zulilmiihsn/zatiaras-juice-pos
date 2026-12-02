@@ -370,7 +370,11 @@ export class RealtimeDurableObject extends RealtimeHub {
 			case '/device/shift-close':
 			case '/device/shift-open': {
 				const identity = await auth.session(body.token, body.sid);
-				if (!identity.ok || !('userId' in identity)) {
+				if (
+					!identity.ok ||
+					!('userId' in identity) ||
+					(body.expectedUserId !== undefined && body.expectedUserId !== identity.userId)
+				) {
 					result = { ok: false };
 					break;
 				}

@@ -5,6 +5,7 @@
 	import ProductGrid from '$lib/components/pos/ProductGrid.svelte';
 	import CustomItemModal from '$lib/components/pos/CustomItemModal.svelte';
 	import CartPreview from '$lib/components/pos/CartPreview.svelte';
+	import KioskShiftControls from '$lib/components/pos/KioskShiftControls.svelte';
 	import { posGridView } from '$lib/stores/posGridView.svelte';
 	import { stockPolicyState } from '$lib/stores/stockPolicyState.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -117,12 +118,7 @@
 		</div>
 
 		{#if s.kiosk}
-			<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
-				<p role="status">
-					{s.kiosk.shiftStatus.state === 'open' ? 'Toko buka' : 'Toko belum siap untuk pembayaran'}
-				</p>
-				<a class="font-semibold underline" href="/pos/bayar">Periksa pembayaran</a>
-			</div>
+			<KioskShiftControls session={s.kiosk} hasCart={s.cart.items.length > 0} />
 		{/if}
 
 		<div class="flex min-w-0 flex-1 flex-col">

@@ -83,7 +83,7 @@
 				new URLSearchParams(location.search).get('kiosk') === 'staging'
 			);
 			if (user?.scope === 'operasional') {
-				await goto('/operasional');
+				await goto('/pos');
 				return;
 			}
 			showSuccessModal = true;

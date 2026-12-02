@@ -9,6 +9,18 @@ import {
 import { acceptKioskSale } from '$lib/server/kiosk/kioskSale';
 import { DomainError } from '$lib/server/domainError';
 import { SESSION_COOKIE } from '$lib/server/sessionStore';
+
+function readExpectedShiftActor(form: FormData, branch: string) {
+	const expectedBranch = form.get('expectedBranch');
+	const expectedUser = form.get('expectedUserId');
+	if (expectedBranch === null && expectedUser === null) return undefined; // Existing kiosk tabs.
+	return expectedBranch === branch &&
+		typeof expectedUser === 'string' &&
+		expectedUser.length > 0 &&
+		expectedUser.length <= 128
+		? expectedUser
+		: null;
+}
 export const load: PageServerLoad = async ({ cookies, platform, setHeaders }) => {
 	setHeaders({ 'Cache-Control': 'private, no-store' });
 	const scope = parseKioskSession(cookies.get(SESSION_COOKIE));
@@ -57,10 +69,12 @@ export const actions: Actions = {
 		if (!scope) redirect(303, '/login');
 		const form = await request.formData();
 		const id = form.get('id');
+		const actor = readExpectedShiftActor(form, scope.branch);
+		if (actor === null) return fail(409, { message: 'Identitas kasir sudah berubah.' });
 		if (typeof id !== 'string' || !/^[-\w]{1,128}$/.test(id) || form.get('confirm') !== 'yes')
 			return fail(400, { message: 'Konfirmasi penutupan shift diperlukan.' });
-		const result = await closeKioskShift(platform, cookies, scope, id, form.get('pin'));
-		if (!result) redirect(303, '/login');
+		const result = await closeKioskShift(platform, cookies, scope, id, form.get('pin'), actor);
+		if (!result || result.ok === false) return fail(401, { message: 'Sesi kasir telah berubah.' });
 		switch (result.status) {
 			case 'closed':
 				return { message: 'Shift ditutup. Laporan pusat belum disinkronkan.' };
@@ -78,6 +92,8 @@ export const actions: Actions = {
 		const scope = parseKioskSession(cookies.get(SESSION_COOKIE));
 		if (!scope) redirect(303, '/login');
 		const form = await request.formData();
+		const actor = readExpectedShiftActor(form, scope.branch);
+		if (actor === null) return fail(409, { message: 'Identitas kasir sudah berubah.' });
 		const raw = form.get('openingCash'),
 			id = form.get('id');
 		if (
@@ -88,8 +104,16 @@ export const actions: Actions = {
 			!/^[-\w]{1,128}$/.test(id)
 		)
 			return fail(400, { message: 'Periksa nominal modal awal.' });
-		const result = await openKioskShift(platform, cookies, scope, id, Number(raw), form.get('pin'));
-		if (!result) redirect(303, '/login');
+		const result = await openKioskShift(
+			platform,
+			cookies,
+			scope,
+			id,
+			Number(raw),
+			form.get('pin'),
+			actor
+		);
+		if (!result || result.ok === false) return fail(401, { message: 'Sesi kasir telah berubah.' });
 		switch (result.status) {
 			case 'replayed':
 				return { message: 'Permintaan buka shift sudah diproses sebelumnya. Cek status kios.' };
