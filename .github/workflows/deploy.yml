@@ -248,6 +248,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version-file: .node-version
+          package-manager-cache: false
 
       - name: Verify rolling baseline and staging proof without contacting Cloudflare
         if: startsWith(inputs.branch_production_candidate, 'rolling:')
