@@ -256,7 +256,11 @@ export class RealtimeDurableObject extends RealtimeHub {
 		switch (url.pathname) {
 			case '/device/sale': {
 				const identity = await auth.session(body.token, body.sid);
-				if (!identity.ok || !('userId' in identity)) {
+				if (
+					!identity.ok ||
+					!('userId' in identity) ||
+					(body.expectedUserId !== undefined && body.expectedUserId !== identity.userId)
+				) {
 					result = { ok: false };
 					break;
 				}

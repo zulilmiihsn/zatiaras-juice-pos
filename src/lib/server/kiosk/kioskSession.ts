@@ -107,6 +107,7 @@ export async function readKioskSession(
 		return null;
 	return {
 		username: data.username,
+		userId: data.userId,
 		branch: session.branch,
 		expiresAt: data.expiresAt,
 		scope: 'operasional' as const,
@@ -168,6 +169,7 @@ export async function submitKioskSale(
 	fields: {
 		id: string;
 		shiftId: string;
+		expectedUserId?: string;
 		lines: Array<{
 			productId: string;
 			qty: number;

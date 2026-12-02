@@ -693,6 +693,44 @@ try {
 		assert.equal(actionResult.type, 'success');
 		assert.match(actionResult.data, /receiptId/);
 		assert.match(actionResult.data, /sale-fixture/);
+		const kioskApi = '/api/pos/kiosk';
+		assert.equal((await owner.fetch(kioskApi)).status, 401);
+		const kiosk = await browser.fetch(kioskApi);
+		assert.equal(kiosk.status, 200);
+		assert.equal(kiosk.headers.get('cache-control'), 'private, no-store');
+		const { userId, shiftStatus } = await kiosk.json();
+		assert.equal(shiftStatus.id, shiftId);
+		const requestBody = {
+			expectedBranch: branch,
+			expectedUserId: userId,
+			sale: {
+				id: saleValues.id,
+				shiftId,
+				payment: 'tunai',
+				cash: 10000,
+				lines: [{ productId: 'juice', qty: 1, unitPrice: 10000, portion: 'reguler', addOnIds: [] }]
+			}
+		};
+		const cashierToken = (await (await browser.fetch('/api/csrf')).json()).token;
+		const cashierPost = (body, csrf = cashierToken) =>
+			browser.fetch(kioskApi, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+				body: JSON.stringify(body)
+			});
+		assert.equal((await cashierPost(requestBody, '')).status, 403);
+		assert.equal((await cashierPost({ ...requestBody, expectedBranch: other })).status, 409);
+		assert.equal(
+			(await cashierPost({ ...requestBody, expectedUserId: 'not-the-cashier' })).status,
+			401
+		);
+		const retry = await cashierPost(requestBody);
+		assert.equal(retry.status, 200);
+		assert.equal((await retry.json()).receiptId, saleValues.id);
+		assert.equal(
+			(await cashierPost({ ...requestBody, sale: { ...requestBody.sale, cash: 11000 } })).status,
+			409
+		);
 		let saleCount = 1;
 		if (rolling && branch === 'samarinda') {
 			await db
