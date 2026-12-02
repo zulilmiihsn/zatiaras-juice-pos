@@ -11,6 +11,7 @@ import {
 	readManifest
 } from './preflight-release.mjs';
 import { verifyBuiltSnapshot } from './test-fixtures/compiled-browser.mjs';
+import { bundleProductionPages } from './bundle-production-pages.mjs';
 
 const sha = /^[a-f0-9]{40}$/;
 
@@ -46,7 +47,10 @@ export function assertRollingReleaseEvidence(before, next, proof, { previous, ca
 }
 
 function git(args, reason) {
-	const result = spawnSync('git', args, { encoding: 'utf8', timeout: 45_000 });
+	const result = spawnSync('git', ['-c', 'core.longpaths=true', ...args], {
+		encoding: 'utf8',
+		timeout: 45_000
+	});
 	if (result.error) throw result.error;
 	assert.equal(result.status, 0, reason);
 }
@@ -125,8 +129,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 	assert.equal(process.env.GITHUB_ACTIONS, 'true');
 	assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
 	const baseline = await prepareRollingBaseline();
-	await baseline.clean();
-	console.log(
-		'Baseline, kompatibilitas konfigurasi, dan bukti rolling staging terverifikasi (tanpa deploy).'
-	);
+	try {
+		const compatibility = JSON.parse(await readFile('wrangler.pages.jsonc', 'utf8'));
+		await bundleProductionPages({
+			checkout: baseline.checkout,
+			dir: join(baseline.dir, 'previous-wrapper'),
+			compatibility,
+			sync: true
+		});
+		await bundleProductionPages({
+			checkout: process.cwd(),
+			dir: join(baseline.dir, 'candidate-wrapper'),
+			compatibility
+		});
+		console.log(
+			'Baseline, bukti rolling staging, dan bundle Pages kedua versi terverifikasi (tanpa deploy).'
+		);
+	} finally {
+		await baseline.clean();
+	}
 }

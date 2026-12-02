@@ -91,8 +91,11 @@ sementara dibersihkan; tidak ada binding data toko dalam latihan ini.
 Untuk rilis aplikasi yang kompatibel, `branch_production_candidate=rolling:<ID CI
 baseline>:<ID run Deploy rolling staging>` memilih mode Worker + Pages. Mode
 staging harus menerbitkan bukti untuk pasangan SHA baseline dan kandidat yang sama.
-`dry_run=true` memverifikasi kedua artefak dan bukti staging tanpa menghubungi
-Cloudflare. Uji browser staging dan persetujuan rilis produksi tetap diperlukan.
+`dry_run=true` memverifikasi kedua artefak dan bukti staging, lalu membundel
+wrapper Pages dari kedua checkout tanpa token atau panggilan ke Cloudflare.
+Alias SvelteKit dibuat ulang dari sumber baseline; artefak aplikasi lama tidak
+perlu dibangun ulang. Uji browser staging dan persetujuan rilis produksi tetap
+diperlukan.
 
 Sebelum menyentuh trafik, Worker harus memakai tag SHA baseline, Pages harus
 menunjuk baseline yang sama, probe koordinator harus sehat, dan skema/config tetap

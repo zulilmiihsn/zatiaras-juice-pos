@@ -54,6 +54,10 @@ export async function deployWorkerVersion(name, config, token, { from, to, activ
 }
 
 function runWrangler(name, token, args, input, account, output) {
+	assert.ok(
+		token || (args[0] === 'deploy' && args.includes('--dry-run')),
+		'Wrangler memerlukan token kecuali untuk bundling dry-run'
+	);
 	const run = wranglerInvocation(args);
 	// Only the credential of the current deployment crosses the subprocess boundary.
 	const env = Object.fromEntries(
@@ -65,7 +69,7 @@ function runWrangler(name, token, args, input, account, output) {
 		...run.options,
 		env: {
 			...env,
-			CLOUDFLARE_API_TOKEN: token,
+			...(token ? { CLOUDFLARE_API_TOKEN: token } : {}),
 			...(account ? { CLOUDFLARE_ACCOUNT_ID: account } : {}),
 			...(output ? { WRANGLER_OUTPUT_FILE_PATH: output } : {}),
 			WRANGLER_SEND_METRICS: 'false',
@@ -76,10 +80,10 @@ function runWrangler(name, token, args, input, account, output) {
 	});
 	if (result.error || result.status !== 0) {
 		// Secret upload receives derived values on stdin; never include its CLI output in logs.
+		const stderr = result.stderr ?? '';
 		const details =
 			input === undefined
-				? (result.stderr ?? '')
-						.replaceAll(token, '[REDACTED]')
+				? (token ? stderr.replaceAll(token, '[REDACTED]') : stderr)
 						.replaceAll('\u001b', '')
 						.replace(/https?:\/\/[^\s)\]"']+/g, '[URL]')
 						.replaceAll('\r', '')

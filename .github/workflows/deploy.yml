@@ -243,12 +243,22 @@ jobs:
       - name: Verify Artifact Provenance
         run: node scripts/preflight-release.mjs --verify-only
 
+      - name: Install pnpm for rolling preflight
+        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.24.0
+
       - name: Setup pinned Node.js for rolling preflight
         if: startsWith(inputs.branch_production_candidate, 'rolling:')
         uses: actions/setup-node@v5
         with:
           node-version-file: .node-version
           package-manager-cache: false
+
+      - name: Install frozen dependencies for bundling both Pages versions
+        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        run: pnpm install --frozen-lockfile
 
       - name: Verify rolling baseline and staging proof without contacting Cloudflare
         if: startsWith(inputs.branch_production_candidate, 'rolling:')
@@ -258,9 +268,11 @@ jobs:
         run: |
           node scripts/fetch-rolling-evidence.mjs
 
-      - name: Compare rolling release artifacts (read-only)
+      - name: Compare rolling release artifacts and bundle both Pages versions (read-only)
         if: startsWith(inputs.branch_production_candidate, 'rolling:')
-        run: node scripts/production-rolling-evidence.mjs --verify-only
+        run: |
+          node scripts/preflight-release.mjs --verify-only
+          node scripts/production-rolling-evidence.mjs --verify-only
 
   deploy:
     name: Deploy to ${{ inputs.target }}

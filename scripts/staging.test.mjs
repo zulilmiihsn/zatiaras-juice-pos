@@ -19,6 +19,7 @@ import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-r
 import { rolloutWorkerVersions, soleWorkerVersion } from './rolling-worker-versions.mjs';
 import { exerciseRollingPages } from './test-fixtures/rolling-pages-staging.mjs';
 import { assertRollingReleaseEvidence } from './production-rolling-evidence.mjs';
+import { wrangler } from './deploy-branch-worker-cli.mjs';
 import {
 	immutableAssetHash,
 	immutablePageAssets,
@@ -43,6 +44,13 @@ test('Deploy stays within the GitHub manual dispatch input limit', () => {
 	assert.ok(
 		fields.length > 0 && fields.length <= 25,
 		`GitHub dispatch tidak menerima ${fields.length} input`
+	);
+});
+
+test('Wrangler without a token cannot publish a Worker', () => {
+	assert.throws(
+		() => wrangler('unowned-worker', './missing.json', undefined, ['deploy']),
+		/memerlukan token/
 	);
 });
 

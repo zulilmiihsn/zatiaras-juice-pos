@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import {
-	appendFile,
-	copyFile,
-	mkdtemp,
-	readdir,
-	readFile,
-	rm,
-	stat,
-	writeFile
-} from 'node:fs/promises';
+import { appendFile, copyFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
@@ -17,7 +8,8 @@ import {
 	buildBranchProductionCandidateConfigs,
 	legacyProductionOrigin
 } from './branch-production-candidate-config.mjs';
-import { wrangler, wranglerPages } from './deploy-branch-worker-cli.mjs';
+import { wranglerPages } from './deploy-branch-worker-cli.mjs';
+import { bundleProductionPages } from './bundle-production-pages.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
 import {
 	applicationEntrypoint,
@@ -332,35 +324,13 @@ try {
 		});
 		if (entry?.isFile()) await copyFile(from, join(publicDir, file));
 	}
-	const buildConfig = join(dir, 'bundle.json');
-	const bundle = join(dir, 'bundle');
-	await writeFile(
-		buildConfig,
-		JSON.stringify({
-			name: 'zpos-pages-bundle-only',
-			account_id: account,
-			main: resolve(checkout, 'staging/branch-account-pages.mjs'),
-			compatibility_date: gateway.compatibility_date,
-			compatibility_flags: gateway.compatibility_flags
-		}),
-		{ flag: 'wx', mode: 0o600 }
-	);
-	wrangler('zpos-pages-bundle-only', buildConfig, token, [
-		'deploy',
-		'--dry-run',
-		'--outdir',
-		bundle
-	]);
-	const output = await readdir(bundle);
-	assert.ok(
-		output.includes('branch-account-pages.js') &&
-			output.every(
-				(file) =>
-					file === 'branch-account-pages.js' || file === 'README.md' || file.endsWith('.map')
-			),
-		'Gateway Pages harus berupa satu modul tanpa file runtime tambahan'
-	);
-	await copyFile(join(bundle, 'branch-account-pages.js'), join(publicDir, '_worker.js'));
+	const bundle = await bundleProductionPages({
+		checkout,
+		dir,
+		compatibility: gateway,
+		sync: rolling?.phase === 'prepare'
+	});
+	await copyFile(bundle, join(publicDir, '_worker.js'));
 	await writeFile(
 		join(dir, 'wrangler.jsonc'),
 		JSON.stringify({
