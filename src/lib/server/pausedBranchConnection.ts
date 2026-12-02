@@ -59,6 +59,31 @@ export async function checkPausedBranchConnection(env: Record<string, unknown>, 
 	}
 }
 
+/** Readiness for an already serving branch; the coordinator owns active shifts and queued writes. */
+export async function checkLiveBranchConnection(env: Record<string, unknown>, branch: BranchId) {
+	const headers = new Headers({ 'cache-control': 'no-store' });
+	try {
+		if (env.KIOSK_PRODUCTION_PILOT !== branch || env.KIOSK_PROJECTION_BRANCHES !== branch)
+			throw Error('Jalur operasional belum siap');
+		const fence = await getD1Database(env, branch)
+			.prepare('SELECT cabang_id FROM kiosk_shift_cutover WHERE cabang_id = ?')
+			.bind(branch)
+			.first<{ cabang_id: string }>();
+		if (fence?.cabang_id !== branch) throw Error('Otoritas cabang belum terverifikasi');
+		const status = await getKioskPilotStatus(
+			{ env: env as App.Platform['env'] },
+			branchContext(branch)
+		);
+		if (status.paused || status.shift === 'uninitialized')
+			throw Error('Koordinator belum melayani');
+		headers.set('x-zpos-live-refresh-ready', 'yes');
+		headers.set('x-zpos-coordinator-shift', status.shift);
+		return new Response(null, { status: 204, headers });
+	} catch {
+		return new Response(null, { status: 503, headers });
+	}
+}
+
 export const PAUSED_ACTIVATION_PATH = '/internal/cutover/activate';
 
 /** Both the branch relay and the separately provisioned cutover key must authorize this mutation. */

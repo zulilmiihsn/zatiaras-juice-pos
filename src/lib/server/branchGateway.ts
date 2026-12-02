@@ -7,6 +7,7 @@ import { SESSION_COOKIE } from './sessionStore';
 type Gateway = Extract<ReturnType<typeof readBranchAccountDeployment>, { mode: 'gateway' }>;
 type Transport = (request: Request) => Promise<Response>;
 export const PAUSED_CONNECTION_PATH = '/internal/cutover/connection';
+export const LIVE_CONNECTION_PATH = '/internal/release/readiness';
 
 function gatewayTransport(env: Record<string, unknown>, fetchRemote: Transport): Transport {
 	return async (outgoing) => {
@@ -30,7 +31,7 @@ export function createBranchGateway(
 	servePublic: Transport,
 	fetchRemote: Transport = fetch
 ) {
-	return createBranchIngress({
+	const ingress = createBranchIngress({
 		origin: deployment.publicOrigin,
 		paused: deployment.paused,
 		backends: deployment.backends,
@@ -39,6 +40,10 @@ export function createBranchGateway(
 		servePublic,
 		forward: gatewayTransport(env, fetchRemote)
 	});
+	return (request: Request) =>
+		new URL(request.url).pathname === LIVE_CONNECTION_PATH
+			? Promise.resolve(new Response(null, { status: 404 }))
+			: ingress(request);
 }
 
 /** Paused Pages may probe exactly one backend status path, never dispatch ordinary app traffic. */

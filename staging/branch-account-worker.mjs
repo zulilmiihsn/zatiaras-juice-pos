@@ -2,12 +2,17 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import app from '../.svelte-kit/cloudflare/_worker.js';
 import pagesRoutes from '../.svelte-kit/cloudflare/_routes.json';
 import { acceptBranchRelay } from '../src/lib/server/branchIngress.ts';
-import { createBranchGateway, PAUSED_CONNECTION_PATH } from '../src/lib/server/branchGateway.ts';
+import {
+	createBranchGateway,
+	LIVE_CONNECTION_PATH,
+	PAUSED_CONNECTION_PATH
+} from '../src/lib/server/branchGateway.ts';
 import { readBranchAccountDeployment } from '../src/lib/server/branchAccountDeployment.ts';
 import { withBranchStorage } from '../src/lib/server/branchStorageEnvironment.ts';
 import { constantTimeEqual } from '../src/lib/server/secureCompare.ts';
 import {
 	activatePausedBranch,
+	checkLiveBranchConnection,
 	checkPausedBranchConnection,
 	PAUSED_ACTIVATION_PATH
 } from '../src/lib/server/pausedBranchConnection.ts';
@@ -50,6 +55,13 @@ const worker = {
 			if (path === PAUSED_ACTIVATION_PATH)
 				return deployment.candidate
 					? activatePausedBranch(accepted, env, deployment.branch)
+					: new Response(null, { status: 404 });
+			if (path === LIVE_CONNECTION_PATH)
+				return accepted.method === 'GET' &&
+					!deployment.candidate &&
+					env.BRANCH_CONNECTION_PROBE === 'yes' &&
+					env.BRANCH_OPERATIONAL_READY === 'yes'
+					? checkLiveBranchConnection(env, deployment.branch)
 					: new Response(null, { status: 404 });
 			if (path === PAUSED_CONNECTION_PATH) {
 				if (

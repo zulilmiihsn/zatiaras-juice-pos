@@ -3,6 +3,7 @@ import test from 'node:test';
 import { acceptBranchRelay, createBranchIngress } from '../lib/server/branchIngress';
 import {
 	createBranchGateway,
+	LIVE_CONNECTION_PATH,
 	PAUSED_CONNECTION_PATH,
 	probePausedGateway
 } from '../lib/server/branchGateway';
@@ -10,7 +11,10 @@ import { readBranchAccountDeployment } from '../lib/server/branchAccountDeployme
 import type { BranchId } from '../lib/server/branchResolver';
 import { isBranchStorageKey } from '../lib/server/branchStoragePolicy';
 import { createBranchStorageGateway } from '../lib/server/branchStorageGateway';
-import { checkPausedBranchConnection } from '../lib/server/pausedBranchConnection';
+import {
+	checkLiveBranchConnection,
+	checkPausedBranchConnection
+} from '../lib/server/pausedBranchConnection';
 import { createBranchStorageClient } from '../lib/server/branchStorageClient';
 import { withBranchStorage } from '../lib/server/branchStorageEnvironment';
 import storageWorker from '../../staging/branch-storage-worker';
@@ -71,6 +75,14 @@ await test('gateway Pages dan Worker memakai binding privat tanpa fallback untuk
 	assert.equal((await missing(loginRequest('samarinda'))).status, 503);
 	const paused = createBranchGateway({ ...config, paused: true }, env, async () => reply(), remote);
 	assert.equal((await paused(loginRequest('balikpapan'))).status, 503);
+	for (const handle of [gateway, paused]) {
+		const probe = await handle(
+			new Request(`${origin}${LIVE_CONNECTION_PATH}?branch=berau`, {
+				headers: { 'x-zatiaras-relay-key': backends.get('berau')!.secret }
+			})
+		);
+		assert.equal(probe.status, 404);
+	}
 	assert.deepEqual(contacted, ['local:samarinda', 'remote:berau']);
 });
 
@@ -568,6 +580,49 @@ await test('probe tertutup hanya membaca D1 cabang dan R2; shift aktif atau rela
 	relayStatus = 401;
 	assert.equal((await checkPausedBranchConnection(env, 'samarinda')).status, 503);
 	assert.equal(reads, 2);
+});
+
+await test('probe rilis live memerlukan fence cabang dan status koordinator aktif tanpa mengosongkan antrean', async () => {
+	let managed = 1;
+	let status = { shift: 'open', paused: false, pending: 2 };
+	const env = {
+		KIOSK_PRODUCTION_PILOT: 'samarinda',
+		KIOSK_PROJECTION_BRANCHES: 'samarinda',
+		DB_SAMARINDA_GROUP: {
+			prepare(sql: string) {
+				assert.match(sql, /^SELECT .* FROM kiosk_shift_cutover WHERE cabang_id = \?/);
+				return {
+					bind(branch: string) {
+						assert.equal(branch, 'samarinda');
+						return { first: async () => (managed ? { cabang_id: branch } : null) };
+					}
+				};
+			}
+		},
+		REALTIME_HUB: {
+			idFromName: (name: string) => name,
+			get(name: string) {
+				assert.equal(name, 'cashier:samarinda');
+				return { fetch: async () => Response.json(status) };
+			}
+		}
+	};
+	const check = () => checkLiveBranchConnection(env, 'samarinda');
+	const active = await check();
+	assert.equal(active.status, 204);
+	assert.equal(active.headers.get('x-zpos-coordinator-shift'), 'open');
+	assert.equal(active.headers.get('cache-control'), 'no-store');
+	assert.equal(await active.text(), '');
+	status = { shift: 'closed', paused: false, pending: 0 };
+	assert.equal((await check()).status, 204);
+	status = { ...status, paused: true };
+	assert.equal((await check()).status, 503);
+	status = { ...status, shift: 'uninitialized', paused: false };
+	assert.equal((await check()).status, 503);
+	status = { ...status, shift: 'open' };
+	managed = 0;
+	assert.equal((await check()).status, 503);
+	assert.equal((await checkLiveBranchConnection(env, 'berau')).status, 503);
 });
 
 test('adapter hanya aktif pada backend dengan konfigurasi lengkap dan tidak menimpa bucket lokal', () => {

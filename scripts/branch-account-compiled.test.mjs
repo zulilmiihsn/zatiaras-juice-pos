@@ -238,6 +238,8 @@ try {
 			...shared,
 			BRANCH_ACCOUNT_MODE: 'backend',
 			BRANCH_ACCOUNT_IDENTITY: branch,
+			BRANCH_CONNECTION_PROBE: 'yes',
+			BRANCH_OPERATIONAL_READY: 'yes',
 			BRANCH_MAINTENANCE_SECRET: maintenanceSecret,
 			BRANCH_STORAGE_ORIGIN: storageOrigin,
 			BRANCH_STORAGE_SECRET: storageKeys[branch],
@@ -588,6 +590,28 @@ try {
 		};
 		await ownerShift('POST', { id: shiftId, openingCash: 100000 }, 'opened');
 		await ownerShift('POST', { id: shiftId, openingCash: 100000 }, 'replayed');
+		assert.equal((await controlStatus()).shift.id, shiftId);
+		const readiness = '/internal/release/readiness';
+		const relayHeaders = {
+			'x-zatiaras-relay-key': relayKeys[branch],
+			'x-zatiaras-relay-branch': branch
+		};
+		assert.equal((await owner.fetch(readiness)).status, 404);
+		assert.equal((await runtime.dispatchFetch(backendOrigin(branch) + readiness)).status, 401);
+		assert.equal(
+			(
+				await runtime.dispatchFetch(readyOrigin + readiness, {
+					headers: { 'x-zatiaras-relay-key': relayKeys.berau, 'x-zatiaras-relay-branch': 'berau' }
+				})
+			).status,
+			404
+		);
+		const probe = await runtime.dispatchFetch(backendOrigin(branch) + readiness, {
+			headers: relayHeaders
+		});
+		assert.equal(probe.status, 204);
+		assert.equal(probe.headers.get('x-zpos-live-refresh-ready'), 'yes');
+		assert.equal(probe.headers.get('x-zpos-coordinator-shift'), 'open');
 		assert.equal((await controlStatus()).shift.id, shiftId);
 		const sale = await action('sale', {
 			id: 'sale-fixture',
