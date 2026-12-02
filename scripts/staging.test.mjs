@@ -31,6 +31,18 @@ const productionIds = new Set(
 	)
 );
 
+test('Deploy stays within the GitHub manual dispatch input limit', () => {
+	const workflow = read('.github/workflows/deploy.yml');
+	// This workflow has one dispatch trigger. Count only its top-level inputs.
+	const dispatch = workflow.match(/^    inputs:\r?\n([\s\S]*?)(?=^env:)/m)?.[1];
+	assert.ok(dispatch);
+	const fields = [...dispatch.matchAll(/^      [\w-]+:\s*$/gm)];
+	assert.ok(
+		fields.length > 0 && fields.length <= 25,
+		`GitHub dispatch tidak menerima ${fields.length} input`
+	);
+});
+
 await test('Pages staging never moves the Worker if the project cannot be safely claimed', async (t) => {
 	const options = {
 		config: { name: 'zatiaraspos-staging' },

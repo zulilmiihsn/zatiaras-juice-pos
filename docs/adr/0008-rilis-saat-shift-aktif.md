@@ -60,8 +60,8 @@ pembaruan. Uji browser dan deploy staging tetap diperlukan.
 
 ### Latihan staging
 
-Workflow Deploy menerima `branch_staging_rolling_from` khusus target
-`branch-account-staging`. Isinya run CI yang artefaknya sedang aktif di Pages
+Workflow Deploy menerima `branch_route_drill=rolling:<ID run CI>` khusus target
+`branch-account-staging`. ID tersebut menunjuk artefak yang masih aktif di Pages
 staging. Workflow menolak SHA baseline yang tidak aktif dan perubahan checksum
 konfigurasi atau manifest migrasi. Gateway staging menyajikan kedua versi aset
 sebelum Worker cabang diganti; tahap ini tidak memigrasi D1, mengganti secret,

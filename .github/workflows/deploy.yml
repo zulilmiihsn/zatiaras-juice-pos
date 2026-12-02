@@ -26,10 +26,6 @@ on:
         description: Ref staging (main atau release/*; diabaikan untuk produksi)
         required: false
         default: main
-      branch_staging_rolling_from:
-        description: ID run CI versi yang masih aktif di staging untuk latihan rolling dua versi
-        type: string
-        default: ''
       branch_smoke:
         description: Uji isolasi branch-account-staging tanpa deploy ulang
         type: boolean
@@ -119,9 +115,9 @@ on:
         type: boolean
         default: false
       branch_route_drill:
-        description: Latihan pindah dan rollback rute pada Worker sintetis sementara
-        type: boolean
-        default: false
+        description: 'true: latihan rute sintetis; rolling:<ID CI baseline>: latihan deploy dua versi di staging'
+        type: string
+        default: 'false'
 
 env:
   RELEASE_COMMIT_SHA: ${{ inputs.sha }}
@@ -140,7 +136,6 @@ jobs:
       - name: Validate Release Inputs
         env:
           RELEASE_TARGET: ${{ inputs.target }}
-          STAGING_ROLLING_FROM: ${{ inputs.branch_staging_rolling_from }}
           BRANCH_SMOKE: ${{ inputs.branch_smoke }}
           BRANCH_RESTORE: ${{ inputs.branch_restore }}
           BRANCH_R2_CHECK: ${{ inputs.branch_r2_check }}
@@ -163,11 +158,16 @@ jobs:
           BRANCH_ROUTE_DRILL: ${{ inputs.branch_route_drill }}
         run: |
           branch_modes=0
-          if [[ -n "$STAGING_ROLLING_FROM" ]]; then
-            [[ "$STAGING_ROLLING_FROM" =~ ^[0-9]+$ && "$STAGING_ROLLING_FROM" != "$RELEASE_CI_RUN_ID" ]] || exit 1
-            branch_modes=$((branch_modes + 1))
-          fi
-          for mode in "$BRANCH_SMOKE" "$BRANCH_RESTORE" "$BRANCH_R2_CHECK" "$BRANCH_R2_PREPARE" "$BRANCH_R2_SMOKE" "$BRANCH_MAINTENANCE_CHECK" "$BRANCH_BACKUP_READINESS" "$BRANCH_SCHEMA_CHECK" "$BRANCH_PRODUCTION_D1_PREPARE" "$BRANCH_PRODUCTION_D1_CHECK" "$BRANCH_PRODUCTION_CONNECT_PAUSED" "$BRANCH_PRODUCTION_OPERATIONAL_PREP" "$BRANCH_PRODUCTION_STORAGE_READONLY" "$BRANCH_CUTOVER_PREFLIGHT" "$BRANCH_ROUTE_DRILL"; do
+          case "$BRANCH_ROUTE_DRILL" in
+            false) ;;
+            true) branch_modes=$((branch_modes + 1)) ;;
+            rolling:*)
+              previous_ci_run="${BRANCH_ROUTE_DRILL#rolling:}"
+              [[ "$previous_ci_run" =~ ^[0-9]+$ && "$previous_ci_run" != "$RELEASE_CI_RUN_ID" ]] || exit 1
+              branch_modes=$((branch_modes + 1)) ;;
+            *) exit 1 ;;
+          esac
+          for mode in "$BRANCH_SMOKE" "$BRANCH_RESTORE" "$BRANCH_R2_CHECK" "$BRANCH_R2_PREPARE" "$BRANCH_R2_SMOKE" "$BRANCH_MAINTENANCE_CHECK" "$BRANCH_BACKUP_READINESS" "$BRANCH_SCHEMA_CHECK" "$BRANCH_PRODUCTION_D1_PREPARE" "$BRANCH_PRODUCTION_D1_CHECK" "$BRANCH_PRODUCTION_CONNECT_PAUSED" "$BRANCH_PRODUCTION_OPERATIONAL_PREP" "$BRANCH_PRODUCTION_STORAGE_READONLY" "$BRANCH_CUTOVER_PREFLIGHT"; do
             if [[ "$mode" == true ]]; then branch_modes=$((branch_modes + 1)); fi
           done
           case "$BRANCH_PRODUCTION_PAGES_PAUSED" in
@@ -291,20 +291,22 @@ jobs:
         run: node scripts/preflight-release.mjs --verify-only
 
       - name: Download previous staging artifact for rolling rehearsal
-        if: inputs.branch_staging_rolling_from != ''
+        if: startsWith(inputs.branch_route_drill, 'rolling:')
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIOUS_CI_RUN: ${{ inputs.branch_staging_rolling_from }}
+          BRANCH_ROUTE_DRILL: ${{ inputs.branch_route_drill }}
         run: |
-          metadata="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PREVIOUS_CI_RUN" --jq '[.head_sha, .conclusion, .path, .head_branch] | @tsv')"
+          previous_ci_run="${BRANCH_ROUTE_DRILL#rolling:}"
+          [[ "$previous_ci_run" =~ ^[0-9]+$ ]]
+          metadata="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$previous_ci_run" --jq '[.head_sha, .conclusion, .path, .head_branch] | @tsv')"
           IFS=$'\t' read -r previous_sha conclusion workflow branch <<< "$metadata"
           [[ "$previous_sha" =~ ^[0-9a-f]{40}$ && "$previous_sha" != "$RELEASE_COMMIT_SHA" ]]
           [[ "$conclusion" == success && "$workflow" == .github/workflows/ci.yml && "$branch" == release/branch-account-staging ]]
-          gh run download "$PREVIOUS_CI_RUN" --repo "$GITHUB_REPOSITORY" --name "release-$previous_sha" --dir "$RUNNER_TEMP/zpos-staging-previous-release"
+          gh run download "$previous_ci_run" --repo "$GITHUB_REPOSITORY" --name "release-$previous_sha" --dir "$RUNNER_TEMP/zpos-staging-previous-release"
           printf 'ZPOS_STAGING_ROLLING_PREVIOUS_SHA=%s\n' "$previous_sha" >> "$GITHUB_ENV"
 
       - name: Deploy isolated branch account staging
-        if: inputs.target == 'branch-account-staging' && !inputs.branch_smoke && !inputs.branch_restore && !inputs.branch_r2_check && !inputs.branch_r2_prepare && !inputs.branch_r2_smoke && !inputs.branch_maintenance_check && !inputs.branch_backup_readiness_check && !inputs.branch_schema_check && !inputs.branch_production_d1_prepare && !inputs.branch_production_d1_check && inputs.branch_production_candidate == 'false' && !inputs.branch_production_connect_paused && !inputs.branch_production_operational_prep && inputs.branch_activation_ack == '' && inputs.branch_public_open_ack == '' && inputs.branch_production_pages_paused == 'false' && !inputs.branch_production_storage_readonly && inputs.branch_production_storage_writes == 'false' && !inputs.branch_cutover_preflight && !inputs.branch_route_drill
+        if: inputs.target == 'branch-account-staging' && !inputs.branch_smoke && !inputs.branch_restore && !inputs.branch_r2_check && !inputs.branch_r2_prepare && !inputs.branch_r2_smoke && !inputs.branch_maintenance_check && !inputs.branch_backup_readiness_check && !inputs.branch_schema_check && !inputs.branch_production_d1_prepare && !inputs.branch_production_d1_check && inputs.branch_production_candidate == 'false' && !inputs.branch_production_connect_paused && !inputs.branch_production_operational_prep && inputs.branch_activation_ack == '' && inputs.branch_public_open_ack == '' && inputs.branch_production_pages_paused == 'false' && !inputs.branch_production_storage_readonly && inputs.branch_production_storage_writes == 'false' && !inputs.branch_cutover_preflight && inputs.branch_route_drill != 'true'
         env:
           BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
           BRANCH_STAGING_KEY: ${{ secrets.BRANCH_STAGING_KEY }}
@@ -397,7 +399,7 @@ jobs:
           fi
 
       - name: Drill live branch route cutover on temporary Workers
-        if: inputs.target == 'branch-account-staging' && inputs.branch_route_drill
+        if: inputs.target == 'branch-account-staging' && inputs.branch_route_drill == 'true'
         env:
           BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
           BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
