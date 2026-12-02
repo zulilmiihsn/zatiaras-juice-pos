@@ -171,6 +171,19 @@ export async function changeOwnerShift(
 	);
 }
 
+export async function resetOwnerShiftPin(password: string, newPin: string): Promise<void> {
+	const epoch = selectedBranch.contextEpoch;
+	const response = await fetchWithCsrfRetry(shiftControlUrl(), {
+		method: 'PUT',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ password, newPin })
+	});
+	await assertShiftResponse(response, 'Reset PIN belum terkonfirmasi');
+	if (epoch !== selectedBranch.contextEpoch)
+		throw new Error('Cabang berubah. Muat ulang status toko.');
+	if ((await response.json())?.ok !== true) throw new Error('Reset PIN belum terkonfirmasi.');
+}
+
 export async function bukaToko(openingCash: number, openingTime: string): Promise<void> {
 	const storeBranch = branch();
 	const epoch = selectedBranch.contextEpoch;

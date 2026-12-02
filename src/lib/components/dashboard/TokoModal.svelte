@@ -9,6 +9,7 @@
 		tutupToko,
 		getSesiSummary,
 		changeOwnerShift,
+		resetOwnerShiftPin,
 		coordinatedCashSummary
 	} from '$lib/services/sesiTokoService';
 	import { getNowWita, getTodayWita, witaToUtcISO } from '$lib/utils/dateTime';
@@ -33,6 +34,10 @@
 	let modalAwalInput = $state('');
 	let pinErrorToko = $state('');
 	let shiftPin = $state('');
+	let recoveringPin = $state(false);
+	let ownerPassword = $state('');
+	let newPin = $state('');
+	let resetConfirmed = $state(false);
 	let openingId = $state('');
 	let saving = $state(false);
 
@@ -45,9 +50,13 @@
 	});
 
 	$effect(() => {
-		if (!show) return;
 		shiftPin = '';
 		pinErrorToko = '';
+		recoveringPin = false;
+		ownerPassword = '';
+		newPin = '';
+		resetConfirmed = false;
+		if (!show) return;
 		if (isBukaToko) {
 			modalAwalInput = '';
 			openingId = '';
@@ -106,6 +115,35 @@
 			pengeluaranTunai,
 			uangKasir
 		};
+	}
+
+	function setPinRecovery(showRecovery: boolean) {
+		recoveringPin = showRecovery;
+		ownerPassword = '';
+		newPin = '';
+		pinErrorToko = '';
+		resetConfirmed = false;
+	}
+
+	async function handleResetPin(event: SubmitEvent) {
+		event.preventDefault();
+		if (saving || !show || !kioskControl?.pinRequired) return;
+		saving = true;
+		pinErrorToko = '';
+		const chosenPin = newPin;
+		try {
+			await resetOwnerShiftPin(ownerPassword, chosenPin);
+			if (!show) return;
+			setPinRecovery(false);
+			shiftPin = chosenPin;
+			resetConfirmed = true;
+		} catch (cause) {
+			if (show)
+				pinErrorToko = cause instanceof Error ? cause.message : 'Reset PIN belum terkonfirmasi.';
+		} finally {
+			ownerPassword = '';
+			saving = false;
+		}
 	}
 
 	function coordinatorPin() {
@@ -186,7 +224,45 @@
 </script>
 
 {#snippet shiftPinField()}
-	{#if kioskControl?.pinRequired}
+	{#if kioskControl?.pinRequired && recoveringPin}
+		<form class="mb-4 space-y-2" onsubmit={handleResetPin}>
+			<label for="shift-reset-password" class="block text-xs font-bold text-slate-700"
+				>Password akun pemilik</label
+			>
+			<input
+				id="shift-reset-password"
+				class="form-input"
+				type="password"
+				autocomplete="current-password"
+				bind:value={ownerPassword}
+				maxlength="256"
+				disabled={saving}
+				required
+			/>
+			<label for="shift-reset-new-pin" class="block text-xs font-bold text-slate-700"
+				>PIN buka/tutup baru</label
+			>
+			<input
+				id="shift-reset-new-pin"
+				class="form-input"
+				type="password"
+				inputmode="numeric"
+				pattern={'[0-9]{4}'}
+				maxlength="4"
+				autocomplete="off"
+				bind:value={newPin}
+				disabled={saving}
+				required
+			/>
+			<p class="text-xs text-slate-600">
+				Hanya mengganti PIN buka/tutup toko di cabang ini. Shift dan PIN halaman lain tidak berubah.
+			</p>
+			<div class="flex gap-3">
+				<button type="submit" class="btn-brand-primary" disabled={saving}>Reset PIN</button>
+				<button type="button" onclick={() => setPinRecovery(false)} disabled={saving}>Batal</button>
+			</div>
+		</form>
+	{:else if kioskControl?.pinRequired}
 		<label for="coordinator-shift-pin" class="mb-1.5 block text-xs font-bold text-slate-700"
 			>PIN toko</label
 		>
@@ -200,6 +276,13 @@
 			bind:value={shiftPin}
 			disabled={saving}
 		/>
+		<button
+			type="button"
+			class="mb-4 text-sm font-semibold underline"
+			onclick={() => setPinRecovery(true)}
+			disabled={saving}>Lupa PIN?</button
+		>
+		{#if resetConfirmed}<p role="status" class="mb-4 text-sm">PIN baru siap dipakai.</p>{/if}
 	{/if}
 {/snippet}
 
@@ -271,7 +354,7 @@
 		<button
 			type="button"
 			class="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3.5 text-sm font-bold text-white shadow-lg shadow-pink-500/25 transition-all hover:opacity-95 active:scale-[0.98]"
-			disabled={saving}
+			disabled={saving || recoveringPin}
 			onclick={handleBukaToko}
 		>
 			<Store size={18} class="stroke-[2.2]" />
@@ -344,7 +427,7 @@
 		<button
 			type="button"
 			class="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-rose-500/25 transition-all hover:opacity-95 active:scale-[0.98]"
-			disabled={saving}
+			disabled={saving || recoveringPin}
 			onclick={handleTutupToko}
 		>
 			<Lock size={18} class="stroke-[2.2]" />

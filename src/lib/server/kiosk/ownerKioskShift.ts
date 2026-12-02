@@ -1,5 +1,8 @@
+import bcrypt from 'bcryptjs';
 import type { BranchContext } from '../branchResolver';
-import { getRawDb } from '../dataApiHelpers';
+import { auditDataChange, getRawDb } from '../dataApiHelpers';
+import { validateNewPin } from '../pinHash';
+import { consumeRateLimit } from '../rateLimit';
 import { DomainError } from '../domainError';
 import type { StoreShiftControl } from '$lib/types/store';
 
@@ -26,7 +29,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 async function requestCoordinator(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
-	action: 'status' | 'open' | 'close',
+	action: 'status' | 'open' | 'close' | 'pin-reset',
 	fields: Record<string, unknown> = {}
 ) {
 	const hub = platform?.env.REALTIME_HUB;
@@ -91,6 +94,59 @@ export async function getOwnerShiftControl(
 			salesSummary: { cashSales, nonCashSales, expectedCash, saleCount }
 		}
 	};
+}
+
+export async function recoverOwnerShiftPin(
+	platform: App.Platform | undefined,
+	branch: BranchContext,
+	session: NonNullable<App.Locals['authSession']>,
+	input: unknown
+) {
+	if (
+		!isObject(input) ||
+		typeof input.password !== 'string' ||
+		!input.password.trim() ||
+		input.password.length > 256
+	)
+		throw new DomainError(400, 'Masukkan password akun pemilik.');
+	const validation = validateNewPin(input.newPin);
+	if (validation) throw new DomainError(400, validation);
+	if (!(await hasKioskFence(platform, branch)))
+		throw new DomainError(
+			409,
+			'Reset PIN buka/tutup toko hanya tersedia untuk cabang yang memakai sistem kasir baru.'
+		);
+
+	const db = getRawDb(platform, branch);
+	const budget = await consumeRateLimit(
+		db,
+		branch,
+		`shift-pin-reset:user:${session.userId}`,
+		5,
+		15 * 60_000,
+		platform
+	);
+	if (!budget.available) throw new DomainError(503, 'Verifikasi pemilik sementara tidak tersedia.');
+	if (!budget.allowed) throw new DomainError(429, 'Terlalu banyak percobaan. Coba lagi nanti.');
+
+	const owner = await db
+		.prepare('SELECT password FROM profil WHERE cabang_id = ? AND id = ? AND role = ? LIMIT 1')
+		.bind(branch, session.userId, 'pemilik')
+		.first<{ password: string }>();
+	if (!owner || !(await bcrypt.compare(input.password.trim(), owner.password)))
+		throw new DomainError(403, 'Password akun pemilik tidak cocok.');
+
+	const { status } = await requestCoordinator(platform, branch, 'pin-reset', {
+		actorId: session.userId,
+		newPin: input.newPin
+	});
+	if (status === 'conflict')
+		throw new DomainError(409, 'PIN buka/tutup toko tidak aktif atau status cabang berubah.');
+	if (status !== 'reset') throw unavailable();
+	await auditDataChange(db, branch, session, 'sesi_toko', 'shift_pin_reset', null).catch(
+		() => undefined
+	);
+	return { ok: true };
 }
 
 export async function changeOwnerKioskShift(

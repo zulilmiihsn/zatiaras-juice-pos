@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/d1';
+import bcrypt from 'bcryptjs';
 import { insertSesiTokoRows } from '../lib/server/services/sesiTokoService';
 import {
 	GET as getSession,
 	PATCH as closeSessionPatch,
-	POST as openSessionPost
+	POST as openSessionPost,
+	PUT as resetShiftPinPut
 } from '../routes/api/sesi-toko/+server';
 import { createTestD1 } from './helpers/testD1';
 
@@ -549,6 +551,7 @@ try {
 	const { db, close } = await createTestD1();
 	const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
 	let unavailable = false;
+	let resetBudgetAllowed = true;
 	const active = {
 		state: 'open',
 		id: 'kiosk-active',
@@ -561,13 +564,22 @@ try {
 			idFromName: (name: string) => name,
 			get: (name: unknown) => ({
 				fetch: async (request: Request) => {
-					assert.equal(name, 'cashier:berau');
 					const path = new URL(request.url).pathname;
+					if (path === '/rate-limit') {
+						assert.equal(name, 'berau');
+						assert.equal(
+							((await request.json()) as { identifier: string }).identifier,
+							`shift-pin-reset:user:${session.userId}`
+						);
+						return Response.json({ allowed: resetBudgetAllowed });
+					}
+					assert.equal(name, 'cashier:berau');
 					const body = (await request.json()) as Record<string, unknown>;
 					calls.push({ path, body });
 					if (unavailable) return new Response(null, { status: 503 });
 					if (path === '/owner/shift-status')
 						return Response.json({ shift: active, pinRequired: true });
+					if (path === '/owner/shift-pin-reset') return Response.json({ status: 'reset' });
 					if (body.pin !== '9876') return Response.json({ status: 'policy-blocked' });
 					return Response.json({ status: path === '/owner/shift-open' ? 'opened' : 'closed' });
 				}
@@ -631,7 +643,43 @@ try {
 				pin: '9876'
 			}
 		});
+		const password = 'Owner-fixture-password';
+		await db
+			.prepare('INSERT INTO profil(id,cabang_id,username,password,role) VALUES(?,?,?,?,?)')
+			.bind(session.userId, 'berau', session.username, await bcrypt.hash(password, 4), 'pemilik')
+			.run();
+		const countBeforeReset = calls.length;
+		const resetBody = { password, newPin: '6825', actorId: 'forged' };
+		await assert.rejects(async () => resetShiftPinPut(event('PUT', resetBody, 'kasir')), {
+			status: 403
+		});
+		await assert.rejects(
+			async () => resetShiftPinPut(event('PUT', resetBody, 'pemilik', 'samarinda')),
+			{
+				status: 403
+			}
+		);
+		await assert.rejects(
+			async () => resetShiftPinPut(event('PUT', { ...resetBody, password: 'wrong-password' })),
+			{ status: 403 }
+		);
+		await assert.rejects(
+			async () => resetShiftPinPut(event('PUT', { ...resetBody, newPin: '1111' })),
+			{
+				status: 400
+			}
+		);
+		resetBudgetAllowed = false;
+		await assert.rejects(async () => resetShiftPinPut(event('PUT', resetBody)), { status: 429 });
+		assert.equal(calls.length, countBeforeReset);
+		resetBudgetAllowed = true;
+		assert.deepEqual(await (await resetShiftPinPut(event('PUT', resetBody))).json(), { ok: true });
+		assert.deepEqual(calls.at(-1), {
+			path: '/owner/shift-pin-reset',
+			body: { branch: 'berau', actorId: session.userId, newPin: '6825' }
+		});
 		unavailable = true;
+		await assert.rejects(async () => resetShiftPinPut(event('PUT', resetBody)), { status: 503 });
 		await assert.rejects(async () => getSession(event('GET')), { status: 503 });
 		await assert.rejects(
 			async () => openSessionPost(event('POST', { id: 'new-shift', openingCash: 12000 })),
