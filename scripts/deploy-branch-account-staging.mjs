@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,13 @@ import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
 import { wrangler } from './deploy-branch-worker-cli.mjs';
 import { deployBranchStagingPages } from './deploy-branch-staging-pages.mjs';
+import { immutableAssetHash, retainPreviousImmutableAssets } from './pages-release-assets.mjs';
+import {
+	ARTIFACT_ROOT,
+	MANIFEST_PATH,
+	MANIFEST_SCHEMA,
+	readManifest
+} from './preflight-release.mjs';
 
 if (process.env.GITHUB_ACTIONS !== 'true')
 	throw new Error('Deploy staging lintas akun hanya melalui workflow GitHub');
@@ -22,6 +30,8 @@ const tokens = Object.fromEntries(
 if (Object.values(tokens).some((token) => !token))
 	throw new Error('Token akun staging belum lengkap');
 const derive = (purpose) => createHmac('sha256', master).update(purpose).digest('hex');
+const previousSha = process.env.ZPOS_STAGING_ROLLING_PREVIOUS_SHA;
+const delays = [0, 2000, 4000, 8000, 16000, 30000];
 const temporary = await mkdtemp(join(tmpdir(), 'zpos-branch-deploy-'));
 
 try {
@@ -70,13 +80,54 @@ try {
 		configs.gateway.account_id !== configs.backends.samarinda.account_id
 	)
 		throw new Error('Identitas gateway staging tidak cocok');
-	await snapshotBuiltAssets(resolve('.svelte-kit/cloudflare'), publicAssets);
+	await snapshotBuiltAssets(resolve(ARTIFACT_ROOT), publicAssets);
+	const previousEntryHashes = new Map();
+	const entryHashes = new Map();
+	if (previousSha) {
+		assert.ok(process.env.RUNNER_TEMP, 'Latihan rolling memerlukan artifact GitHub Actions');
+		assert.match(previousSha, /^[a-f0-9]{40}$/);
+		const oldRoot = join(process.env.RUNNER_TEMP, 'zpos-staging-previous-release');
+		const oldManifest = readManifest(join(oldRoot, MANIFEST_PATH));
+		const nextManifest = readManifest();
+		assert.equal(oldManifest.schema, MANIFEST_SCHEMA);
+		assert.equal(oldManifest.commit_sha, previousSha);
+		assert.equal(oldManifest.artifact_root, ARTIFACT_ROOT);
+		assert.deepEqual(
+			oldManifest.config_checksums,
+			nextManifest.config_checksums,
+			'Latihan rolling tidak mengubah konfigurasi'
+		);
+		assert.deepEqual(
+			oldManifest.migration_checksums,
+			nextManifest.migration_checksums,
+			'Latihan rolling tidak mengubah skema'
+		);
+		const retained = await retainPreviousImmutableAssets(
+			join(oldRoot, ARTIFACT_ROOT),
+			publicAssets,
+			oldManifest.files
+		);
+		for (const [path, hash] of retained) {
+			if (!path.startsWith('/_app/immutable/entry/')) continue;
+			previousEntryHashes.set(path, hash);
+			entryHashes.set(path, hash);
+		}
+		for (const [path, hash] of Object.entries(nextManifest.files)) {
+			if (path.startsWith('_app/immutable/entry/')) entryHashes.set(`/${path}`, hash);
+		}
+		assert.ok(
+			Object.keys(nextManifest.files).some(
+				(file) => file.startsWith('_app/immutable/entry/app.') && !retained.has(`/${file}`)
+			),
+			'Latihan memerlukan dua build klien berbeda'
+		);
+	}
 	async function deploy(name, config, token, secrets) {
 		const file = join(temporary, `${name}.json`);
 		await writeFile(file, JSON.stringify(config), { flag: 'wx', mode: 0o600 });
-		wrangler(name, file, token, ['deploy']);
-		wrangler(name, file, token, ['secret', 'bulk'], JSON.stringify(secrets));
-		console.log(`${name}: Worker dan secret staging tersedia`);
+		wrangler(name, file, token, previousSha ? ['deploy', '--keep-vars'] : ['deploy']);
+		if (!previousSha) wrangler(name, file, token, ['secret', 'bulk'], JSON.stringify(secrets));
+		console.log(`${name}: Worker staging tersedia`);
 	}
 	const gatewaySecrets = {
 		BRANCH_ROUTE_SECRET: derive('route'),
@@ -85,6 +136,37 @@ try {
 		)
 	};
 	const { BRANCH_PUBLIC_ORIGIN: origin, BRANCH_STAGING_ALIAS_ORIGIN: alias } = configs.gateway.vars;
+	const read = (url) => fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8_000) });
+	async function verifyEntryHashes(hashes) {
+		for (const [path, hash] of hashes) {
+			const response = await read(origin + path);
+			if (!response.ok) {
+				await response.body?.cancel();
+				throw Error(`Aset rolling ${path}: HTTP ${response.status}`);
+			}
+			assert.equal(
+				immutableAssetHash(await response.arrayBuffer()),
+				hash,
+				`Hash aset rolling berbeda: ${path}`
+			);
+		}
+	}
+	async function prepareRollingGateway() {
+		await verifyEntryHashes(previousEntryHashes);
+		await deploy('gateway-rolling', configs.gateway, tokens.samarinda);
+		let lastFailure;
+		for (const delay of delays) {
+			if (delay) await sleep(delay);
+			try {
+				await verifyEntryHashes(entryHashes);
+				console.log('Aset dua versi terverifikasi di URL staging sebelum Worker cabang diganti.');
+				return;
+			} catch (cause) {
+				lastFailure = cause;
+			}
+		}
+		throw lastFailure;
+	}
 	// Reserve and publish the exact Pages hostname before moving the public origin.
 	await deployBranchStagingPages({
 		config: configs.pages,
@@ -92,18 +174,21 @@ try {
 		token: tokens.samarinda,
 		temporary,
 		sha: process.env.RELEASE_COMMIT_SHA ?? '',
-		prepareGateway: () =>
-			deploy(
-				'gateway-bootstrap',
-				{
-					...configs.gateway,
-					vars: { ...configs.gateway.vars, BRANCH_PUBLIC_ORIGIN: alias }
-				},
-				tokens.samarinda,
-				gatewaySecrets
-			)
+		previousSha,
+		prepareGateway: previousSha
+			? prepareRollingGateway
+			: () =>
+					deploy(
+						'gateway-bootstrap',
+						{
+							...configs.gateway,
+							vars: { ...configs.gateway.vars, BRANCH_PUBLIC_ORIGIN: alias }
+						},
+						tokens.samarinda,
+						gatewaySecrets
+					)
 	});
-	if (configs.storage) {
+	if (configs.storage && !previousSha) {
 		const [bucket] = configs.storage.r2_buckets;
 		const response = await fetch(
 			`https://api.cloudflare.com/client/v4/accounts/${configs.storage.account_id}/r2/buckets/${bucket.bucket_name}`,
@@ -136,6 +221,7 @@ try {
 			BRANCH_MAINTENANCE_SECRET: derive(`maintenance:${branch}`),
 			POS_PRICE_SIGNING_KEY: derive(`price:${branch}`)
 		});
+		if (previousSha) continue;
 		const origin = configs.gateway.vars[`BRANCH_ORIGIN_${branch.toUpperCase()}`];
 		const target = new URL('/internal/maintenance/start', origin);
 		let status;
@@ -157,10 +243,9 @@ try {
 			throw new Error(`${branch}: alarm maintenance belum aktif (HTTP ${status})`);
 		console.log(`${branch}: alarm maintenance staging aktif`);
 	}
-	await deploy('gateway', configs.gateway, tokens.samarinda, gatewaySecrets);
-	const read = (url) => fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8_000) });
+	if (!previousSha) await deploy('gateway', configs.gateway, tokens.samarinda, gatewaySecrets);
 	let reachable = false;
-	for (const delay of [0, 2000, 4000, 8000, 16000, 30000]) {
+	for (const delay of delays) {
 		if (delay) await sleep(delay);
 		try {
 			const [login, csrf, asset, redirect] = await Promise.all([

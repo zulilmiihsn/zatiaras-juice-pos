@@ -14,6 +14,7 @@ export async function deployBranchStagingPages({
 	token,
 	temporary,
 	sha,
+	previousSha,
 	prepareGateway
 }) {
 	assert.equal(config.name, STAGING_PAGES_PROJECT);
@@ -53,6 +54,27 @@ export async function deployBranchStagingPages({
 	}
 
 	const previous = await api(projectPath);
+	if (previousSha) {
+		assert.match(previousSha, /^[a-f0-9]{40}$/);
+		assert.notEqual(previousSha, sha);
+		const active = previous?.canonical_deployment;
+		assert.ok(
+			active?.id &&
+				active.environment === 'production' &&
+				active.deployment_trigger?.metadata?.branch === deploymentBranch &&
+				active.deployment_trigger?.metadata?.commit_hash === previousSha,
+			'Baseline rolling staging bukan versi aktif'
+		);
+		assertProject(previous);
+		await prepareGateway();
+		const after = await api(projectPath);
+		assertProject(after);
+		assert.equal(
+			after.canonical_deployment?.id,
+			active.id,
+			'Pages staging berubah saat aset disiapkan'
+		);
+	}
 	const project = previous ?? (await api('', { name, production_branch: deploymentBranch }));
 	assertProject(project);
 

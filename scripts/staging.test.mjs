@@ -55,6 +55,67 @@ await test('Pages staging never moves the Worker if the project cannot be safely
 		assert.equal(read.mock.callCount(), 1);
 		assert.equal(read.mock.calls[0].arguments[1].method, 'GET');
 	});
+	await t.test(
+		'rejects a rolling staging rehearsal when the previous release is not live',
+		async (t) => {
+			const read = t.mock.method(globalThis, 'fetch', async () =>
+				Response.json({
+					success: true,
+					result: {
+						name: options.config.name,
+						subdomain: 'zatiaraspos-staging.pages.dev',
+						production_branch: 'main',
+						canonical_deployment: {
+							id: 'before',
+							environment: 'production',
+							deployment_trigger: { metadata: { commit_hash: 'b'.repeat(40), branch: 'main' } }
+						}
+					}
+				})
+			);
+			await assert.rejects(
+				deployBranchStagingPages({ ...options, previousSha: 'c'.repeat(40) }),
+				/baseline.*aktif/i
+			);
+			assert.equal(read.mock.callCount(), 1);
+		}
+	);
+	await t.test(
+		'rolling rehearsal prepares assets then refuses a concurrent Pages change',
+		async (t) => {
+			const previousSha = 'b'.repeat(40);
+			let reads = 0;
+			let prepared = false;
+			t.mock.method(globalThis, 'fetch', async () =>
+				Response.json({
+					success: true,
+					result: {
+						name: options.config.name,
+						subdomain: 'zatiaraspos-staging.pages.dev',
+						production_branch: 'main',
+						canonical_deployment: {
+							id: `deployment-${++reads}`,
+							environment: 'production',
+							deployment_trigger: { metadata: { commit_hash: previousSha, branch: 'main' } }
+						}
+					}
+				})
+			);
+			await assert.rejects(
+				deployBranchStagingPages({
+					...options,
+					previousSha,
+					prepareGateway: () => {
+						assert.equal(reads, 1);
+						prepared = true;
+					}
+				}),
+				/Pages staging berubah/
+			);
+			assert.equal(prepared, true);
+			assert.equal(reads, 2);
+		}
+	);
 	await t.test('does not touch Workers when Pages creation is denied', async (t) => {
 		const requests = [];
 		t.mock.method(globalThis, 'fetch', async (url, init) => {

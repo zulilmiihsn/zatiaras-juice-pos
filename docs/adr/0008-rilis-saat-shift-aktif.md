@@ -58,6 +58,16 @@ pada kedua versi, dan memverifikasi retry struk serta rollback pada satu shift.
 Ini tidak membuktikan propagasi Cloudflare atau perilaku tab/HP yang menunda
 pembaruan. Uji browser dan deploy staging tetap diperlukan.
 
+### Latihan staging
+
+Workflow Deploy menerima `branch_staging_rolling_from` khusus target
+`branch-account-staging`. Isinya run CI yang artefaknya sedang aktif di Pages
+staging. Workflow menolak SHA baseline yang tidak aktif dan perubahan checksum
+konfigurasi atau manifest migrasi. Gateway staging menyajikan kedua versi aset
+sebelum Worker cabang diganti; tahap ini tidak memigrasi D1, mengganti secret,
+atau memperbarui relay penyimpanan. Jangan gabungkan input ini dengan mode
+produksi, cutover, atau operasi lain.
+
 Probe baca-saja tersedia di branch pengembangan, tetapi bukan izin deploy.
 Versi produksi yang belum mendukung probe perlu transisi awal melalui jalur rilis
 tertutup yang sudah terverifikasi. Tidak ada perubahan pada prosedur backup produksi.
