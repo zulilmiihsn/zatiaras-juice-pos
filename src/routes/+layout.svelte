@@ -47,8 +47,7 @@
 
 	// Resume private prefetch after a normal web login, not a scoped kiosk login.
 	afterNavigate(({ from }) => {
-		const previousPath = from?.url?.pathname;
-		if (previousPath && standaloneRoutes.includes(previousPath)) layoutSt.schedulePrivatePrefetch();
+		if (from && standaloneRoutes.includes(from.url.pathname)) layoutSt.schedulePrivatePrefetch();
 	});
 
 	// ── Navigasi & View Transitions ──────────────────────────────────────────
@@ -72,11 +71,7 @@
 	// jadi halaman tanpa nav tidak sempat tampil bergeser selebar sidebar sebelum hidrasi.
 	const noNavRoutes = ['/login', '/unauthorized', '/pos/bayar', '/offline', '/operasional'];
 	const showNav = $derived(
-		!(
-			noNavRoutes.includes(page.url.pathname) ||
-			page.url.pathname.startsWith('/pengaturan') ||
-			(page.url.pathname === '/pos' && !isStaffRole(userRole.value))
-		)
+		!(noNavRoutes.includes(page.url.pathname) || page.url.pathname.startsWith('/pengaturan'))
 	);
 
 	// ── PIN Modal ─────────────────────────────────────────────────────────────
@@ -269,9 +264,7 @@
 
 	onMount(async () => {
 		await layoutSt.setupPwa();
-		// The POS entry checks kiosk scope before applying the normal web session guard.
-		const path = page.url.pathname;
-		if (path !== '/pos' && !standaloneRoutes.includes(path) && !(await requireAuth())) return;
+		if (!standaloneRoutes.includes(page.url.pathname) && !(await requireAuth())) return;
 		layoutSt.setupWindowListeners();
 	});
 </script>

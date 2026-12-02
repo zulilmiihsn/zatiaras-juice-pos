@@ -88,52 +88,6 @@ export interface CoordinatedSaleRecord {
 	receipt: ReturnType<typeof buildReceiptFromQuote>;
 }
 
-type DeviceSaleLine = {
-	productId?: unknown;
-	qty?: unknown;
-	unitPrice?: unknown;
-	portion?: unknown;
-	addOnIds?: unknown;
-};
-
-/** Compare the accepted sale without consulting today's catalog or its expiring signatures. */
-export async function replayCoordinatedDeviceSale(
-	storage: Pick<DurableObjectStorage, 'get'>,
-	userId: string,
-	body: { id?: unknown; shiftId?: unknown; payment?: unknown; cash?: unknown },
-	selection: readonly unknown[]
-) {
-	if (typeof body.id !== 'string' || !/^[-\w]{8,114}$/.test(body.id)) return null;
-	const prior = await storage.get<CoordinatedSaleRecord>(`sale:request:${body.id}`);
-	if (!prior) return null;
-	const { request, receipt } = prior;
-	const payment = normalizePaymentMethod(body.payment);
-	const matches =
-		prior.userId === userId &&
-		request.shiftId === body.shiftId &&
-		request.payment === payment &&
-		(payment === 'non-tunai' || request.cash === body.cash) &&
-		request.items.length === selection.length &&
-		selection.every((raw, index) => {
-			const line = raw as DeviceSaleLine | null | undefined;
-			const accepted = request.items[index];
-			const addOns = line?.addOnIds ?? [];
-			const acceptedAddOns = accepted.add_on_ids ?? [];
-			return (
-				line?.productId === accepted.product_id &&
-				line?.qty === accepted.jumlah &&
-				line?.unitPrice === receipt.items[index]?.harga &&
-				(line?.portion ?? 'reguler') === accepted.porsi &&
-				Array.isArray(addOns) &&
-				addOns.length === acceptedAddOns.length &&
-				addOns.every((id, i) => id === acceptedAddOns[i])
-			);
-		});
-	if (!matches)
-		throw new CheckoutDomainError(409, 'ID penjualan sudah dipakai untuk transaksi lain');
-	return { status: 'replayed', receipt, orderNumber: prior.orderNumber } as const;
-}
-
 /** Journal only: not a D1 commit, stock mutation, or payment-provider confirmation. */
 export async function recordCoordinatedSale(
 	storage: Pick<DurableObjectStorage, 'get' | 'transaction'>,

@@ -4,10 +4,10 @@ import {
 	closeKioskShift,
 	openKioskShift,
 	parseKioskSession,
-	readKioskSession
+	readKioskSession,
+	submitKioskSale
 } from '$lib/server/kiosk/kioskSession';
-import { acceptKioskSale } from '$lib/server/kiosk/kioskSale';
-import { DomainError } from '$lib/server/domainError';
+import { decodeReceiptSnapshot } from '$lib/utils/receiptSnapshot';
 import { SESSION_COOKIE } from '$lib/server/sessionStore';
 export const load: PageServerLoad = async ({ cookies, platform, setHeaders }) => {
 	setHeaders({ 'Cache-Control': 'private, no-store' });
@@ -21,36 +21,83 @@ export const actions: Actions = {
 		const scope = parseKioskSession(cookies.get(SESSION_COOKIE));
 		if (!scope) redirect(303, '/login');
 		const fields = await request.formData();
-		const id = fields.get('id');
-		const products = fields.getAll('productId');
-		const quantities = fields.getAll('qty');
-		const prices = fields.getAll('unitPrice');
-		const portions = fields.getAll('portion');
-		if ([quantities, prices, portions].some((column) => column.length !== products.length))
+		const id = fields.get('id'),
+			shiftId = fields.get('shiftId'),
+			payment = fields.get('payment'),
+			cash = Number(fields.get('cash'));
+		const ids = fields.getAll('productId'),
+			quantities = fields.getAll('qty'),
+			prices = fields.getAll('unitPrice'),
+			portions = fields.getAll('portion');
+		const lines = ids.flatMap((productId, index) => {
+			const qty = Number(quantities[index]),
+				unitPrice = Number(prices[index]);
+			const portion = portions[index],
+				addOnIds = fields
+					.getAll('extra-' + index)
+					.filter((value): value is string => typeof value === 'string');
+			return (portion === 'reguler' || portion === 'jumbo') &&
+				addOnIds.length <= 10 &&
+				typeof productId === 'string' &&
+				productId.length > 0 &&
+				productId.length <= 128 &&
+				Number.isInteger(qty) &&
+				qty >= 1 &&
+				qty <= 99 &&
+				Number.isSafeInteger(unitPrice) &&
+				unitPrice > 0
+				? [{ productId, qty, unitPrice, portion, addOnIds }]
+				: [];
+		});
+		if (
+			typeof id !== 'string' ||
+			!/^[-\w]{8,114}$/.test(id) ||
+			typeof shiftId !== 'string' ||
+			!/^[-\w]{1,128}$/.test(shiftId) ||
+			!lines.length ||
+			lines.length > 20 ||
+			lines.length !== ids.length ||
+			ids.length !== quantities.length ||
+			ids.length !== prices.length ||
+			ids.length !== portions.length ||
+			(payment !== 'tunai' && payment !== 'qris') ||
+			(payment === 'qris' && fields.get('qrisConfirmed') !== 'yes') ||
+			!Number.isSafeInteger(cash) ||
+			cash < 0
+		)
 			return fail(400, { message: 'Periksa data pembayaran.' });
 		try {
-			const sale = await acceptKioskSale(platform, cookies, scope, {
+			const result = await submitKioskSale(platform, cookies, scope, {
 				id,
-				shiftId: fields.get('shiftId'),
-				payment: fields.get('payment'),
-				cash: Number(fields.get('cash')),
-				qrisConfirmed: fields.get('qrisConfirmed') === 'yes',
-				lines: products.map((productId, index) => ({
-					productId,
-					qty: Number(quantities[index]),
-					unitPrice: Number(prices[index]),
-					portion: portions[index],
-					addOnIds: fields.getAll('extra-' + index)
-				}))
+				shiftId,
+				lines,
+				payment,
+				cash
 			});
-			return { message: 'Penjualan tercatat di kios. Sinkronisasi pusat terpisah.', ...sale };
-		} catch (cause) {
-			if (!(cause instanceof DomainError)) throw cause;
-			return fail(cause.status, {
-				message: cause.message,
-				...(cause.status === 409 || cause.status === 503 ? { saleId: id } : {})
-			});
+			if (!result) return fail(401, { message: 'Sesi kios telah berakhir.' });
+			if (result.status === 'rejected')
+				return fail(409, {
+					message: typeof result.message === 'string' ? result.message : 'Penjualan ditolak.',
+					saleId: id
+				});
+			if (result.status === 'recorded' || result.status === 'replayed') {
+				const receipt = decodeReceiptSnapshot(result.receipt);
+				if (receipt)
+					return {
+						message: 'Penjualan tercatat di kios. Sinkronisasi pusat terpisah.',
+						receipt,
+						receiptId: id,
+						orderNumber: result.orderNumber
+					};
+			}
+		} catch {
+			// The coordinator may have committed before the response was lost.
 		}
+		return fail(503, {
+			message:
+				'Status pembayaran belum terkonfirmasi. Jangan buat transaksi baru; ulangi data yang sama.',
+			saleId: id
+		});
 	},
 	close: async ({ request, cookies, platform }) => {
 		const scope = parseKioskSession(cookies.get(SESSION_COOKIE));

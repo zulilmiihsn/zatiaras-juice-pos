@@ -1,7 +1,6 @@
 /// <reference lib="webworker" />
 
-import { precacheAndRoute, cleanupOutdatedCaches, getCacheKeyForURL } from 'workbox-precaching';
-import { cacheNames } from 'workbox-core';
+import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
 import { NetworkOnly, StaleWhileRevalidate } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
@@ -19,26 +18,8 @@ declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<PrecacheEn
 
 // Private API responses never enter runtime caches, even when the URL looks like an image.
 registerRoute(({ url }) => /^\/api(?:\/|$)/.test(url.pathname), new NetworkOnly());
-const buildAssets = self.__WB_MANIFEST;
-precacheAndRoute(buildAssets);
+precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
-
-async function hasOfflineCashierShell(): Promise<boolean> {
-	if (!(await caches.has(cacheNames.precache))) return false;
-	const cache = await caches.open(cacheNames.precache);
-	const keys = new Set((await cache.keys()).map((request) => request.url));
-	// Verify the precache index without opening response streams while the browser loads modules.
-	const assets = buildAssets
-		.map((entry) => (typeof entry === 'string' ? entry : entry.url))
-		.filter((asset) => /(?:^|\/)_app\/immutable\/.*\.(?:js|css)$/.test(asset));
-	return (
-		assets.length > 0 &&
-		['/pos', ...assets].every((asset) => {
-			const key = getCacheKeyForURL(asset);
-			return key !== undefined && keys.has(key);
-		})
-	);
-}
 
 // Shell kasir sudah diprecache. Navigasi lain tetap mengutamakan server tanpa menyimpan HTML privat.
 registerRoute(
@@ -345,16 +326,6 @@ self.addEventListener('message', (event) => {
 		new URL(event.source.url).origin !== self.location.origin
 	)
 		return;
-	if (message.type === 'POS_OFFLINE_SHELL' && event.ports[0]) {
-		const reply = event.ports[0];
-		event.waitUntil(
-			hasOfflineCashierShell().then(
-				(ready) => reply.postMessage(ready),
-				() => reply.postMessage(false)
-			)
-		);
-		return;
-	}
 	if (message.type === 'ANTREAN_CAPABILITIES') {
 		event.ports[0]?.postMessage({ type: 'ANTREAN_CAPABILITIES', version: 1 });
 		return;

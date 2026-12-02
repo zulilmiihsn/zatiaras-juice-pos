@@ -11,7 +11,6 @@ import {
 } from './offlineSession';
 import { clearOrderNotificationRegistration } from '$lib/services/orderNotificationService';
 import { clearCachedSessionData } from '$lib/utils/sessionCache';
-import { clearKioskPosSession } from './kioskPosSession';
 
 /**
  * Sesi klien hanya cermin snapshot lokal untuk UI/offline. Otoritas tetap cookie sesi
@@ -28,7 +27,6 @@ export const auth = {
 		clearCsrfTokenCache();
 		if (browser) {
 			clearOfflineSessionSnapshot();
-			clearKioskPosSession();
 			await clearCachedSessionData();
 			window.dispatchEvent(new CustomEvent('auth-session-refreshed'));
 			try {
@@ -65,10 +63,7 @@ export async function loginWithUsername(
 		reportApiFailure(result, res.status, '/api/veriflogin');
 		throw new Error(getApiErrorMessage(result, res.status, 'Login gagal'));
 	}
-	if (browser) {
-		clearKioskPosSession();
-		await clearCachedSessionData();
-	}
+	if (browser) await clearCachedSessionData();
 	// Server rotated the CSRF cookie with the new session; drop the pre-login token.
 	clearCsrfTokenCache();
 

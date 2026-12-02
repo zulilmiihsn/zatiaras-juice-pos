@@ -13,7 +13,6 @@ import {
 import { recordCoordinatedSale } from '../../src/lib/server/checkout/coordinatedSale';
 import { CheckoutDomainError } from '../../src/lib/server/checkout/utils';
 import { signPosPricingToken } from '../../src/lib/server/posPricingToken';
-import { buildLaporanAggregateForBranch } from '../../src/lib/server/reportQueries';
 import {
 	acknowledgeKioskProjection,
 	peekKioskProjection
@@ -45,16 +44,6 @@ export class ShiftFixture {
 		}
 		const [, branchName, actionName] = new URL(req.url).pathname.split('/');
 		const branch = branchName as BranchContext;
-		if (actionName === 'fixture-report') {
-			const [start, end] = await req.json<[string, string]>();
-			const report = await buildLaporanAggregateForBranch(
-				{ env: this.env } as App.Platform,
-				branch,
-				start,
-				end
-			);
-			return Response.json(report.summary.pendapatan);
-		}
 		if (actionName === 'seed-numbering')
 			return Response.json(
 				await seedKioskOrderHandoff(

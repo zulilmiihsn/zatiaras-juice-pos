@@ -22,34 +22,17 @@ async function startBrowserOrigin(resolveBackend) {
 			const base = `http://localhost:${server.address().port}`;
 			const request = await getRequest({ base, request: incoming });
 			const path = new URL(request.url).pathname;
-			const shell = ['/pos', '/pos/bayar', '/offline', '/antrean'].includes(path);
-			const assetPath = shell ? path + '.html' : path;
-			const asset = resolve(assets, '.' + assetPath);
-			if (
-				request.method === 'GET' &&
-				asset.startsWith(assets + sep) &&
-				(shell ||
-					/^\/(?:_app|img|pos|antrean|screenshots)\//.test(path) ||
-					['/sw.js', '/registerSW.js', '/manifest.webmanifest'].includes(path))
-			) {
-				const mime = /^.*\.js$/.test(assetPath)
+			const asset = resolve(assets, '.' + path);
+			if (path.startsWith('/_app/') && asset.startsWith(assets + sep)) {
+				const mime = path.endsWith('.js')
 					? 'text/javascript'
-					: assetPath.endsWith('.css')
+					: path.endsWith('.css')
 						? 'text/css'
-						: assetPath.endsWith('.html')
-							? 'text/html'
-							: assetPath.endsWith('.json')
-								? 'application/json'
-								: 'application/octet-stream';
-				try {
-					const bytes = await readFile(asset);
-					return await setResponse(
-						outgoing,
-						new Response(bytes, { headers: { 'content-type': mime } })
-					);
-				} catch (error) {
-					if (error.code !== 'ENOENT') throw error;
-				}
+						: 'application/octet-stream';
+				return await setResponse(
+					outgoing,
+					new Response(await readFile(asset), { headers: { 'content-type': mime } })
+				);
 			}
 			await setResponse(outgoing, await respond(request));
 		} catch (error) {
@@ -146,7 +129,6 @@ export async function exerciseKioskBrowser({
 			await page.getByPlaceholder('Masukkan password').fill(password);
 			await page.getByRole('button', { name: 'Masuk', exact: true }).click();
 			await expect(page).toHaveURL(origin + '/');
-			expect((await page.request.get(origin + '/api/pos/kiosk')).status()).toBe(401);
 			let mode = { shift: 'closed', pending: 2, paused: false };
 			await page.route('**/api/perangkat-kasir', (route) =>
 				route.request().method() === 'GET' ? route.fulfill({ json: mode }) : route.continue()
@@ -183,10 +165,8 @@ export async function exerciseKioskBrowser({
 			await expect(page).toHaveURL(/\/operasional$/);
 		};
 		const pages = await Promise.all(
-			[0, 1].map(async (index) => {
-				const context = await browser.newContext({
-					serviceWorkers: index === 0 ? 'allow' : 'block'
-				});
+			[0, 1].map(async () => {
+				const context = await browser.newContext({ serviceWorkers: 'block' });
 				await context.addInitScript(() => {
 					window.print = () => document.body.setAttribute('data-print-called', 'true');
 					// Run the optional layout work in this test rather than relying on browser idle timing.
@@ -241,96 +221,12 @@ export async function exerciseKioskBrowser({
 		).toBe(true);
 		await expect(pages[0].getByText(/Kios sudah buka/)).toBeVisible();
 		await pages[1].reload();
-		const endpoint = origin + '/api/pos/kiosk';
-		const bootstrap = await pages[0].request.get(endpoint);
-		expect(bootstrap.status()).toBe(200);
-		expect(bootstrap.headers()['cache-control']).toContain('no-store');
-		const session = await bootstrap.json();
-		expect(session).toMatchObject({
-			branch,
-			userId: expect.any(String),
-			shiftStatus: { state: 'open' }
-		});
-		expect(session.products).toEqual(
-			expect.arrayContaining([expect.objectContaining({ id: 'juice' })])
-		);
-		const buy = async (page) => {
-			await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
-			await page.getByLabel('Produk 1').selectOption('juice');
-			await page.getByLabel(/Uang diterima/).fill('12000');
-			await page.getByRole('button', { name: 'Catat Pembayaran' }).click();
-		};
-		const restarted = pages[0].context();
-		await pages[0].goto(origin + '/pos');
-		await expect(pages[0].getByRole('heading', { name: 'Kasir', exact: true })).toBeVisible();
-		await expect(pages[0].getByText('Siap jualan tanpa internet', { exact: true })).toBeVisible({
-			timeout: 20_000
-		});
-		const posPage = pages[0];
-		await posPage.getByLabel('Produk 1').selectOption('juice');
-		await posPage.getByLabel(/Uang diterima/).fill('12000');
-		await restarted.setOffline(true);
-		await expect(posPage.getByText(/Tanpa koneksi/)).toBeVisible();
-		await expect(posPage.getByLabel('Produk 1')).toHaveValue('juice');
-		await expect(posPage.getByLabel(/Uang diterima/)).toHaveValue('12000');
-		await expect(posPage.getByRole('button', { name: 'Tutup Toko', exact: true })).toBeDisabled();
-		await restarted.setOffline(false);
-		await expect(posPage.getByRole('button', { name: 'Tutup Toko', exact: true })).toBeEnabled({
-			timeout: 20_000
-		});
-		await expect(posPage.getByLabel('Produk 1')).toHaveValue('juice');
-		await expect(posPage.getByLabel(/Uang diterima/)).toHaveValue('12000');
-		await restarted.setOffline(true);
-		await pages[0].close();
-		pages[0] = await restarted.newPage();
-		const offlinePage = await pages[0].goto(origin + '/pos');
-		expect(offlinePage.fromServiceWorker()).toBe(true);
-		await expect(pages[0].getByText(/Tanpa koneksi/)).toBeVisible();
-		const savedSnapshot = await pages[0].evaluate(() => {
-			const key = 'zatiaras_kasir_snapshot_v1';
-			const original = localStorage.getItem(key);
-			const expired = JSON.parse(original);
-			expired.session.catalogExpiresAt = 1;
-			localStorage.setItem(key, JSON.stringify(expired));
-			return original;
-		});
-		await pages[0].close();
-		pages[0] = await restarted.newPage();
-		expect((await pages[0].goto(origin + '/pos')).fromServiceWorker()).toBe(true);
-		await expect(pages[0].getByText(/Sesi, shift, atau katalog belum siap/)).toBeVisible();
-		await expect(pages[0].getByRole('button', { name: 'Catat Pembayaran' })).toHaveCount(0);
-		await pages[0].evaluate(
-			(snapshot) => localStorage.setItem('zatiaras_kasir_snapshot_v1', snapshot),
-			savedSnapshot
-		);
-		await pages[0].close();
-		pages[0] = await restarted.newPage();
-		expect((await pages[0].goto(origin + '/pos')).fromServiceWorker()).toBe(true);
-		await expect(pages[0].getByText(/Tanpa koneksi/)).toBeVisible();
-		await expect(pages[0].getByRole('button', { name: 'Tutup Toko', exact: true })).toBeDisabled();
-		await pages[0].evaluate(() => {
-			const original = IDBDatabase.prototype.transaction;
-			IDBDatabase.prototype.transaction = function (...args) {
-				if (this.name === 'zatiaras-pending-transactions-v2' && args[1] === 'readwrite') {
-					IDBDatabase.prototype.transaction = original;
-					throw new DOMException('Test storage quota', 'QuotaExceededError');
-				}
-				return original.apply(this, args);
-			};
-		});
-		await buy(pages[0]);
-		await expect(pages[0].getByText(/Gagal menyimpan di HP/)).toBeVisible();
-		await expect(pages[0].getByText('Tersimpan di HP, belum masuk laporan.')).toHaveCount(0);
-		await pages[0].getByRole('button', { name: 'Catat Pembayaran' }).click();
-		await expect(pages[0].getByText('Tersimpan di HP, belum masuk laporan.')).toBeVisible();
-		await expect(pages[0].getByRole('region', { name: 'Struk kios' })).toHaveCount(0);
-		await pages[0].close();
-		await restarted.setOffline(false);
-		pages[0] = await restarted.newPage();
-		await pages[0].goto(origin + '/pos');
-		await buy(pages[1]);
 		const orderNumbers = await Promise.all(
 			pages.map(async (page) => {
+				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
+				await page.getByLabel('Produk 1').selectOption('juice');
+				await page.getByLabel(/Uang diterima/).fill('12000');
+				await page.getByRole('button', { name: 'Catat Pembayaran' }).click();
 				const receipt = page.getByRole('region', { name: 'Struk kios' });
 				await expect(receipt).toContainText('Kembalian: Rp2.000');
 				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
@@ -340,54 +236,10 @@ export async function exerciseKioskBrowser({
 			})
 		);
 		expect(new Set(orderNumbers).size).toBe(2);
-		const csrf = (await (await pages[0].request.get(origin + '/api/csrf')).json()).token;
-		const receipt = pages[0].getByRole('region', { name: 'Struk kios' });
-		const id = (await receipt.getByText(/^ID:/).textContent()).slice(4).trim();
-		const data = {
-			id,
-			shiftId: session.shiftStatus.id,
-			payment: 'tunai',
-			cash: 12000,
-			lines: [{ productId: 'juice', qty: 1, unitPrice: 10000, portion: 'reguler', addOnIds: [] }]
-		};
-		const send = (sale, overrides = {}, protect = true) =>
-			pages[0].request.post(endpoint, {
-				headers: protect ? { 'x-csrf-token': csrf } : {},
-				data: { expectedBranch: branch, expectedUserId: session.userId, sale, ...overrides }
-			});
-		expect((await send(data, {}, false)).status()).toBe(403);
-		expect(
-			(await send(data, { expectedBranch: branch === 'berau' ? 'samarinda' : 'berau' })).status()
-		).toBe(409);
-		expect((await send(data, { expectedUserId: 'different-cashier' })).status()).toBe(409);
-		expect((await send({ ...data, cash: 13000 })).status()).toBe(409);
-		expect(
-			(await send({ ...data, id: 'stale-shift-sale', shiftId: 'different-shift' })).status()
-		).toBe(409);
-		const replay = await send(data);
-		expect(replay.status()).toBe(200);
-		expect(await replay.json()).toMatchObject({
-			receiptId: id,
-			orderNumber: Number(orderNumbers[0].split(':')[1]),
-			receipt: { total_amount: 10000, change: 2000 }
-		});
-		const noSession = await browser.newPage();
-		try {
-			expect((await noSession.request.get(endpoint)).status()).toBe(401);
-		} finally {
-			await noSession.context().close();
-		}
-		await restarted.setOffline(true);
-		await buy(pages[0]);
-		await expect(pages[0].getByText('Tersimpan di HP, belum masuk laporan.')).toBeVisible();
 		await pages[1].getByRole('checkbox', { name: /menutup shift/ }).check();
 		await pages[1].getByLabel('PIN toko').fill('9876');
 		await pages[1].getByRole('button', { name: 'Tutup Toko', exact: true }).click();
 		await expect(pages[1].getByText(/Shift ditutup/)).toBeVisible();
-		await restarted.setOffline(false);
-		await expect(pages[0].getByText(/Perlu diperiksa.*Shift aktif sudah berubah/)).toBeVisible();
-		await pages[0].reload();
-		await expect(pages[0].getByText(/Perlu diperiksa.*Shift aktif sudah berubah/)).toBeVisible();
 		expect(errors).toEqual([]);
 	} finally {
 		try {

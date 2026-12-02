@@ -6,7 +6,7 @@ import {
 import type { DurableObjectStorage, SqlStorage } from '@cloudflare/workers-types';
 import { branchContext, getD1Database, normalizeBranch } from '../branchResolver';
 import { isPosCatalogSnapshot } from '$lib/types/posCatalog';
-import { recordCoordinatedSale, replayCoordinatedDeviceSale } from '../checkout/coordinatedSale';
+import { recordCoordinatedSale } from '../checkout/coordinatedSale';
 import { CheckoutDomainError, normalizePaymentMethod } from '../checkout/utils';
 import {
 	KIOSK_CATALOG_KEY,
@@ -260,28 +260,14 @@ export class RealtimeDurableObject extends RealtimeHub {
 					result = { ok: false };
 					break;
 				}
-				if (body.expectedUserId !== undefined && body.expectedUserId !== identity.userId) {
-					result = { ok: true, status: 'rejected', message: 'Akun kasir sudah berubah.' };
-					break;
-				}
 				const branch = branchContext(normalizeBranch(body.branch));
 				const now = Date.now();
 				try {
+					const snapshot = await this.state.storage.get(KIOSK_CATALOG_KEY);
+					const products = readKioskCatalog(snapshot, branch, now);
 					const selection: unknown[] = Array.isArray(body.lines) ? body.lines : [body];
 					if (!selection.length || selection.length > 20)
 						throw new CheckoutDomainError(400, 'Jumlah baris pesanan tidak valid');
-					const replay = await replayCoordinatedDeviceSale(
-						this.state.storage,
-						identity.userId,
-						body,
-						selection
-					);
-					if (replay) {
-						result = { ok: true, ...replay };
-						break;
-					}
-					const snapshot = await this.state.storage.get(KIOSK_CATALOG_KEY);
-					const products = readKioskCatalog(snapshot, branch, now);
 					let total = 0;
 					const items = selection.map((raw) => {
 						const line = raw as {
@@ -387,19 +373,18 @@ export class RealtimeDurableObject extends RealtimeHub {
 				result = identity;
 				if (identity.ok) {
 					const shiftStatus = await this.state.storage.transaction(readCoordinatedShift);
-					const catalog =
-						body.branch && (shiftStatus.state === 'open' || shiftStatus.state === 'closed')
-							? await this.state.storage.get(KIOSK_CATALOG_KEY)
+					const products =
+						body.branch && shiftStatus.state === 'open'
+							? readKioskCatalog(
+									await this.state.storage.get(KIOSK_CATALOG_KEY),
+									normalizeBranch(body.branch),
+									Date.now()
+								)
 							: null;
-					const products = isPosCatalogSnapshot(catalog)
-						? readKioskCatalog(catalog, normalizeBranch(body.branch), Date.now())
-						: null;
 					result = {
 						...identity,
 						shiftStatus,
 						pinRequired: Boolean(await this.state.storage.get(KIOSK_SHIFT_PIN)),
-						catalogExpiresAt:
-							products?.length && isPosCatalogSnapshot(catalog) ? catalog.expires_at : null,
 						products:
 							products?.map(({ id, nama, harga, hargaJumbo, addOns }) => ({
 								id,

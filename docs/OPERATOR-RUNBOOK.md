@@ -453,16 +453,6 @@ cabang memilih **Lupa PIN?** di modal yang sama, memverifikasi password akunnya,
 menetapkan PIN baru. Reset tidak membuka/tutup shift, tidak mengubah PIN halaman lain,
 dan tidak membolehkan kasir melewati PIN. Jangan mengirim PIN/password lewat chat.
 
-Setelah masuk sebagai kasir dan membuka `/pos` saat terhubung, tunggu status **Siap jualan
-tanpa internet**. Status memeriksa halaman di cache, katalog yang tersimpan dan masih
-berlaku, shift yang sudah dikonfirmasi, dan penyimpanan antrean di HP. Saat koneksi
-berubah, kasir tetap di halaman yang sama dan isian pembayaran tidak direset.
-Buka/tutup toko tetap butuh koneksi. **Tersimpan di HP, belum masuk laporan** berarti
-penjualan sudah masuk antrean lokal, belum diterima server. Gunakan akun dan cabang yang
-sama untuk melanjutkan pengiriman saat koneksi pulih. Jangan bersihkan data browser atau
-catat ulang penjualan tersebut. **Perlu diperiksa** berarti server menolak pengiriman,
-misalnya karena shift sudah berganti; antrean tetap disimpan.
-
 Login valid/invalid; kunci PIN; buka/tutup sesi; checkout tunai dan non-tunai (total,
 kembalian, ledger, stok, ringkasan, struk); satu replay offline tanpa duplikat; void dan
 ubah metode bayar; laporan dan pajak; realtime di dua browser; cetak struk di printer
