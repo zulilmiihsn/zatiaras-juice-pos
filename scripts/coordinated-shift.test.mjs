@@ -668,16 +668,21 @@ try {
 					if (path !== '/projection/rollback-production')
 						return Response.json({ ok: false }, { status: 404 });
 					assert.deepEqual(body, { branch });
-					const response = await runtime.dispatchFetch(
-						new URL(`/${branch}/rollback?recovery`, address),
-						{
-							method: 'POST',
-							body: JSON.stringify(body)
-						}
-					);
-					const outcome = await response.clone().json();
-					if (outcome.failed) console.error(`${branch}: ${outcome.error}`);
-					return response;
+					try {
+						const response = await runtime.dispatchFetch(
+							new URL(`/${branch}/rollback?recovery`, address),
+							{
+								method: 'POST',
+								body: JSON.stringify(body)
+							}
+						);
+						const outcome = await response.json();
+						if (outcome.failed || !response.ok) console.error(`${branch}: ${outcome.error}`);
+						return Response.json(outcome, { status: response.status });
+					} catch (cause) {
+						console.error(`${branch}: bridge rollback lokal gagal`, cause);
+						throw cause;
+					}
 				}
 			});
 		} else {
