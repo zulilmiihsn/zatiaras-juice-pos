@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
-import { precacheAndRoute, cleanupOutdatedCaches, matchPrecache } from 'workbox-precaching';
+import { precacheAndRoute, cleanupOutdatedCaches, getCacheKeyForURL } from 'workbox-precaching';
+import { cacheNames } from 'workbox-core';
 import { registerRoute } from 'workbox-routing';
 import { NetworkOnly, StaleWhileRevalidate } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
@@ -23,17 +24,19 @@ precacheAndRoute(buildAssets);
 cleanupOutdatedCaches();
 
 async function hasOfflineCashierShell(): Promise<boolean> {
-	const shell = await matchPrecache('/pos');
-	if (!shell?.ok) return false;
-	// Inspect the executable build assets, not optional catalog images or API responses.
+	if (!(await caches.has(cacheNames.precache))) return false;
+	const cache = await caches.open(cacheNames.precache);
+	const keys = new Set((await cache.keys()).map((request) => request.url));
+	// Verify the precache index without opening response streams while the browser loads modules.
 	const assets = buildAssets
 		.map((entry) => (typeof entry === 'string' ? entry : entry.url))
 		.filter((asset) => /(?:^|\/)_app\/immutable\/.*\.(?:js|css)$/.test(asset));
 	return (
 		assets.length > 0 &&
-		(
-			await Promise.all(assets.map(async (asset) => (await matchPrecache(asset))?.ok === true))
-		).every(Boolean)
+		['/pos', ...assets].every((asset) => {
+			const key = getCacheKeyForURL(asset);
+			return key !== undefined && keys.has(key);
+		})
 	);
 }
 
