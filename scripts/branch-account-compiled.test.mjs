@@ -732,6 +732,30 @@ try {
 			409
 		);
 		let saleCount = 1;
+		let nonCashSales = 0;
+		if (branch === 'berau') {
+			const qris = {
+				...requestBody,
+				sale: {
+					...requestBody.sale,
+					id: 'pos-qris-fixture',
+					payment: 'qris',
+					customerName: 'Pelanggan Uji',
+					lines: requestBody.sale.lines.map((line) => ({ ...line, gula: 'less', catatan: 'Uji' }))
+				}
+			};
+			assert.equal((await cashierPost(qris)).status, 400);
+			qris.sale.qrisConfirmed = true;
+			const response = await cashierPost(qris);
+			assert.equal(response.status, 200, await response.clone().text());
+			const recorded = await response.json();
+			assert.equal(recorded.receipt.customer_name, 'Pelanggan Uji');
+			assert.equal(recorded.receipt.items[0].gula, 'less');
+			assert.equal(recorded.receipt.items[0].catatan, 'Uji');
+			assert.deepEqual(await (await cashierPost(qris)).json(), recorded);
+			saleCount++;
+			nonCashSales += 10000;
+		}
 		if (rolling && branch === 'samarinda') {
 			await db
 				.prepare(
@@ -811,9 +835,9 @@ try {
 			);
 		}
 		assert.deepEqual((await controlStatus()).shift.salesSummary, {
-			cashSales: saleCount * 10000,
-			nonCashSales: 0,
-			expectedCash: 100000 + saleCount * 10000,
+			cashSales: saleCount * 10000 - nonCashSales,
+			nonCashSales,
+			expectedCash: 100000 + saleCount * 10000 - nonCashSales,
 			saleCount
 		});
 		await ownerShift('PATCH', { id: shiftId }, 'closed');
@@ -825,7 +849,8 @@ try {
 				.prepare('SELECT is_active FROM sesi_toko WHERE cabang_id=? AND id=?')
 				.bind(branch, shiftId)
 				.first('is_active');
-		const deadline = performance.now() + 20_000;
+		// More than three events need the next scheduled alarm, not a manual drain.
+		const deadline = performance.now() + (saleCount > 1 ? 80_000 : 20_000);
 		while ((await closedRow()) !== 0 && performance.now() < deadline) await sleep(250);
 		const total = await db
 			.prepare(

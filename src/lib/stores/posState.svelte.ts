@@ -12,7 +12,9 @@ export type PosProduct = Product;
 export type PosCategory = Category;
 export type PosAddOn = AddOn;
 
-export function createPosState() {
+type DisplayCatalog = { products: Product[]; categories: Category[]; addOns: AddOn[] };
+
+export function createPosState(kioskCatalog?: DisplayCatalog) {
 	let produkData = $state<PosProduct[]>([]);
 	let kategoriData = $state<PosCategory[]>([]);
 	let tambahanData = $state<PosAddOn[]>([]);
@@ -31,6 +33,12 @@ export function createPosState() {
 	let isInitialLoad = true;
 
 	async function loadPOSData() {
+		if (kioskCatalog) {
+			produkData = kioskCatalog.products;
+			kategoriData = kioskCatalog.categories;
+			tambahanData = kioskCatalog.addOns;
+			return;
+		}
 		const gen = ++catalogRequestGen;
 		const branchAtStart = selectedBranch.value;
 		try {
@@ -137,8 +145,9 @@ export function createPosState() {
 		(async () => {
 			await loadPOSData();
 			if (!active) return;
-			setupRealtimeSubscriptions();
 			isLoadingProducts = false;
+			if (kioskCatalog) return;
+			setupRealtimeSubscriptions();
 
 			if (browser) {
 				throttledSync = throttle(async () => {
@@ -206,6 +215,7 @@ export function createPosState() {
 			return catalogStatusMessage;
 		},
 		get isCatalogExpired() {
+			if (kioskCatalog) return false; // Coordinator validates its current snapshot at checkout.
 			const expiresAt = Date.parse(catalogExpiresAt);
 			return !Number.isFinite(expiresAt) || expiresAt <= Date.now();
 		},

@@ -24,9 +24,13 @@ import type { Ingredient } from '$lib/types/product';
 import type { TokoSession } from '$lib/types/store';
 import type { CartItem } from '$lib/types/cart';
 
+import { getKioskPos } from '$lib/services/kioskPosSession';
+import { kioskDisplayCatalog } from '$lib/services/kioskPosSession';
+
 export function createPosPageState() {
-	const pos = createPosState();
-	const cart = posCart;
+	const kiosk = getKioskPos();
+	const pos = createPosState((kiosk && kioskDisplayCatalog(kiosk.session.products)) || undefined);
+	const cart = kiosk?.cart ?? posCart;
 
 	const currentUserRole = $derived(userRole.value || '');
 
@@ -68,6 +72,7 @@ export function createPosPageState() {
 
 	function mount(): void {
 		cart.reloadFromStorage();
+		if (kiosk) return;
 		void stockPolicyState.refresh().finally(() => {
 			syncStrictStockPreference();
 			checkLowStock();
@@ -286,7 +291,11 @@ export function createPosPageState() {
 			return;
 		}
 		// Blokir kasir jika sesi toko belum dibuka
-		if (isKasirRole(currentUserRole) && !sesiAktif) {
+		if (
+			kiosk
+				? kiosk.session.shiftStatus.state !== 'open'
+				: isKasirRole(currentUserRole) && !sesiAktif
+		) {
 			showErrorNotif('Toko belum dibuka. Silakan buka toko terlebih dahulu!');
 			return;
 		}
@@ -539,6 +548,7 @@ export function createPosPageState() {
 		},
 		pos,
 		cart,
+		kiosk: kiosk?.session,
 		sugarOptions,
 		iceOptions,
 		handleSearchInput,

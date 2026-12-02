@@ -1,5 +1,6 @@
 import { normalizeBranch, type BranchId } from '../branchResolver';
 import type { Cookies } from '@sveltejs/kit';
+import type { Product } from '$lib/types/product';
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/;
 export function parseKioskSession(id: string | undefined) {
@@ -158,7 +159,33 @@ function decodeKioskProducts(value: unknown) {
 						return [{ id: extra.id, nama: extra.nama, harga: extra.harga }];
 					})
 				: [];
-		return [{ id: item.id, nama: item.nama, harga: item.harga, hargaJumbo: jumbo, addOns }];
+		const tipe: Product['tipe'] =
+			'tipe' in item && (item.tipe === 'makanan' || item.tipe === 'snack')
+				? item.tipe
+				: ('minuman' as const);
+		const category = 'category' in item ? item.category : null;
+		return [
+			{
+				id: item.id,
+				nama: item.nama,
+				harga: item.harga,
+				hargaJumbo: jumbo,
+				addOns,
+				tipe,
+				gambar: 'gambar' in item && typeof item.gambar === 'string' ? item.gambar : undefined,
+				deskripsi:
+					'deskripsi' in item && typeof item.deskripsi === 'string' ? item.deskripsi : undefined,
+				category:
+					category &&
+					typeof category === 'object' &&
+					'id' in category &&
+					'nama' in category &&
+					(typeof category.id === 'string' || typeof category.id === 'number') &&
+					typeof category.nama === 'string'
+						? { id: category.id, nama: category.nama }
+						: null
+			}
+		];
 	});
 }
 
@@ -170,12 +197,16 @@ export async function submitKioskSale(
 		id: string;
 		shiftId: string;
 		expectedUserId?: string;
+		customerName?: string;
 		lines: Array<{
 			productId: string;
 			qty: number;
 			unitPrice: number;
 			portion: string;
 			addOnIds: string[];
+			gula?: string;
+			es?: string;
+			catatan?: string;
 		}>;
 		cash: number;
 		payment: string;

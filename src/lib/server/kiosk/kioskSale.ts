@@ -11,6 +11,12 @@ const isId = (value: unknown): value is string =>
 	typeof value === 'string' && value.length > 0 && value.length <= 128;
 const invalid = () => new DomainError(400, 'Periksa data pembayaran.');
 
+function optionalText(value: unknown, max: number) {
+	if (value == null) return undefined;
+	if (typeof value !== 'string' || value.length > max) throw invalid();
+	return value.trim() || undefined;
+}
+
 function parseKioskSale(body: unknown) {
 	if (!isObject(body) || 'branch' in body) throw invalid();
 	const { id, shiftId, payment, cash, lines, qrisConfirmed } = body;
@@ -35,6 +41,7 @@ function parseKioskSale(body: unknown) {
 		shiftId,
 		payment,
 		cash,
+		customerName: optionalText(body.customerName, 50),
 		lines: lines.map((row: unknown) => {
 			if (!isObject(row)) throw invalid();
 			const { productId, qty, unitPrice, portion, addOnIds } = row;
@@ -53,7 +60,16 @@ function parseKioskSale(body: unknown) {
 				!addOnIds.every(isId)
 			)
 				throw invalid();
-			return { productId, qty, unitPrice, portion, addOnIds };
+			return {
+				productId,
+				qty,
+				unitPrice,
+				portion,
+				addOnIds,
+				gula: optionalText(row.gula, 20),
+				es: optionalText(row.es, 20),
+				catatan: optionalText(row.catatan, 200)
+			};
 		})
 	};
 }

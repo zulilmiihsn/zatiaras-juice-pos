@@ -101,6 +101,12 @@ export function readKioskCatalog(value: unknown, branch: BranchId, now: number) 
 						id: item.id,
 						nama: item.nama,
 						harga: item.harga,
+						tipe: item.tipe,
+						gambar: item.gambar,
+						deskripsi: item.deskripsi,
+						category: value.categories.find(
+							(category) => category.is_active && category.id === item.kategori_id
+						),
 						price_token: item.price_token,
 						hargaJumbo:
 							typeof item.harga_jumbo === 'number' &&

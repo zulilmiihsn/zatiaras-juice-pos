@@ -14,6 +14,7 @@ interface SaleInput {
 	shiftId: string;
 	payment: 'tunai' | 'non-tunai';
 	cash: number;
+	customerName?: string;
 	items: PosTransactionItemInput[];
 }
 
@@ -66,7 +67,10 @@ function parseSale(raw: unknown): SaleInput {
 			add_on_price_tokens: tokens,
 			product_id: item.product_id,
 			jumlah: item.jumlah,
-			product_price_token: item.product_price_token
+			product_price_token: item.product_price_token,
+			gula: item.gula ?? undefined,
+			es: item.es ?? undefined,
+			catatan: item.catatan ?? undefined
 		};
 	});
 	return {
@@ -74,6 +78,7 @@ function parseSale(raw: unknown): SaleInput {
 		shiftId: data.shiftId,
 		payment: normalizePaymentMethod(data.payment),
 		cash: normalizeMoney(data.cash),
+		customerName: data.customerName,
 		items
 	};
 }
@@ -94,13 +99,22 @@ type DeviceSaleLine = {
 	unitPrice?: unknown;
 	portion?: unknown;
 	addOnIds?: unknown;
+	gula?: unknown;
+	es?: unknown;
+	catatan?: unknown;
 };
 
 /** Compare the accepted sale without consulting today's catalog or its expiring signatures. */
 export async function replayCoordinatedDeviceSale(
 	storage: Pick<DurableObjectStorage, 'get'>,
 	userId: string,
-	body: { id?: unknown; shiftId?: unknown; payment?: unknown; cash?: unknown },
+	body: {
+		id?: unknown;
+		shiftId?: unknown;
+		payment?: unknown;
+		cash?: unknown;
+		customerName?: unknown;
+	},
 	selection: readonly unknown[]
 ) {
 	if (typeof body.id !== 'string' || !/^[-\w]{8,114}$/.test(body.id)) return null;
@@ -112,6 +126,7 @@ export async function replayCoordinatedDeviceSale(
 		prior.userId === userId &&
 		request.shiftId === body.shiftId &&
 		request.payment === payment &&
+		request.customerName === body.customerName &&
 		(payment === 'non-tunai' || request.cash === body.cash) &&
 		request.items.length === selection.length &&
 		selection.every((raw, index) => {
@@ -124,6 +139,9 @@ export async function replayCoordinatedDeviceSale(
 				line?.qty === accepted.jumlah &&
 				line?.unitPrice === receipt.items[index]?.harga &&
 				(line?.portion ?? 'reguler') === accepted.porsi &&
+				line?.gula === accepted.gula &&
+				line?.es === accepted.es &&
+				line?.catatan === accepted.catatan &&
 				Array.isArray(addOns) &&
 				addOns.length === acceptedAddOns.length &&
 				addOns.every((id, i) => id === acceptedAddOns[i])
@@ -180,7 +198,7 @@ export async function recordCoordinatedSale(
 		cashReceived: input.cash,
 		paymentMethod: input.payment,
 		committedAt: new Date(now).toISOString(),
-		customerName: null,
+		customerName: input.customerName ?? null,
 		settings: null
 	});
 	return storage.transaction(async (tx) => {

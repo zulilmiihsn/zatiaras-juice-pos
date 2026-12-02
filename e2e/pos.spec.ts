@@ -325,6 +325,95 @@ test('cashier quota recovery after closing the tab reconciles cash and QRIS', as
 	}
 });
 
+test('scoped cashier POS retries the exact payment after reloading', async ({ page }) => {
+	let firstBody = '';
+	let attempts = 0;
+	await page.setViewportSize({ width: 420, height: 800 });
+	await page.route('**/api/pos/kiosk', async (route) => {
+		const request = route.request();
+		if (request.method() === 'GET')
+			return route.fulfill({
+				json: {
+					scope: 'operasional',
+					branch: 'samarinda',
+					userId: 'scoped-fixture',
+					username: 'Uji',
+					expiresAt: Date.now() + 60000,
+					pinRequired: false,
+					shiftStatus: { state: 'open', id: 'shift-fixture', openingCash: 10000 },
+					products: [
+						{
+							id: 'juice',
+							nama: 'Jus Uji',
+							harga: 10000,
+							hargaJumbo: 15000,
+							tipe: 'minuman',
+							addOns: []
+						}
+					]
+				}
+			});
+		attempts++;
+		const body = request.postData() || '';
+		if (attempts === 1) {
+			firstBody = body;
+			return route.abort('failed');
+		}
+		expect(body).toEqual(firstBody);
+		const { sale } = request.postDataJSON();
+		return route.fulfill({
+			json: {
+				receiptId: sale.id,
+				orderNumber: 7,
+				receipt: {
+					items: [
+						{
+							product_id: 'juice',
+							nama: 'Jus Uji',
+							jumlah: 1,
+							harga: 10000,
+							nominal: 10000,
+							harga_dasar: 10000,
+							total_tambahan: 0,
+							tambahan: []
+						}
+					],
+					total_amount: 10000,
+					total_qty: 1,
+					customer_name: 'Pelanggan Uji',
+					cash_received: 12000,
+					change: 2000,
+					metode_bayar: 'tunai',
+					committed_at: '2026-12-01T01:00:00.000Z'
+				}
+			}
+		});
+	});
+	await page.goto('/pos');
+	await page.getByRole('button', { name: /(?:Pilih|Tambah) Jus Uji/ }).click();
+	await page.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
+	await page.getByRole('button', { name: /^Buka keranjang pesanan/ }).click();
+	await page.getByRole('button', { name: /^Lanjut ke Pembayaran/ }).click();
+	await page.getByLabel('Nama Pelanggan').fill('Pelanggan Uji');
+	await page.getByRole('button', { name: 'Tunai', exact: true }).click();
+	await page.getByRole('button', { name: 'Konfirmasi & Proses Transaksi' }).click();
+	await page.getByPlaceholder('0', { exact: true }).fill('12000');
+	await page.getByRole('button', { name: 'Selesai', exact: true }).click();
+	await expect.poll(() => attempts).toBe(1);
+	await expect(
+		page.getByText('Status pembayaran belum terkonfirmasi. Jangan buat transaksi baru.')
+	).toBeVisible();
+	await page.reload();
+	await page.getByRole('button', { name: 'Ulangi pembayaran yang sama' }).click();
+	await expect(page.getByText('Transaksi Berhasil!', { exact: true })).toBeVisible();
+	expect(attempts).toBe(2);
+	expect(JSON.parse(firstBody)).toMatchObject({
+		expectedBranch: 'samarinda',
+		expectedUserId: 'scoped-fixture',
+		sale: { shiftId: 'shift-fixture', cash: 12000 }
+	});
+});
+
 test('lost checkout response preserves the committed sale and replays the same intent once', async ({
 	page
 }) => {

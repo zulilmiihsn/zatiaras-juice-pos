@@ -38,6 +38,7 @@
 
 	// The kiosk page validates its own scoped session; it is not a general web session.
 	const standaloneRoutes = ['/login', '/offline', '/unauthorized', '/operasional'];
+	const posOwnsAuth = (path: string) => path === '/pos' || path === '/pos/bayar';
 	const layoutSt = createLayoutState(
 		() => !standaloneRoutes.includes(page.url.pathname) && isStaffRole(userRole.value)
 	);
@@ -47,7 +48,8 @@
 
 	// Resume private prefetch after a normal web login, not a scoped kiosk login.
 	afterNavigate(({ from }) => {
-		if (from && standaloneRoutes.includes(from.url.pathname)) layoutSt.schedulePrivatePrefetch();
+		if (from?.url && standaloneRoutes.includes(from.url.pathname))
+			layoutSt.schedulePrivatePrefetch();
 	});
 
 	// ── Navigasi & View Transitions ──────────────────────────────────────────
@@ -71,7 +73,11 @@
 	// jadi halaman tanpa nav tidak sempat tampil bergeser selebar sidebar sebelum hidrasi.
 	const noNavRoutes = ['/login', '/unauthorized', '/pos/bayar', '/offline', '/operasional'];
 	const showNav = $derived(
-		!(noNavRoutes.includes(page.url.pathname) || page.url.pathname.startsWith('/pengaturan'))
+		!(
+			noNavRoutes.includes(page.url.pathname) ||
+			page.url.pathname.startsWith('/pengaturan') ||
+			(posOwnsAuth(page.url.pathname) && !userRole.value)
+		)
 	);
 
 	// ── PIN Modal ─────────────────────────────────────────────────────────────
@@ -264,7 +270,12 @@
 
 	onMount(async () => {
 		await layoutSt.setupPwa();
-		if (!standaloneRoutes.includes(page.url.pathname) && !(await requireAuth())) return;
+		if (
+			!standaloneRoutes.includes(page.url.pathname) &&
+			!posOwnsAuth(page.url.pathname) &&
+			!(await requireAuth())
+		)
+			return;
 		layoutSt.setupWindowListeners();
 	});
 </script>

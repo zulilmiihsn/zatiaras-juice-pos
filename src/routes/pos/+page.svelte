@@ -81,7 +81,7 @@
 							class="pos-skeleton-pulse h-[44px] min-w-[96px] shrink-0 rounded-full bg-white/80"
 						></div>
 					{/each}
-				{:else if (s.categories ?? []).length === 0}
+				{:else if (s.categories ?? []).length === 0 && !s.kiosk}
 					<!-- Button Custom Item di samping 'Semua' jika tidak ada kategori -->
 					<button
 						class="flex min-h-[44px] min-w-[48px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-gradient-to-r from-pink-500 to-rose-400 px-4 py-2.5 text-white shadow-sm shadow-pink-500/15 transition-colors duration-150"
@@ -102,18 +102,28 @@
 							onclick={() => s.handleSelectCategory(c.id)}>{c.nama}</button
 						>
 					{/each}
-					<!-- Button Custom Item di paling kanan -->
-					<button
-						class="flex min-h-[44px] min-w-[105px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-500 to-rose-400 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-pink-500/15 transition-colors duration-150"
-						type="button"
-						onclick={s.handleShowCustomItemModal}
-					>
-						<Plus class="h-4.5 w-4.5 stroke-[2.5]" />
-						<span>Kustom</span>
-					</button>
+					{#if !s.kiosk}
+						<button
+							class="flex min-h-[44px] min-w-[105px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-500 to-rose-400 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-pink-500/15 transition-colors duration-150"
+							type="button"
+							onclick={s.handleShowCustomItemModal}
+						>
+							<Plus class="h-4.5 w-4.5 stroke-[2.5]" />
+							<span>Kustom</span>
+						</button>
+					{/if}
 				{/if}
 			</div>
 		</div>
+
+		{#if s.kiosk}
+			<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+				<p role="status">
+					{s.kiosk.shiftStatus.state === 'open' ? 'Toko buka' : 'Toko belum siap untuk pembayaran'}
+				</p>
+				<a class="font-semibold underline" href="/pos/bayar">Periksa pembayaran</a>
+			</div>
+		{/if}
 
 		<div class="flex min-w-0 flex-1 flex-col">
 			<ProductGrid

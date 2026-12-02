@@ -80,6 +80,7 @@ export async function projectKioskEvent(
 			metode_bayar: sale.request.payment,
 			cash_received: sale.request.cash,
 			items: sale.request.items,
+			nama_pelanggan: sale.request.customerName ?? null,
 			stock_policy_epoch_token: sale.stockPolicyEpoch
 		}
 	});

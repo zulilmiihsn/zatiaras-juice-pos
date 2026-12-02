@@ -290,6 +290,9 @@ export class RealtimeDurableObject extends RealtimeHub {
 							unitPrice?: unknown;
 							portion?: unknown;
 							addOnIds?: unknown;
+							gula?: unknown;
+							es?: unknown;
+							catatan?: unknown;
 						} | null;
 						const product = products?.find((p) => p.id === line?.productId);
 						if (
@@ -330,7 +333,10 @@ export class RealtimeDurableObject extends RealtimeHub {
 							add_on_ids: selected.map((extra) => extra.id),
 							add_on_price_tokens: selected.map((extra) => extra.price_token),
 							jumlah: line.qty,
-							product_price_token: product.price_token
+							product_price_token: product.price_token,
+							gula: line.gula,
+							es: line.es,
+							catatan: line.catatan
 						};
 					});
 					const payment = normalizePaymentMethod(body.payment);
@@ -347,6 +353,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 								shiftId: body.shiftId,
 								payment,
 								cash,
+								customerName: body.customerName,
 								items
 							},
 							now,
@@ -400,13 +407,19 @@ export class RealtimeDurableObject extends RealtimeHub {
 						shiftStatus,
 						pinRequired: Boolean(await this.state.storage.get(KIOSK_SHIFT_PIN)),
 						products:
-							products?.map(({ id, nama, harga, hargaJumbo, addOns }) => ({
-								id,
-								nama,
-								harga,
-								hargaJumbo,
-								addOns: addOns.map(({ id, nama, harga }) => ({ id, nama, harga }))
-							})) ?? []
+							products?.map(
+								({ id, nama, harga, hargaJumbo, tipe, gambar, deskripsi, category, addOns }) => ({
+									id,
+									nama,
+									harga,
+									hargaJumbo,
+									tipe,
+									gambar,
+									deskripsi,
+									category: category && { id: category.id, nama: category.nama },
+									addOns: addOns.map(({ id, nama, harga }) => ({ id, nama, harga }))
+								})
+							) ?? []
 					};
 				}
 				break;

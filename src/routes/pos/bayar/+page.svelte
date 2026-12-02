@@ -79,7 +79,17 @@
 	<div
 		class="relative z-20 mx-auto -mt-6 w-full max-w-lg px-4 sm:max-w-2xl md:max-w-4xl md:px-6 lg:max-w-5xl"
 	>
-		{#if s.cart.length === 0}
+		{#if s.pendingKiosk}
+			<section class="soft-float-card p-4">
+				<p role="status">Status pembayaran belum terkonfirmasi. Jangan buat transaksi baru.</p>
+				<button
+					type="button"
+					class="mt-2 font-semibold underline"
+					disabled={s.isProcessingPayment || s.isOffline}
+					onclick={s.retryKioskPayment}>Ulangi pembayaran yang sama</button
+				>
+			</section>
+		{:else if s.cart.length === 0}
 			<div
 				class="glass-card flex min-h-[50dvh] flex-col items-center justify-center rounded-[24px] p-8 text-center shadow-lg"
 			>
@@ -101,7 +111,9 @@
 			<div class="grid grid-cols-1 gap-4 pb-8 md:grid-cols-12 md:items-start md:gap-6">
 				<!-- Left Column: Customer Info & Order Details (col-span-7) -->
 				<div class="flex flex-col gap-3.5 md:col-span-7">
-					{#if s.isOffline}
+					{#if s.isOffline && s.kiosk}
+						<p role="status">Tanpa koneksi · Sambungkan internet untuk menerima pembayaran.</p>
+					{:else if s.isOffline}
 						<div
 							class="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 shadow-xs"
 						>
@@ -502,11 +514,13 @@
 			onclick={s.printStrukViaEscPosService}
 			>{s.isPrinting ? 'Mengirim struk...' : 'Cetak Struk'}</button
 		>
-		<button
-			type="button"
-			class="min-h-[46px] w-full cursor-pointer rounded-full border-2 border-pink-600 bg-white py-3 text-sm font-bold text-pink-700 transition-all hover:bg-pink-50 active:scale-[0.98]"
-			onclick={s.handleGoToAntrean}>Lihat Antrean</button
-		>
+		{#if !s.kiosk}
+			<button
+				type="button"
+				class="min-h-[46px] w-full cursor-pointer rounded-full border-2 border-pink-600 bg-white py-3 text-sm font-bold text-pink-700 transition-all hover:bg-pink-50 active:scale-[0.98]"
+				onclick={s.handleGoToAntrean}>Lihat Antrean</button
+			>
+		{/if}
 		<button
 			type="button"
 			class="min-h-[46px] w-full cursor-pointer rounded-full bg-gradient-to-r from-pink-600 to-rose-500 py-3 text-sm font-bold text-white shadow-md shadow-pink-500/20 transition-all hover:brightness-105 active:scale-[0.98]"

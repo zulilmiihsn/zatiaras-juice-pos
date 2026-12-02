@@ -37,11 +37,18 @@ import {
 	getProductStockAvailability
 } from '$lib/services/stockAlertService';
 import type { ReceiptSettings } from '$lib/types/laporan';
+import type { ReceiptSnapshot } from '$lib/utils/receiptSnapshot';
 import type { TokoSession } from '$lib/types/store';
 import type { CartItem } from '$lib/types/cart';
 import type { NotifModalType } from '$lib/types';
 
+import { getKioskPos } from '$lib/services/kioskPosSession';
+import { payKiosk, readPendingKioskPayment } from '$lib/services/kioskPosPayment';
+
 export function createBayarState() {
+	const kiosk = getKioskPos();
+	const cartStore = kiosk?.cart ?? posCart;
+	let pendingKiosk = $state(false);
 	let cart = $state<CartItem[]>([]);
 	let customerName = $state('');
 	let paymentMethod = $state('');
@@ -65,7 +72,7 @@ export function createBayarState() {
 	let activeQuoteToken = $state('');
 	let quoteExpiresAt = $state('');
 	let quotedTotal = $state<number | null>(null);
-	let committedReceipt = $state<CommittedReceipt | null>(null);
+	let committedReceipt = $state<CommittedReceipt | ReceiptSnapshot | null>(null);
 
 	let pengaturanStruk: ReceiptSettings | null = null;
 	let sesiAktif: TokoSession | null = null;
@@ -96,6 +103,7 @@ export function createBayarState() {
 	const formattedCashReceived = $derived(cashReceived ? formatRupiah(parseInt(cashReceived)) : '');
 	const canPay = $derived(
 		Boolean(
+			(!kiosk || !isOffline) &&
 			paymentMethod &&
 			customerName.trim() &&
 			cart.length > 0 &&
@@ -154,7 +162,16 @@ export function createBayarState() {
 	}
 
 	function init() {
-		cart = [...posCart.items];
+		cart = [...cartStore.items];
+		if (kiosk) {
+			try {
+				pendingKiosk = readPendingKioskPayment(kiosk.session) !== null;
+			} catch {
+				notify('Penyimpanan pembayaran bermasalah. Jangan menerima pembayaran baru.', 'error');
+				pendingKiosk = true;
+			}
+			return;
+		}
 		transactionId = crypto.randomUUID();
 		transactionCode = generateTransactionCode();
 		nomorPesanan = null;
@@ -164,7 +181,7 @@ export function createBayarState() {
 
 	function clearCartStorage(): void {
 		cart = [];
-		posCart.clearCart();
+		cartStore.clearCart();
 	}
 
 	function handleCancel() {
@@ -233,6 +250,22 @@ export function createBayarState() {
 	}
 
 	async function handleBayar() {
+		if (kiosk) {
+			if (isOffline || kiosk.session.shiftStatus.state !== 'open') {
+				notify(
+					'Sambungkan internet dan pastikan toko sudah buka sebelum menerima pembayaran.',
+					'error'
+				);
+				return;
+			}
+			if (paymentMethod === 'tunai') {
+				showCashModal = true;
+				cashReceived = '';
+			} else {
+				showQrisWarning = true;
+			}
+			return;
+		}
 		if (
 			isStrictStockEnforcement() &&
 			readCachedStockPolicy(selectedBranch.value)?.mode !== 'ignored'
@@ -277,13 +310,13 @@ export function createBayarState() {
 	}
 	async function confirmQrisChecked() {
 		if (isProcessingPayment) return;
-		if (isOffline || !navigator.onLine) {
+		if (!kiosk && (isOffline || !navigator.onLine)) {
 			if (!hasOfflinePriceTokens(cart, localStorage.getItem('pos_catalog_expires_at'))) {
 				showQrisWarning = false;
 				showErrorNotif('Katalog harga offline tidak valid atau kedaluwarsa. Hubungkan perangkat.');
 				return;
 			}
-		} else if (!activeQuoteToken || Date.parse(quoteExpiresAt) <= Date.now()) {
+		} else if (!kiosk && (!activeQuoteToken || Date.parse(quoteExpiresAt) <= Date.now())) {
 			showQrisWarning = false;
 			showErrorNotif('Quote harga kedaluwarsa. Konfirmasi pembayaran ulang.');
 			return;
@@ -296,7 +329,7 @@ export function createBayarState() {
 		try {
 			const success = await catatTransaksiKeLaporan();
 			if (success) {
-				clearCartStorage();
+				if (!kiosk) clearCartStorage();
 				showSuccessModal = true;
 			}
 		} finally {
@@ -338,7 +371,7 @@ export function createBayarState() {
 					itemsCount: cart.length,
 					queuedOffline: transactionQueuedOffline
 				});
-				clearCartStorage();
+				if (!kiosk) clearCartStorage();
 				showCashModal = false;
 				showSuccessModal = true;
 			}
@@ -356,7 +389,52 @@ export function createBayarState() {
 		}
 	}
 
+	async function recordKioskPayment(retryOnly = false): Promise<boolean> {
+		if (!kiosk) return false;
+		try {
+			const result = await payKiosk(
+				kiosk.session,
+				cart,
+				paymentMethod === 'qris' ? 'qris' : 'tunai',
+				Number(cashReceived),
+				customerName,
+				clearCartStorage,
+				retryOnly
+			);
+			committedReceipt = result.receipt;
+			quotedTotal = result.receipt.total_amount;
+			nomorPesanan = result.orderNumber;
+			paymentMethod = result.sale.payment;
+			customerName = result.receipt.customer_name ?? '';
+			cashReceived = String(result.receipt.cash_received);
+			pendingKiosk = false;
+			return true;
+		} catch (error) {
+			try {
+				pendingKiosk = readPendingKioskPayment(kiosk.session) !== null;
+			} catch {
+				pendingKiosk = true;
+			}
+			notify(ErrorHandler.extractErrorMessage(error), 'error');
+			return false;
+		}
+	}
+
+	async function retryKioskPayment() {
+		if (isProcessingPayment || !pendingKiosk) return;
+		isProcessingPayment = true;
+		try {
+			if (await recordKioskPayment(true)) {
+				showCashModal = false;
+				showSuccessModal = true;
+			}
+		} finally {
+			isProcessingPayment = false;
+		}
+	}
+
 	async function catatTransaksiKeLaporan(): Promise<boolean> {
+		if (kiosk) return recordKioskPayment(pendingKiosk);
 		transactionQueuedOffline = false;
 		await cekSesiTokoAktif();
 		if (!cart || cart.length === 0 || totalHarga <= 0) {
@@ -562,7 +640,7 @@ export function createBayarState() {
 	}
 	function handleBackToKasir() {
 		showSuccessModal = false;
-		clearCartStorage();
+		if (!kiosk) clearCartStorage();
 		goto('/pos');
 	}
 	function handleGoToAntrean() {
@@ -582,6 +660,11 @@ export function createBayarState() {
 	}
 
 	return {
+		kiosk: Boolean(kiosk),
+		get pendingKiosk() {
+			return pendingKiosk;
+		},
+		retryKioskPayment,
 		get cart() {
 			return cart;
 		},
