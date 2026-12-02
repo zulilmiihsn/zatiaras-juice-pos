@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import {
@@ -16,6 +19,7 @@ import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-r
 import {
 	immutableAssetHash,
 	immutablePageAssets,
+	retainPreviousImmutableAssets,
 	waitForPublicPagesAssets
 } from './pages-release-assets.mjs';
 
@@ -119,6 +123,58 @@ await test('Pages waits for public login and assets to converge after canonical 
 	await assert.rejects(verify([0, 0]), /Hash aset publik berbeda/);
 	current = false;
 	await assert.rejects(verify([0]), /Deployment Pages berubah/);
+});
+
+await test('Pages retains both immutable builds without copying mutable files or overwriting bytes', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'zpos-pages-retention-'));
+	try {
+		const oldRoot = join(dir, 'previous');
+		const newRoot = join(dir, 'pages');
+		const entry = '_app/immutable/entry';
+		const chunks = '_app/immutable/chunks';
+		const oldApp = `${entry}/app.old.js`;
+		const newApp = `${entry}/app.new.js`;
+		const shared = `${chunks}/shared.js`;
+		const oldBytes = Buffer.from("import '../chunks/shared.js'");
+		const sharedBytes = Buffer.from('export const example = 1;');
+		await mkdir(join(oldRoot, entry), { recursive: true });
+		await mkdir(join(oldRoot, chunks), { recursive: true });
+		await mkdir(join(newRoot, entry), { recursive: true });
+		await mkdir(join(newRoot, chunks), { recursive: true });
+		await writeFile(join(oldRoot, oldApp), oldBytes);
+		await writeFile(join(oldRoot, shared), sharedBytes);
+		await writeFile(join(oldRoot, 'service-worker.js'), 'old worker');
+		await writeFile(join(newRoot, newApp), 'new app');
+		await writeFile(join(newRoot, shared), sharedBytes);
+		await writeFile(join(newRoot, 'service-worker.js'), 'new worker');
+		const files = {
+			[oldApp]: immutableAssetHash(oldBytes),
+			[shared]: immutableAssetHash(sharedBytes),
+			'service-worker.js': immutableAssetHash(Buffer.from('old worker'))
+		};
+		const retain = (hashes = files) => retainPreviousImmutableAssets(oldRoot, newRoot, hashes);
+		await retain();
+		assert.deepEqual(await readFile(join(newRoot, oldApp)), oldBytes);
+		assert.deepEqual(await readFile(join(newRoot, shared)), sharedBytes);
+		assert.equal(await readFile(join(newRoot, newApp), 'utf8'), 'new app');
+		assert.equal(await readFile(join(newRoot, 'service-worker.js'), 'utf8'), 'new worker');
+		await assert.rejects(
+			retain({ ...files, '_app/immutable/../../_worker.js': files[oldApp] }),
+			/Path aset immutable tidak valid/
+		);
+		await assert.rejects(
+			retain({ ...files, [oldApp]: 'a'.repeat(64) }),
+			/Hash aset sebelumnya tidak cocok/
+		);
+		await writeFile(join(newRoot, shared), 'different bytes');
+		await assert.rejects(
+			retain(),
+			/Kedua rilis memakai path immutable yang sama dengan isi berbeda/
+		);
+		assert.equal(await readFile(join(newRoot, shared), 'utf8'), 'different bytes');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
 });
 
 await test('retired D1 mutation entrypoints refuse remote execution', () => {

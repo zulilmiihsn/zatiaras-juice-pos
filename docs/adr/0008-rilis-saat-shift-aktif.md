@@ -1,0 +1,46 @@
+# ADR 0008: Rilis aplikasi saat shift aktif
+
+**Status:** Usulan; belum diaktifkan untuk produksi.
+
+## Masalah
+
+`refresh` produksi saat ini menggunakan prasyarat cutover: semua shift tutup
+serta antrean koordinator kosong. Menghapus prasyarat saja tidak cukup. Pages
+melayani aset ketiga Worker cabang, dan Worker dapat mulai merujuk aset rilis baru
+sebelum aset itu tersedia di URL publik. HP yang memilih **Update nanti** juga masih
+bisa memuat modul dari rilis sebelumnya setelah server berganti.
+
+## Keputusan yang diusulkan
+
+- Pertahankan jalur shift tertutup untuk perubahan skema, binding, otoritas shift,
+  format penyimpanan dan perubahan kontrak yang tidak kompatibel. Jalur shift
+  aktif hanya untuk pembaruan aplikasi yang terbukti kompatibel dua arah.
+- Gunakan artefak CI terverifikasi untuk rilis kandidat **dan** rilis yang benar-benar
+  sedang melayani. Cocokkan SHA Pages, versi Worker, skema, konfigurasi dan target
+  masing-masing cabang sebelum mengirim apa pun. Simpan versi rollback Worker dan
+  Pages, tanpa menjadikan restore D1 sebagai rollback kode.
+- Publikasikan aset immutable kedua rilis sebelum mengalihkan Worker, tanpa
+  mengganti HTML/gateway dan service worker lama pada fase persiapan. Aset dengan
+  nama yang sama harus identik. Buktikan bahwa URL publik menyajikan file lama
+  dan baru. Jangan kumpulkan HTML, worker, atau metadata mutable lama ke dalam
+  paket rilis akhir.
+- Alihkan Worker per cabang. Periksa fence D1, koordinator yang melayani dan
+  kompatibilitas API pada setiap langkah. Status shift `open` sah; jangan membuka
+  atau menutup shift dan jangan menghapus atau mengalihkan antrean. Jika satu
+  cabang gagal, hentikan perpindahan dan verifikasi rollback kode.
+- Setelah ketiga Worker terverifikasi, publikasikan Pages baru dengan aset kedua
+  rilis. Pertahankan aset rilis lama selama perangkat di shift tersebut masih
+  boleh menunda update. Jangan jalankan pembaruan berturut-turut saat shift aktif
+  apabila paket tidak mencakup versi yang masih dipakai.
+
+## Bukti sebelum aktivasi
+
+Uji di staging dengan shift aktif dan setidaknya dua perangkat: satu tetap pada
+rilis lama dengan pesanan belum dibayar dan satu memakai versi baru. Uji penjualan,
+retry idempoten saat perpindahan, aset lintas versi, sinkronisasi, dan rollback
+saat salah satu Worker atau aset gagal. Bandingkan ID shift, transaksi, struk dan
+antrean. Uji negatif wajib menolak target, versi atau kontrak yang tidak cocok.
+
+Probe baca-saja tersedia di branch pengembangan, tetapi bukan izin deploy.
+Versi produksi yang belum mendukung probe perlu transisi awal melalui jalur rilis
+tertutup yang sudah terverifikasi. Tidak ada perubahan pada prosedur backup produksi.

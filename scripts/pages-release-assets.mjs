@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 /** @param {Buffer | ArrayBuffer} bytes */
@@ -21,6 +23,51 @@ export function immutablePageAssets(html) {
 		'Entry aplikasi tidak ditemukan pada HTML'
 	);
 	return paths.sort();
+}
+
+/** Merge only previous immutable assets into a fresh, owned Pages staging directory. */
+export async function retainPreviousImmutableAssets(previousRoot, stagingRoot, previousHashes) {
+	const prefix = '_app/immutable/';
+	const entries = Object.entries(previousHashes).filter(([file]) => file.startsWith(prefix));
+	assert.ok(
+		entries.some(([file]) => file.startsWith(`${prefix}entry/app.`)),
+		'Entry rilis sebelumnya hilang'
+	);
+	const source = await realpath(previousRoot);
+	const target = await realpath(stagingRoot);
+	assert.notEqual(source, target, 'Aset lama dan direktori staging harus terpisah');
+	for (const [file, sha256] of entries) {
+		assert.match(
+			file,
+			/^_app\/immutable\/(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:js|css)$/,
+			'Path aset immutable tidak valid'
+		);
+		assert.match(sha256, /^[a-f0-9]{64}$/, 'Manifest aset immutable tidak valid');
+		const from = join(source, file);
+		assert.ok(
+			(await lstat(from)).isFile() && (await realpath(from)) === from,
+			'Aset sebelumnya bukan file biasa'
+		);
+		const bytes = await readFile(from);
+		assert.equal(immutableAssetHash(bytes), sha256, `Hash aset sebelumnya tidak cocok: ${file}`);
+
+		const to = join(target, file);
+		const parent = dirname(to);
+		await mkdir(parent, { recursive: true });
+		assert.equal(await realpath(parent), parent, 'Direktori aset staging bukan direktori biasa');
+		try {
+			await writeFile(to, bytes, { flag: 'wx', mode: 0o600 });
+		} catch (cause) {
+			if (cause.code !== 'EEXIST') throw cause;
+			assert.ok((await lstat(to)).isFile(), 'Aset staging bukan file biasa');
+			assert.equal(
+				immutableAssetHash(await readFile(to)),
+				sha256,
+				`Kedua rilis memakai path immutable yang sama dengan isi berbeda: ${file}`
+			);
+		}
+	}
+	return new Map(entries.map(([file, hash]) => [`/${file}`, hash]));
 }
 
 /** The canonical Pages ID can be visible before the public hostname serves its assets. */
