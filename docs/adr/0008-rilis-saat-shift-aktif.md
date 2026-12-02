@@ -41,6 +41,23 @@ retry idempoten saat perpindahan, aset lintas versi, sinkronisasi, dan rollback
 saat salah satu Worker atau aset gagal. Bandingkan ID shift, transaksi, struk dan
 antrean. Uji negatif wajib menolak target, versi atau kontrak yang tidak cocok.
 
+### Latihan lokal
+
+Unduh artefak rilis sebelumnya dari run CI yang lulus dan ber-SHA cocok. Setelah
+build kandidat, jalankan dari workspace kandidat dengan PowerShell:
+
+```powershell
+$env:ZPOS_ROLLING_PREVIOUS_ARTIFACT = '<folder artefak CI sebelumnya>'
+$env:ZPOS_ROLLING_PREVIOUS_SHA = '<SHA lengkap artefak sebelumnya>'
+rtk pnpm test:branch-account-compiled
+```
+
+Latihan ini memakai penyimpanan Workerd sementara, artefak SSR lama dan baru,
+dan dua sesi HTTP. Ia menyiapkan aset dua versi sebelum mengganti Worker, menjual
+pada kedua versi, dan memverifikasi retry struk serta rollback pada satu shift.
+Ini tidak membuktikan propagasi Cloudflare atau perilaku tab/HP yang menunda
+pembaruan. Uji browser dan deploy staging tetap diperlukan.
+
 Probe baca-saja tersedia di branch pengembangan, tetapi bukan izin deploy.
 Versi produksi yang belum mendukung probe perlu transisi awal melalui jalur rilis
 tertutup yang sudah terverifikasi. Tidak ada perubahan pada prosedur backup produksi.

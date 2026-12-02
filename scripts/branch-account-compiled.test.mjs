@@ -2,14 +2,19 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import bcrypt from 'bcryptjs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
+import { snapshotBuiltAssets, verifyBuiltSnapshot } from './test-fixtures/compiled-browser.mjs';
+import {
+	immutableAssetHash,
+	immutablePageAssets,
+	retainPreviousImmutableAssets
+} from './pages-release-assets.mjs';
 import { wranglerInvocation } from './wrangler-cli.mjs';
 import {
 	assertDrillParity,
@@ -30,6 +35,7 @@ const relayKeys = Object.fromEntries(branches.map((branch) => [branch, secret()]
 const dbBinding = (branch) => `DB_${branch.toUpperCase()}_GROUP`;
 const fixtures = await mkdtemp(join(tmpdir(), 'zpos-branch-compiled-'));
 let runtime;
+let previousBuildCopy;
 let unavailableBackend = backendOrigin('berau');
 let corruptArchiveReadback = false;
 function sendToStorage(request) {
@@ -44,10 +50,9 @@ function sendToStorage(request) {
 	return runtime.dispatchFetch(request);
 }
 
-async function buildWorker(entry) {
-	const name = `owned-${entry.split('.')[0]}`;
+async function buildWorker(entry, source = resolve('staging', entry), variant = '') {
+	const name = `owned-${entry.split('.')[0]}${variant}`;
 	const config = join(fixtures, `${name}.json`);
-	const source = resolve('staging', entry);
 	const out = join(fixtures, name);
 	await writeFile(
 		config,
@@ -68,6 +73,48 @@ async function buildWorker(entry) {
 	if (result.error) throw result.error;
 	assert.equal(result.status, 0, result.stderr || result.stdout);
 	return join(out, `${entry.split('.')[0]}.js`);
+}
+
+async function prepareRollingFixture(candidateAssets) {
+	const previous = process.env.ZPOS_ROLLING_PREVIOUS_ARTIFACT;
+	if (!previous) return null;
+	const expectedSha = process.env.ZPOS_ROLLING_PREVIOUS_SHA;
+	assert.match(expectedSha ?? '', /^[a-f0-9]{40}$/);
+	const root = resolve(previous);
+	const manifest = JSON.parse(await readFile(join(root, 'build-artifacts.json'), 'utf8'));
+	assert.equal(manifest.schema, 2);
+	assert.equal(manifest.commit_sha, expectedSha);
+	assert.equal(manifest.artifact_root, '.svelte-kit/cloudflare');
+	const roots = {
+		[manifest.artifact_root]: manifest.files,
+		'.svelte-kit/cloudflare-tmp': manifest.runtime_files['.svelte-kit/cloudflare-tmp'],
+		'.svelte-kit/output/server': manifest.runtime_files['.svelte-kit/output/server']
+	};
+	// Older server modules need to resolve the fixture checkout's installed dependencies.
+	previousBuildCopy = await mkdtemp(resolve('.svelte-kit', 'rolling-fixture-'));
+	for (const [path, hashes] of Object.entries(roots)) {
+		await verifyBuiltSnapshot(join(root, path), hashes);
+		const copy = join(previousBuildCopy, path);
+		await cp(join(root, path), copy, { recursive: true, force: false, errorOnExist: true });
+		await verifyBuiltSnapshot(copy, hashes);
+	}
+	const app = join(previousBuildCopy, manifest.artifact_root);
+	const previousAssets = join(fixtures, 'previous-assets');
+	await snapshotBuiltAssets(app, previousAssets);
+	const retained = await retainPreviousImmutableAssets(app, candidateAssets, manifest.files);
+
+	// Reuse the fixture's real branch adapter around the previous CI-built app, but never point it at remote bindings.
+	const entry = 'branch-account-worker.mjs';
+	const wrapper = (await readFile(resolve('staging', entry), 'utf8'))
+		.replaceAll('../.svelte-kit/cloudflare/', `${app.replaceAll('\\', '/')}/`)
+		.replaceAll('../src/', `${resolve('src').replaceAll('\\', '/')}/`);
+	const oldSource = join(fixtures, entry);
+	await writeFile(oldSource, wrapper, { flag: 'wx' });
+	return {
+		script: await buildWorker(entry, oldSource, '-previous'),
+		assets: previousAssets,
+		retained
+	};
 }
 
 function d1Adapter(db) {
@@ -191,6 +238,7 @@ try {
 	const storageScript = await buildWorker('branch-storage-worker.ts');
 	const assetDirectory = join(fixtures, 'assets');
 	await snapshotBuiltAssets(resolve('.svelte-kit/cloudflare'), assetDirectory);
+	const rolling = await prepareRollingFixture(assetDirectory);
 	const common = {
 		modules: true,
 		compatibilityDate: '2026-06-29',
@@ -258,83 +306,97 @@ try {
 		BRANCH_CONNECTION_PROBE: 'yes',
 		BRANCH_OPERATIONAL_READY: 'yes'
 	});
-	runtime = new Miniflare(
-		convertV4MiniflareOptions({
-			workers: [
-				{
-					...common,
-					name: 'gateway',
-					routes: [stagingAlias + '/*'],
-					serviceBindings: {
-						BRANCH_LOCAL_BACKEND: async (request) => {
-							if (new URL(request.url).origin !== backendOrigin('samarinda'))
-								return new Response(null, { status: 502 });
-							return runtime.dispatchFetch(request);
-						}
-					},
-					outboundService: async (request) => {
-						if (new URL(request.url).origin === unavailableBackend)
-							return new Response('Backend is down', { status: 503 });
-						if (
-							!branches
-								.slice(1)
-								.some((branch) => backendOrigin(branch) === new URL(request.url).origin)
-						)
+	const runtimeOptions = {
+		...(rolling && {
+			resourcePersistencePath: join(fixtures, 'persistent'),
+			isolatedResourcePersistencePath: join(fixtures, 'isolated')
+		}),
+		workers: [
+			{
+				...common,
+				name: 'gateway',
+				routes: [stagingAlias + '/*'],
+				serviceBindings: {
+					BRANCH_LOCAL_BACKEND: async (request) => {
+						if (new URL(request.url).origin !== backendOrigin('samarinda'))
 							return new Response(null, { status: 502 });
 						return runtime.dispatchFetch(request);
-					},
-					bindings: {
-						...shared,
-						BRANCH_ACCOUNT_MODE: 'gateway',
-						BRANCH_STAGING_ALIAS_ORIGIN: stagingAlias,
-						BRANCH_LOCAL_ORIGIN: backendOrigin('samarinda'),
-						BRANCH_ROUTE_SECRET: secret(),
-						...Object.fromEntries(
-							branches.flatMap((branch) => [
-								[`BRANCH_ORIGIN_${branch.toUpperCase()}`, backendOrigin(branch)],
-								[`BRANCH_RELAY_${branch.toUpperCase()}`, relayKeys[branch]]
-							])
-						)
 					}
 				},
-				{
-					modules: true,
-					compatibilityDate: common.compatibilityDate,
-					compatibilityFlags: common.compatibilityFlags,
-					scriptPath: storageScript,
-					modulesRoot: fixtures,
-					name: 'storage',
-					routes: [storageOrigin + '/*'],
-					r2Buckets: { STORAGE: 'assets-shared' },
-					bindings: Object.fromEntries(
-						branches.map((branch) => [
-							`STORAGE_SECRET_${branch.toUpperCase()}`,
-							storageKeys[branch]
+				outboundService: async (request) => {
+					if (new URL(request.url).origin === unavailableBackend)
+						return new Response('Backend is down', { status: 503 });
+					if (
+						!branches
+							.slice(1)
+							.some((branch) => backendOrigin(branch) === new URL(request.url).origin)
+					)
+						return new Response(null, { status: 502 });
+					return runtime.dispatchFetch(request);
+				},
+				bindings: {
+					...shared,
+					BRANCH_ACCOUNT_MODE: 'gateway',
+					BRANCH_STAGING_ALIAS_ORIGIN: stagingAlias,
+					BRANCH_LOCAL_ORIGIN: backendOrigin('samarinda'),
+					BRANCH_ROUTE_SECRET: secret(),
+					...Object.fromEntries(
+						branches.flatMap((branch) => [
+							[`BRANCH_ORIGIN_${branch.toUpperCase()}`, backendOrigin(branch)],
+							[`BRANCH_RELAY_${branch.toUpperCase()}`, relayKeys[branch]]
 						])
 					)
-				},
-				{
-					...common,
-					name: 'cutover-fixtures',
-					d1Databases: { LEGACY_FIXTURE: randomUUID(), ROLLBACK_FIXTURE: randomUUID() }
-				},
-				...branches.map((branch) => backend(branch)),
-				readyBackend,
-				...pagesFixtures,
-				{
-					modules: true,
-					compatibilityDate: common.compatibilityDate,
-					compatibilityFlags: common.compatibilityFlags,
-					scriptPath: resolve('staging/staging-gateway-pages.mjs'),
-					modulesRoot: resolve('staging'),
-					name: 'staging-pages',
-					routes: [publicOrigin + '/*'],
-					serviceBindings: { STAGING_GATEWAY: { name: 'gateway', entrypoint: 'StagingGateway' } }
 				}
-			]
-		})
-	);
+			},
+			{
+				modules: true,
+				compatibilityDate: common.compatibilityDate,
+				compatibilityFlags: common.compatibilityFlags,
+				scriptPath: storageScript,
+				modulesRoot: fixtures,
+				name: 'storage',
+				routes: [storageOrigin + '/*'],
+				r2Buckets: { STORAGE: 'assets-shared' },
+				bindings: Object.fromEntries(
+					branches.map((branch) => [`STORAGE_SECRET_${branch.toUpperCase()}`, storageKeys[branch]])
+				)
+			},
+			{
+				...common,
+				name: 'cutover-fixtures',
+				d1Databases: { LEGACY_FIXTURE: randomUUID(), ROLLBACK_FIXTURE: randomUUID() }
+			},
+			...branches.map((branch) => backend(branch)),
+			readyBackend,
+			...pagesFixtures,
+			{
+				modules: true,
+				compatibilityDate: common.compatibilityDate,
+				compatibilityFlags: common.compatibilityFlags,
+				scriptPath: resolve('staging/staging-gateway-pages.mjs'),
+				modulesRoot: resolve('staging'),
+				name: 'staging-pages',
+				routes: [publicOrigin + '/*'],
+				serviceBindings: { STAGING_GATEWAY: { name: 'gateway', entrypoint: 'StagingGateway' } }
+			}
+		]
+	};
+	if (rolling) {
+		for (const worker of runtimeOptions.workers.filter(({ name }) =>
+			['samarinda', 'gateway'].includes(name)
+		)) {
+			worker.scriptPath = rolling.script;
+			worker.assets = { ...worker.assets, directory: rolling.assets };
+		}
+	}
+	runtime = new Miniflare(convertV4MiniflareOptions(runtimeOptions));
 	await runtime.ready;
+	async function updateFixture(name, changes) {
+		const worker = runtimeOptions.workers.find((worker) => worker.name === name);
+		assert.ok(worker);
+		Object.assign(worker, changes);
+		await runtime.setOptions(convertV4MiniflareOptions(runtimeOptions));
+	}
 	const alias = await runtime.dispatchFetch(stagingAlias + '//example.test/login?tab=1', {
 		redirect: 'manual'
 	});
@@ -472,9 +534,11 @@ try {
 			});
 		assert.equal((await boot()).status, 204);
 		assert.equal((await boot()).status, 204);
-		const { db, source } = await seed(branch, passwordHash, migrations);
+		const { db: initialDb, source } = await seed(branch, passwordHash, migrations);
+		let db = initialDb;
+		const legacySource = source !== db;
 		const key = `produk/${branch}/1234.webp`;
-		const bucket = await runtime.getR2Bucket('STORAGE', 'storage');
+		let bucket = await runtime.getR2Bucket('STORAGE', 'storage');
 		await bucket.put(key, branch, { httpMetadata: { contentType: 'image/webp' } });
 		const image = await browserCaller().fetch(`/api/upload?${new URLSearchParams({ key })}`);
 		assert.equal(image.status, 200);
@@ -613,7 +677,7 @@ try {
 		assert.equal(probe.headers.get('x-zpos-live-refresh-ready'), 'yes');
 		assert.equal(probe.headers.get('x-zpos-coordinator-shift'), 'open');
 		assert.equal((await controlStatus()).shift.id, shiftId);
-		const sale = await action('sale', {
+		const saleValues = {
 			id: 'sale-fixture',
 			shiftId,
 			productId: 'juice',
@@ -622,17 +686,97 @@ try {
 			portion: 'reguler',
 			payment: 'tunai',
 			cash: '10000'
-		});
+		};
+		const sale = await action('sale', saleValues);
 		assert.equal(sale.status, 200, `${branch}: penjualan`);
 		const actionResult = await sale.json();
 		assert.equal(actionResult.type, 'success');
 		assert.match(actionResult.data, /receiptId/);
 		assert.match(actionResult.data, /sale-fixture/);
+		let saleCount = 1;
+		if (rolling && branch === 'samarinda') {
+			await db
+				.prepare(
+					"INSERT INTO profil (id,cabang_id,username,password,role) VALUES ('rolling-cashier',?,'kasir-baru',?,'kasir')"
+				)
+				.bind(branch, passwordHash)
+				.run();
+			const oldEntrypoints = immutablePageAssets(
+				await (await browser.fetch('/operasional')).text()
+			);
+			assert.ok(oldEntrypoints.every((path) => rolling.retained.has(path)));
+			const [candidateApp] = (
+				await readdir(resolve('.svelte-kit/cloudflare/_app/immutable/entry'))
+			).filter((file) => /^app\..+\.js$/.test(file));
+			assert.ok(candidateApp);
+			const candidatePath = `/_app/immutable/entry/${candidateApp}`;
+			assert.ok(!rolling.retained.has(candidatePath), 'Rehearsal requires distinct client builds');
+			const candidateHash = immutableAssetHash(
+				await readFile(join(assetDirectory, candidatePath.slice(1)))
+			);
+			assert.equal((await browser.fetch(candidatePath)).status, 404);
+			const verifyAssets = async (paths) => {
+				for (const [path, hash] of paths) {
+					const res = await browser.fetch(path);
+					assert.equal(res.status, 200, path);
+					assert.equal(immutableAssetHash(await res.arrayBuffer()), hash, path);
+				}
+			};
+			const criticalAssets = [
+				[candidatePath, candidateHash],
+				...oldEntrypoints.map((path) => [path, rolling.retained.get(path)])
+			];
+			await updateFixture('gateway', { assets: { ...common.assets, directory: assetDirectory } });
+			await verifyAssets(criticalAssets);
+			await updateFixture(branch, { scriptPath, assets: common.assets });
+			assert.equal((await controlStatus()).shift.id, shiftId);
+			assert.equal((await (await action('sale', saleValues)).json()).data, actionResult.data);
+			await updateFixture('gateway', { scriptPath });
+			const newcomer = browserCaller();
+			const nextToken = (await (await newcomer.fetch('/api/csrf')).json()).token;
+			const nextLogin = await newcomer.fetch('/api/veriflogin', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', 'x-csrf-token': nextToken },
+				body: JSON.stringify({ branch, username: 'kasir-baru', password })
+			});
+			assert.equal(nextLogin.status, 200);
+			const previousSession = browser.cookies.get('zatiaras_sid');
+			const newSession = newcomer.cookies.get('zatiaras_sid');
+			assert.ok(previousSession && newSession);
+			assert.notEqual(newSession, previousSession);
+			await nextLogin.body?.cancel();
+			const newEntrypoints = immutablePageAssets(
+				await (await newcomer.fetch('/operasional')).text()
+			);
+			assert.ok(newEntrypoints.includes(candidatePath));
+			const nextSale = { ...saleValues, id: 'sale-new-release' };
+			const submitNext = () =>
+				newcomer.fetch('/operasional?/sale', {
+					method: 'POST',
+					body: new URLSearchParams(nextSale)
+				});
+			const response = await submitNext();
+			assert.equal(response.status, 200);
+			const nextReceipt = await response.json();
+			assert.equal(nextReceipt.type, 'success');
+			assert.match(nextReceipt.data, /sale-new-release/);
+			saleCount++;
+			await updateFixture(branch, { scriptPath: rolling.script });
+			await updateFixture('gateway', { scriptPath: rolling.script });
+			assert.equal((await controlStatus()).shift.id, shiftId);
+			assert.equal((await (await submitNext()).json()).data, nextReceipt.data);
+			await verifyAssets(criticalAssets);
+			db = await runtime.getD1Database(dbBinding(branch), branch);
+			bucket = await runtime.getR2Bucket('STORAGE', 'storage');
+			console.log(
+				'rolling-refresh: aset dua versi, dua sesi, retry struk dan rollback kode lolos pada satu shift aktif'
+			);
+		}
 		assert.deepEqual((await controlStatus()).shift.salesSummary, {
-			cashSales: 10000,
+			cashSales: saleCount * 10000,
 			nonCashSales: 0,
-			expectedCash: 110000,
-			saleCount: 1
+			expectedCash: 100000 + saleCount * 10000,
+			saleCount
 		});
 		await ownerShift('PATCH', { id: shiftId }, 'closed');
 		await ownerShift('PATCH', { id: shiftId }, 'replayed');
@@ -651,7 +795,7 @@ try {
 			)
 			.bind(branch, shiftId)
 			.first();
-		assert.deepEqual({ ...total }, { n: 1, total: 10000 });
+		assert.deepEqual({ ...total }, { n: saleCount, total: saleCount * 10000 });
 		assert.equal(
 			await db
 				.prepare('SELECT is_active FROM sesi_toko WHERE cabang_id=? AND id=?')
@@ -664,18 +808,18 @@ try {
 				.prepare("SELECT stok FROM produk WHERE cabang_id=? AND id='juice'")
 				.bind(branch)
 				.first('stok'),
-			4
+			5 - saleCount
 		);
 		const day = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 		const report = await owner.fetch(`/api/reports/aggregate?start_date=${day}&end_date=${day}`);
 		assert.equal(report.status, 200);
-		assert.equal((await report.json()).summary.pendapatan, 10000);
+		assert.equal((await report.json()).summary.pendapatan, saleCount * 10000);
 		const wrongReport = await owner.fetch(
 			`/api/reports/aggregate?branch=${other}&start_date=${day}&end_date=${day}`
 		);
 		assert.equal(wrongReport.status, 403);
 		await wrongReport.body?.cancel();
-		if (source !== db) {
+		if (legacySource) {
 			const legacyOpen = (target) =>
 				target
 					.prepare(
@@ -787,5 +931,6 @@ try {
 		await runtime?.dispose();
 	} finally {
 		await rm(fixtures, { recursive: true, force: true });
+		if (previousBuildCopy) await rm(previousBuildCopy, { recursive: true, force: true });
 	}
 }
