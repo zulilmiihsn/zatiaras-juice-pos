@@ -31,6 +31,26 @@ async function cleanupTransaction(page: Page, transactionId: string) {
 	expect(result.ok, `Cleanup transaksi gagal: ${result.status}`).toBe(true);
 }
 
+test('cashier maintenance is collapsed in owner settings, not on the main settings page', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await loginAsOwner(page);
+	await page.goto('/pengaturan');
+	await expect(page.getByText('Mode cadangan kasir', { exact: true })).toHaveCount(0);
+	await expect(page.getByText('Pemeliharaan kasir', { exact: true })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Kelola usaha' }).click();
+	const maintenance = page.locator('summary').filter({ hasText: 'Pemeliharaan kasir' });
+	const catalog = page.getByRole('button', { name: 'Perbarui katalog kasir' });
+	await expect(maintenance).toBeVisible();
+	await expect(catalog).toBeHidden();
+	await maintenance.focus();
+	await maintenance.press('Enter');
+	await expect(catalog).toBeVisible();
+	await maintenance.press('Enter');
+	await expect(catalog).toBeHidden();
+});
+
 test('owner dashboard opens and closes a managed shift without writing through legacy D1', async ({
 	page
 }) => {

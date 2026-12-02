@@ -12,6 +12,10 @@
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
 	import { userRole } from '$lib/stores/userRole.svelte';
+	import CashierMaintenance from '$lib/components/pengaturan/CashierMaintenance.svelte';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
 
 	onMount(() => {
 		if (!isOwnerRole(userRole.value)) {
@@ -32,7 +36,7 @@
 	</PageHeader>
 
 	<!-- Main Container -->
-	<div class="relative z-20 mx-auto -mt-6 flex w-full max-w-5xl flex-1 flex-col px-4 md:px-6">
+	<div class="relative z-20 mx-auto -mt-6 flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 md:px-6">
 		<div class="grid w-full grid-cols-2 gap-3.5 md:grid-cols-3 md:gap-5">
 			<!-- 1. Manajemen Menu -->
 			<a
@@ -156,5 +160,10 @@
 				</div>
 			</a>
 		</div>
+		{#if data.kioskBranch}
+			{#key data.kioskBranch}
+				<CashierMaintenance kioskPilot={data.kioskPilot} kioskBranch={data.kioskBranch} />
+			{/key}
+		{/if}
 	</div>
 </div>

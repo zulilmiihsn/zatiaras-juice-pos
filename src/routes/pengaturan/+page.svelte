@@ -9,14 +9,11 @@
 	import BellRing from '@lucide/svelte/icons/bell-ring';
 	import Download from '@lucide/svelte/icons/download';
 	import History from '@lucide/svelte/icons/history';
-	import type { PageProps } from './$types';
-	import KioskContinuitySettings from '$lib/components/dashboard/KioskContinuitySettings.svelte';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Printer from '@lucide/svelte/icons/printer';
 	import { createPengaturanState } from '$lib/stores/pengaturanState.svelte';
 	import AppModal from '$lib/components/shared/AppModal.svelte';
 
-	let { data }: PageProps = $props();
 	const s = createPengaturanState();
 	const isOwner = $derived(isOwnerRole(s.currentUserRole));
 	const RoleIcon = $derived(s.roleIcon);
@@ -175,10 +172,6 @@
 				{/if}
 			{/each}
 		</nav>
-
-		{#if data.kioskBranch}
-			<KioskContinuitySettings kioskPilot={data.kioskPilot} kioskBranch={data.kioskBranch} />
-		{/if}
 
 		<!-- Logout Section -->
 		<div
