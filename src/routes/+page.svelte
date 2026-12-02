@@ -4,6 +4,7 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { browser } from '$app/environment';
 	import { userRole, userProfile } from '$lib/stores/userRole.svelte';
+	import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 	import { hydrateSessionRole } from '$lib/services/sessionService';
 	import { branchLabel } from '$lib/utils/branches';
 	import { showToast } from '$lib/stores/toastState.svelte';
@@ -68,6 +69,7 @@
 	let kioskControl = $state<KioskShiftControl | null>(null);
 	let modalKioskControl = $state<KioskShiftControl | null>(null);
 	let shiftRequest = 0;
+	let latestShiftRead: Promise<boolean> | null = null;
 	let sesiKasSummary = $state({
 		modalAwal: 0,
 		totalPenjualan: 0,
@@ -81,12 +83,24 @@
 		tokoAktifLocal = val;
 	}
 
-	async function cekSesiToko(): Promise<boolean> {
+	function captureShiftContext() {
+		const epoch = selectedBranch.contextEpoch;
+		const role = currentUserRole;
+		return () => epoch === selectedBranch.contextEpoch && role === currentUserRole;
+	}
+
+	function cekSesiToko(): Promise<boolean> {
 		const request = ++shiftRequest;
+		const sameContext = captureShiftContext();
+		latestShiftRead = readShift(() => request === shiftRequest && sameContext());
+		return latestShiftRead;
+	}
+
+	async function readShift(isCurrent: () => boolean): Promise<boolean> {
 		const control = isPemilikRole(currentUserRole)
 			? await readOwnerShiftControl()
 			: { source: 'd1' as const };
-		if (request !== shiftRequest) return false;
+		if (!isCurrent()) return false;
 		if (!control) {
 			statusTokoDiketahui = false;
 			return false;
@@ -103,7 +117,7 @@
 		}
 		kioskControl = null;
 		const shift = await readActiveShift();
-		if (request !== shiftRequest) return false;
+		if (!isCurrent()) return false;
 		statusTokoDiketahui = shift !== undefined;
 		if (shift === undefined) return false;
 		sesiAktif = shift;
@@ -113,7 +127,7 @@
 		if (sesiAktif?.id) {
 			try {
 				const summary = await getSesiSummary(sesiAktif.id);
-				if (request !== shiftRequest) return false;
+				if (!isCurrent()) return false;
 				if (summary) {
 					sesiKasSummary = {
 						modalAwal: summary.modalAwal,
@@ -128,7 +142,7 @@
 				const kasRaw = (await transactionService.getRows('buku_kas', {
 					id_sesi_toko: sesiAktif.id
 				})) as unknown as BukuKasRecord[];
-				if (request !== shiftRequest) return false;
+				if (!isCurrent()) return false;
 				const kas: BukuKasRecord[] = Array.isArray(kasRaw) ? kasRaw : [];
 				const penjualanTunai = kas
 					.filter((t) => t.tipe === 'in' && t.metode_bayar === 'tunai')
@@ -154,7 +168,7 @@
 					uangKasir
 				};
 			} catch {
-				if (request !== shiftRequest) return false;
+				if (!isCurrent()) return false;
 				sesiKasSummary = {
 					modalAwal: modalAwal ?? 0,
 					totalPenjualan: 0,
@@ -191,6 +205,8 @@
 		});
 	});
 	onDestroy(() => {
+		shiftRequest++;
+		latestShiftRead = null;
 		if (offDashboardRefreshBus) {
 			offDashboardRefreshBus();
 			offDashboardRefreshBus = null;
@@ -201,6 +217,7 @@
 	});
 
 	async function handleOpenTokoModal() {
+		const sameContext = captureShiftContext();
 		// Jika kasir, cek apakah PIN sudah dikonfigurasi.
 		// Jika belum disetup pemilik, auto-bypass agar kasir bisa langsung buka/tutup sesi kios.
 		if (isKasirRole(currentUserRole)) {
@@ -219,7 +236,17 @@
 			// Pending action setelah PIN benar
 			if (isPinSet && !(await requestPinAccess('beranda'))) return;
 		}
-		if (!(await cekSesiToko())) {
+		if (!sameContext()) return;
+		let pending = cekSesiToko();
+		let confirmed = await pending;
+		// Refresh after PIN verification can replace this action's read. Only the latest result
+		// can open the modal; being superseded is not a failed status check.
+		while (sameContext() && latestShiftRead && latestShiftRead !== pending) {
+			pending = latestShiftRead;
+			confirmed = await pending;
+		}
+		if (!sameContext() || latestShiftRead !== pending) return;
+		if (!confirmed) {
 			showToast('Status kios belum bisa diperiksa. Coba cek lagi.', 'warning');
 			return;
 		}
