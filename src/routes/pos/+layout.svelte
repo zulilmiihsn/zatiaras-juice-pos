@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
 	import { requireAuth } from '$lib/utils/authGuard';
+	import { createPosCart } from '$lib/stores/posCart.svelte';
 	import {
 		fetchKioskPos,
 		provideKioskPos,
@@ -8,7 +9,6 @@
 	} from '$lib/services/kioskPosSession';
 
 	let { children }: { children: Snippet } = $props();
-	import { createPosCart } from '$lib/stores/posCart.svelte';
 
 	let kiosk: KioskPosSession | null = null;
 	let cart: ReturnType<typeof createPosCart> | null = null;
@@ -19,7 +19,15 @@
 	async function identify() {
 		failed = false;
 		try {
-			if (navigator.onLine) kiosk = await fetchKioskPos();
+			if (navigator.onLine) {
+				try {
+					kiosk = await fetchKioskPos();
+				} catch (cause) {
+					// A newly opened offline tab can still report onLine before its first request.
+					// The legacy guard independently verifies the web session or its offline snapshot.
+					if (!(cause instanceof TypeError)) throw cause;
+				}
+			}
 			if (kiosk) {
 				const { branch, userId, shiftStatus } = kiosk;
 				cart = createPosCart(
