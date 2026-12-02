@@ -22,6 +22,15 @@ async function startBrowserOrigin(resolveBackend) {
 			const base = `http://localhost:${server.address().port}`;
 			const request = await getRequest({ base, request: incoming });
 			const path = new URL(request.url).pathname;
+			if (path === '/pos' || path === '/pos/bayar') {
+				// Pages serves these prerendered shells; the SvelteKit server manifest omits them.
+				return await setResponse(
+					outgoing,
+					new Response(await readFile(resolve(assets, '.' + path + '.html')), {
+						headers: { 'content-type': 'text/html; charset=utf-8' }
+					})
+				);
+			}
 			const asset = resolve(assets, '.' + path);
 			if (path.startsWith('/_app/') && asset.startsWith(assets + sep)) {
 				const mime = path.endsWith('.js')
