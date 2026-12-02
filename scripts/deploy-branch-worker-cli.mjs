@@ -1,4 +1,6 @@
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
 import { wranglerInvocation } from './wrangler-cli.mjs';
 
 export function wrangler(name, config, token, args, input) {
@@ -10,7 +12,31 @@ export function wranglerPages(name, cwd, token, account, args, input) {
 	return runWrangler(name, token, ['pages', ...args, '--cwd', cwd], input, account);
 }
 
-function runWrangler(name, token, args, input, account) {
+export async function uploadWorkerVersion(name, config, token, sha) {
+	assert.match(sha, /^[a-f0-9]{40}$/);
+	const output = `${config}.versions.jsonl`;
+	await writeFile(output, '', { flag: 'wx', mode: 0o600 });
+	runWrangler(
+		name,
+		token,
+		['versions', 'upload', '--keep-vars', '--tag', sha, '--config', config],
+		undefined,
+		undefined,
+		output
+	);
+	const records = (await readFile(output, 'utf8'))
+		.trim()
+		.split(/\r?\n/)
+		.map((line) => JSON.parse(line))
+		.filter((row) => row.type === 'version-upload');
+	assert.equal(records.length, 1, `${name}: keluaran upload belum terkonfirmasi`);
+	assert.equal(records[0].version, 1);
+	assert.equal(records[0].worker_name, name);
+	assert.match(records[0].version_id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+	return records[0].version_id;
+}
+
+function runWrangler(name, token, args, input, account, output) {
 	const run = wranglerInvocation(args);
 	// Only the credential of the current deployment crosses the subprocess boundary.
 	const env = Object.fromEntries(
@@ -24,6 +50,7 @@ function runWrangler(name, token, args, input, account) {
 			...env,
 			CLOUDFLARE_API_TOKEN: token,
 			...(account ? { CLOUDFLARE_ACCOUNT_ID: account } : {}),
+			...(output ? { WRANGLER_OUTPUT_FILE_PATH: output } : {}),
 			WRANGLER_SEND_METRICS: 'false',
 			WRANGLER_WRITE_LOGS: 'false'
 		},

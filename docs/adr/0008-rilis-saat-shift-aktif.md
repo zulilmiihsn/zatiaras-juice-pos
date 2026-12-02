@@ -68,6 +68,17 @@ sebelum Worker cabang diganti; tahap ini tidak memigrasi D1, mengganti secret,
 atau memperbarui relay penyimpanan. Jangan gabungkan input ini dengan mode
 produksi, cutover, atau operasi lain.
 
+### Pengaman versi Worker
+
+Pada branch pengembangan, `refresh` Worker mengunggah semua kandidat tanpa
+memindahkan trafik terlebih dahulu. Setiap cabang baru dialihkan setelah versi
+aktif cocok dengan baseline. Jika pengalihan atau pemeriksaan gagal, rollback
+berjalan terbalik dan hanya menyasar versi kandidat yang dibuat oleh rilis itu;
+versi asing atau hasil yang belum pasti memerlukan pemeriksaan operator. Tes
+failure injection mencakup kegagalan pemeriksaan, respons hilang sebelum atau
+sesudah perpindahan, dan perubahan versi dari luar. Pengaman ini belum menyatukan
+rollback Worker dan Pages dan tidak melonggarkan gate shift tertutup pada `refresh`.
+
 Probe baca-saja tersedia di branch pengembangan, tetapi bukan izin deploy.
 Versi produksi yang belum mendukung probe perlu transisi awal melalui jalur rilis
 tertutup yang sudah terverifikasi. Tidak ada perubahan pada prosedur backup produksi.

@@ -11,8 +11,9 @@ import {
 	productionStorageName
 } from './branch-production-candidate-config.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
-import { wrangler } from './deploy-branch-worker-cli.mjs';
+import { uploadWorkerVersion, wrangler } from './deploy-branch-worker-cli.mjs';
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
+import { rolloutWorkerVersions } from './rolling-worker-versions.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
@@ -268,13 +269,6 @@ try {
 	async function deploy(branch, worker, secrets) {
 		const file = join(temporary, `${worker.name}.json`);
 		await writeFile(file, JSON.stringify(worker), { flag: 'wx', mode: 0o600 });
-		if (refreshLive) {
-			await assertGatewayState();
-			assert.equal(await activeVersion(branch, worker.name), previousVersions.get(branch));
-			wrangler(worker.name, file, tokens[branch], ['deploy', '--keep-vars']);
-			assert.notEqual(await activeVersion(branch, worker.name), previousVersions.get(branch));
-			return;
-		}
 		wrangler(worker.name, file, tokens[branch], ['deploy']);
 		wrangler(worker.name, file, tokens[branch], ['secret', 'bulk'], JSON.stringify(secrets));
 	}
@@ -294,19 +288,8 @@ try {
 		}
 		throw Error(`Kandidat tidak terverifikasi: HTTP ${status}, diharapkan ${expected}`);
 	}
-	for (const branch of branches) {
+	async function verifyBranch(branch) {
 		const secret = derive(`candidate-relay:${branch}`);
-		await deploy(branch, config.backends[branch], {
-			BRANCH_RELAY_SECRET: secret,
-			...(connectPaused ? { BRANCH_STORAGE_SECRET: derive(`production-storage:${branch}`) } : {}),
-			...(prepareOperational
-				? { POS_PRICE_SIGNING_KEY: derive(`production-price:${branch}`) }
-				: {}),
-			...(activateClosed ? { BRANCH_ACTIVATION_SECRET: activationKey(branch) } : {}),
-			...(serveOperational
-				? { BRANCH_MAINTENANCE_SECRET: derive(`production-maintenance:${branch}`) }
-				: {})
-		});
 		const host = config.gateway.vars[`BRANCH_ORIGIN_${branch.toUpperCase()}`];
 		await verify(`${host}/login`, 401);
 		await verify(
@@ -341,6 +324,65 @@ try {
 						: `${branch}: D1 hasil impor dan relay R2 terhubung; trafik kasir ditolak`
 			);
 		} else console.log(`${branch}: backend kandidat menolak trafik; D1 tujuan kosong`);
+	}
+	if (refreshLive) {
+		const plan = [];
+		// Upload all versions first. A failed upload must not change any branch's traffic.
+		for (const [branch, worker] of workers) {
+			const file = join(temporary, `${worker.name}.json`);
+			await writeFile(file, JSON.stringify(worker), { flag: 'wx', mode: 0o600 });
+			const next = await uploadWorkerVersion(
+				worker.name,
+				file,
+				tokens[branch],
+				process.env.RELEASE_COMMIT_SHA
+			);
+			plan.push({ branch, name: worker.name, file, before: previousVersions.get(branch), next });
+			await appendFile(
+				process.env.GITHUB_STEP_SUMMARY,
+				`- ${worker.name}: versi kandidat \`${next}\`.\n`
+			);
+		}
+		await rolloutWorkerVersions(plan, {
+			active: ({ branch, name }) => activeVersion(branch, name),
+			promote: async ({ branch, name, file, before, next }, version) => {
+				if (version === next) await assertGatewayState();
+				const expected = version === next ? before : next;
+				assert.equal(
+					await activeVersion(branch, name),
+					expected,
+					`${branch}: versi aktif berubah sebelum perpindahan`
+				);
+				wrangler(name, file, tokens[branch], ['versions', 'deploy', `${version}@100%`, '--yes']);
+				for (const delay of [0, 500, 1000, 2000, 4000, 8000]) {
+					if (delay) await sleep(delay);
+					const observed = await activeVersion(branch, name);
+					if (observed === version) return;
+					assert.equal(observed, expected, `${branch}: versi Worker berubah di luar rilis`);
+				}
+				throw Error(`${branch}: versi yang diminta belum aktif`);
+			},
+			verify: async ({ branch, before }, version) => {
+				await verifyBranch(branch);
+				if (version === before)
+					console.log(`${branch}: versi Worker sebelumnya terverifikasi kembali.`);
+			}
+		});
+	} else {
+		for (const branch of branches) {
+			await deploy(branch, config.backends[branch], {
+				BRANCH_RELAY_SECRET: derive(`candidate-relay:${branch}`),
+				...(connectPaused ? { BRANCH_STORAGE_SECRET: derive(`production-storage:${branch}`) } : {}),
+				...(prepareOperational
+					? { POS_PRICE_SIGNING_KEY: derive(`production-price:${branch}`) }
+					: {}),
+				...(activateClosed ? { BRANCH_ACTIVATION_SECRET: activationKey(branch) } : {}),
+				...(serveOperational
+					? { BRANCH_MAINTENANCE_SECRET: derive(`production-maintenance:${branch}`) }
+					: {})
+			});
+			await verifyBranch(branch);
+		}
 	}
 	if (connectPaused) {
 		await assertGatewayState();

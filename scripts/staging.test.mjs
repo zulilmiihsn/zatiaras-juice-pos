@@ -16,6 +16,7 @@ import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { deployBranchStagingPages } from './deploy-branch-staging-pages.mjs';
 import { buildBranchProductionCandidateConfigs } from './branch-production-candidate-config.mjs';
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
+import { rolloutWorkerVersions } from './rolling-worker-versions.mjs';
 import {
 	immutableAssetHash,
 	immutablePageAssets,
@@ -41,6 +42,84 @@ test('Deploy stays within the GitHub manual dispatch input limit', () => {
 		fields.length > 0 && fields.length <= 25,
 		`GitHub dispatch tidak menerima ${fields.length} input`
 	);
+});
+
+await test('Worker rollout rolls back only its own versions and stops before changing another branch', async (t) => {
+	const branches = ['samarinda', 'balikpapan', 'berau'];
+	for (const scenario of [
+		'healthy',
+		'verification failure',
+		'ambiguous promotion',
+		'external version',
+		'lost confirmation',
+		'stale initial version'
+	]) {
+		await t.test(scenario, async () => {
+			const plan = branches.map((branch, i) => ({
+				branch,
+				before: `00000000-0000-4000-8000-${i + 1}00000000000`,
+				next: `00000000-0000-4000-8000-${i + 4}00000000000`
+			}));
+			const [first, failing, last] = plan;
+			const unexpected = '00000000-0000-4000-8000-999999999999';
+			const current = new Map(plan.map((target) => [target.branch, target.before]));
+			const writes = [];
+			const verified = [];
+			if (scenario === 'stale initial version') current.set(last.branch, unexpected);
+			const run = () =>
+				rolloutWorkerVersions(plan, {
+					active: async ({ branch }) => current.get(branch),
+					promote: async (target, version) => {
+						writes.push([target.branch, version]);
+						if (scenario === 'lost confirmation' && target === failing && version === target.next)
+							throw Error('timeout sebelum status diketahui');
+						current.set(target.branch, version);
+						if (scenario === 'ambiguous promotion' && target === failing && version === target.next)
+							throw Error('timeout sesudah perubahan');
+					},
+					verify: async (target, version) => {
+						verified.push([target.branch, version]);
+						if (target !== failing || version !== target.next) return;
+						if (scenario === 'external version') current.set(target.branch, unexpected);
+						if (['verification failure', 'external version'].includes(scenario))
+							throw Error('probe gagal');
+					}
+				});
+			if (scenario === 'healthy') {
+				await run();
+				assert.deepEqual(
+					writes,
+					plan.map((x) => [x.branch, x.next])
+				);
+				return;
+			}
+			if (scenario === 'stale initial version') {
+				await assert.rejects(run(), /versi aktif berubah/);
+				assert.deepEqual(writes, []);
+				return;
+			}
+			await assert.rejects(
+				run(),
+				/probe gagal|timeout sesudah perubahan|Rollback Worker belum terverifikasi/
+			);
+			const canUndoFailed = ['verification failure', 'ambiguous promotion'].includes(scenario);
+			assert.deepEqual(writes, [
+				[first.branch, first.next],
+				[failing.branch, failing.next],
+				...(canUndoFailed ? [[failing.branch, failing.before]] : []),
+				[first.branch, first.before]
+			]);
+			assert.equal(current.get(first.branch), first.before);
+			assert.equal(
+				current.get(failing.branch),
+				scenario === 'external version' ? unexpected : failing.before
+			);
+			assert.equal(current.get(last.branch), last.before);
+			assert.ok(
+				verified.some(([branch, version]) => branch === first.branch && version === first.before)
+			);
+		});
+	}
 });
 
 await test('Pages staging never moves the Worker if the project cannot be safely claimed', async (t) => {
