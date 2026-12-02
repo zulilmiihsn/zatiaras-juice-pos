@@ -22,6 +22,10 @@ lulus. Deploy staging tiga akun tidak memakai opsi produksi. Untuk memperbarui W
 kasir produksi yang sudah aktif, gunakan `branch_production_candidate=refresh` setelah
 preflight; mode itu tidak mengganti Pages atau melakukan cutover ulang. Versi rollback
 Worker dicatat di summary. Jangan rollback ke penulis lama atau mengganti D1 aktif.
+Setelah Worker terverifikasi, gunakan `branch_production_pages_paused=refresh` dengan
+artefak yang sama. ID deployment saja belum membuktikan propagasi. Workflow menunggu
+secara terbatas sampai login publik merujuk aset rilis dan hash semua aset entry cocok;
+jika tidak, Pages kembali ke deployment sebelumnya.
 
 Pilihan workflow satu akun `production` dan `staging`, package command deploy/setup
 legacy, serta restore/migrasi/rollback/wipe remote berbasis binding legacy ditolak pada

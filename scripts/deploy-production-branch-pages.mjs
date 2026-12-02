@@ -19,7 +19,11 @@ import {
 } from './branch-production-candidate-config.mjs';
 import { wrangler, wranglerPages } from './deploy-branch-worker-cli.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
-import { immutableAssetHash, immutablePageAssets } from './pages-release-assets.mjs';
+import {
+	immutableAssetHash,
+	immutablePageAssets,
+	waitForPublicPagesAssets
+} from './pages-release-assets.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
@@ -301,15 +305,11 @@ try {
 	assert.ok(active, 'Deployment Pages baru belum terkonfirmasi');
 	await waitGate(serveOpen ? 'open' : 'new', active.id);
 	if (serveOpen) {
-		for (const [asset, sha256] of assetHashes) {
-			const response = await fetchOrigin(asset);
-			assert.equal(response.status, 200, `Aset publik tidak tersedia: ${asset}`);
-			assert.equal(
-				immutableAssetHash(await response.arrayBuffer()),
-				sha256,
-				`Hash aset publik berbeda: ${asset}`
-			);
-		}
+		await waitForPublicPagesAssets(
+			fetchOrigin,
+			assetHashes,
+			async () => (await canonical()).id === active.id
+		);
 		console.log(
 			`${assetHashes.size} aset entry login dari backend cocok dengan aset publik Pages.`
 		);

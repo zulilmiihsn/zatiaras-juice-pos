@@ -13,7 +13,11 @@ import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { deployBranchStagingPages } from './deploy-branch-staging-pages.mjs';
 import { buildBranchProductionCandidateConfigs } from './branch-production-candidate-config.mjs';
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
-import { immutableAssetHash, immutablePageAssets } from './pages-release-assets.mjs';
+import {
+	immutableAssetHash,
+	immutablePageAssets,
+	waitForPublicPagesAssets
+} from './pages-release-assets.mjs';
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const production = ['wrangler.jsonc', 'wrangler.pages.jsonc', 'wrangler.realtime.jsonc'].map(read);
@@ -87,6 +91,34 @@ await test('Pages hash handles files and fetched response bytes identically', as
 	const bytes = Buffer.from('export const warning = "24 jam";');
 	const response = new Response(bytes);
 	assert.equal(immutableAssetHash(await response.arrayBuffer()), immutableAssetHash(bytes));
+});
+
+await test('Pages waits for public login and assets to converge after canonical promotion', async () => {
+	const app = '/_app/immutable/entry/app.new.js';
+	const expected = Buffer.from('matching bytes');
+	const hashes = new Map([[app, immutableAssetHash(expected)]]);
+	let current = true;
+	let html = '/_app/immutable/entry/app.old.js';
+	let asset = () => new Response(null, { status: 404 });
+	const fetchPublic = async (path) =>
+		path === '/login'
+			? new Response(`<script>import('.${html}')</script>`, {
+					headers: { 'x-zpos-gateway': 'branch-open' }
+				})
+			: asset();
+	const verify = (delays) =>
+		waitForPublicPagesAssets(fetchPublic, hashes, async () => current, delays);
+	await assert.rejects(verify([0]), /Login publik belum merujuk aset rilis/);
+	html = app;
+	await assert.rejects(verify([0, 0]), /Aset publik tidak tersedia/);
+	let attempts = 0;
+	asset = () => (++attempts === 1 ? new Response(null, { status: 404 }) : new Response(expected));
+	await verify([0, 0]);
+	assert.equal(attempts, 2);
+	asset = () => new Response('different bytes');
+	await assert.rejects(verify([0, 0]), /Hash aset publik berbeda/);
+	current = false;
+	await assert.rejects(verify([0]), /Deployment Pages berubah/);
 });
 
 await test('retired D1 mutation entrypoints refuse remote execution', () => {
