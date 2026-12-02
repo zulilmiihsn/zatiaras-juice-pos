@@ -148,7 +148,8 @@ export async function exerciseKioskBrowser({
 			await expect(catalog).toBeHidden();
 			expect(reads).toBe(0);
 			await summary.click();
-			await expect(panel.getByText('Shift: Tutup · Menunggu sinkron di server: 2')).toBeVisible();
+			await expect(panel.locator('dt')).toHaveText(['Status toko', 'Menunggu sinkron']);
+			await expect(panel.locator('dd')).toHaveText(['Tutup', '2']);
 			await expect(activate).toHaveCount(0);
 			mode = { shift: 'uninitialized', pending: 0, paused: false };
 			await refresh.click();

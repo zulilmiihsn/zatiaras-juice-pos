@@ -31,23 +31,23 @@ async function cleanupTransaction(page: Page, transactionId: string) {
 	expect(result.ok, `Cleanup transaksi gagal: ${result.status}`).toBe(true);
 }
 
-test('cashier maintenance is collapsed in owner settings, not on the main settings page', async ({
-	page
-}) => {
-	await page.setViewportSize({ width: 390, height: 844 });
+test('cashier status is compact and collapsed in owner settings', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 740 });
 	await loginAsOwner(page);
 	await page.goto('/pengaturan');
 	await expect(page.getByText('Mode cadangan kasir', { exact: true })).toHaveCount(0);
 	await expect(page.getByText('Status dan sinkron kasir', { exact: true })).toHaveCount(0);
 	await page.getByRole('link', { name: 'Kelola usaha' }).click();
-	const maintenance = page.locator('summary').filter({ hasText: 'Status dan sinkron kasir' });
-	const catalog = page.getByRole('button', { name: 'Perbarui katalog kasir' });
-	await expect(maintenance).toBeVisible();
+	const summary = page.locator('summary').filter({ hasText: 'Status dan sinkron kasir' });
+	const panel = page.locator('details').filter({ has: summary });
+	const catalog = panel.getByRole('button', { name: 'Perbarui katalog kasir' });
+	await expect(summary).toBeVisible();
 	await expect(catalog).toBeHidden();
-	await maintenance.focus();
-	await maintenance.press('Enter');
+	await summary.focus();
+	await summary.press('Enter');
 	await expect(catalog).toBeVisible();
-	await maintenance.press('Enter');
+	expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+	await summary.press('Enter');
 	await expect(catalog).toBeHidden();
 });
 

@@ -122,34 +122,42 @@
 	}
 </script>
 
-<details class="soft-float-card group px-4 sm:px-5" ontoggle={onToggle}>
+<details class="soft-float-card group px-5 md:px-6" ontoggle={onToggle}>
 	<summary
-		class="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500"
+		class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600 [&::-webkit-details-marker]:hidden"
 	>
 		Status dan sinkron kasir
-		<ChevronDown class="h-4 w-4 shrink-0 text-slate-400 group-open:rotate-180" aria-hidden="true" />
+		<ChevronDown
+			class="h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 ease-out group-open:rotate-180 motion-reduce:transition-none"
+			aria-hidden="true"
+		/>
 	</summary>
-	<div class="space-y-3 border-t border-slate-200/70 py-3 text-sm">
-		<p class="text-slate-600">{branchLabel} · Tidak perlu dibuka untuk jualan sehari-hari.</p>
+	<div class="space-y-3 border-t border-pink-100/80 py-3.5">
+		<p class="text-xs text-slate-500 md:text-sm">Cabang {branchLabel}</p>
 		{#if kioskPilot}
-			<div aria-live="polite" aria-busy={busy === 'status'}>
-				<p class="font-semibold text-slate-900">
-					{#if busy === 'status'}
-						Memeriksa status…
-					{:else}
-						Shift: {shiftLabel} · Menunggu sinkron di server: {status?.pending ?? '—'}
-					{/if}
-				</p>
-				{#if status?.paused}<p class="text-amber-900">Kasir sedang dijeda.</p>{/if}
-				<p class="mt-1 text-xs text-slate-600">
-					Transaksi yang masih tersimpan di HP kasir tidak dihitung di sini.
+			<div class="space-y-2" aria-live="polite" aria-busy={busy === 'status'}>
+				{#if busy === 'status'}
+					<p class="text-sm text-slate-500">Memeriksa status…</p>
+				{:else}
+					<dl class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+						<dt class="text-slate-500">Status toko</dt>
+						<dd class="font-semibold text-slate-700">{shiftLabel}</dd>
+						<dt class="text-slate-500">Menunggu sinkron</dt>
+						<dd class="font-semibold text-slate-700">{status?.pending ?? '—'}</dd>
+					</dl>
+				{/if}
+				{#if status?.paused}<p class="text-xs font-semibold text-amber-700">
+						Kasir sedang dijeda.
+					</p>{/if}
+				<p class="text-xs leading-relaxed text-slate-500">
+					Antrean di server. Data yang masih tersimpan di HP kasir tidak dihitung.
 				</p>
 			</div>
 		{/if}
 
 		{#if canActivate}
-			<div class="space-y-2 rounded-xl border border-slate-200 p-3">
-				<label class="flex min-h-11 items-center gap-3 text-slate-700">
+			<div class="space-y-2 border-t border-pink-100/80 pt-3.5">
+				<label class="flex min-h-11 items-center gap-3 text-sm text-slate-700">
 					<input
 						type="checkbox"
 						class="size-5 shrink-0 accent-pink-600"
@@ -198,9 +206,9 @@
 		{#if notice}
 			<p
 				role="status"
-				class="rounded-xl px-3 py-2 {notice.kind === 'error'
-					? 'bg-amber-50 text-amber-900'
-					: 'bg-emerald-50 text-emerald-800'}"
+				class="text-xs leading-relaxed font-semibold {notice.kind === 'error'
+					? 'rounded-xl border border-rose-100 bg-rose-50 p-3 text-rose-700'
+					: 'text-emerald-700'}"
 			>
 				{notice.text}
 			</p>
