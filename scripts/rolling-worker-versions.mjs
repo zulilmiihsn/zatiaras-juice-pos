@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
 
-const versionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+export const workerVersionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+export function soleWorkerVersion({ deployments }) {
+	const versions = deployments?.[0]?.versions;
+	assert.equal(versions?.length, 1, 'Worker harus melayani satu versi saja');
+	assert.equal(versions[0].percentage, 100, 'Worker harus melayani satu versi saja');
+	assert.match(versions[0].version_id, workerVersionId);
+	return versions[0].version_id;
+}
 
 /** Promote prepared versions only. A deployment or rollback never rewrites data bindings. */
 export async function rolloutWorkerVersions(plan, { active, promote, verify }) {
 	assert.ok(plan.length && new Set(plan.map(({ branch }) => branch)).size === plan.length);
 	for (const target of plan) {
-		assert.match(target.before, versionId);
-		assert.match(target.next, versionId);
+		assert.match(target.before, workerVersionId);
+		assert.match(target.next, workerVersionId);
 		assert.notEqual(target.before, target.next);
 		assert.equal(await active(target), target.before, `${target.branch}: versi aktif berubah`);
 	}

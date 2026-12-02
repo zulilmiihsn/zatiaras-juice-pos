@@ -16,7 +16,8 @@ import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { deployBranchStagingPages } from './deploy-branch-staging-pages.mjs';
 import { buildBranchProductionCandidateConfigs } from './branch-production-candidate-config.mjs';
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
-import { rolloutWorkerVersions } from './rolling-worker-versions.mjs';
+import { rolloutWorkerVersions, soleWorkerVersion } from './rolling-worker-versions.mjs';
+import { exerciseRollingPages } from './test-fixtures/rolling-pages-staging.mjs';
 import {
 	immutableAssetHash,
 	immutablePageAssets,
@@ -42,6 +43,51 @@ test('Deploy stays within the GitHub manual dispatch input limit', () => {
 		fields.length > 0 && fields.length <= 25,
 		`GitHub dispatch tidak menerima ${fields.length} input`
 	);
+});
+
+test('rollback planning requires one active Worker version at 100% traffic', () => {
+	const version_id = '00000000-0000-4000-8000-000000000001';
+	assert.equal(
+		soleWorkerVersion({ deployments: [{ versions: [{ version_id, percentage: 100 }] }] }),
+		version_id
+	);
+	assert.throws(
+		() => soleWorkerVersion({ deployments: [{ versions: [{ version_id, percentage: 50 }] }] }),
+		/satu versi/
+	);
+	assert.throws(
+		() =>
+			soleWorkerVersion({
+				deployments: [
+					{
+						versions: [
+							{ version_id, percentage: 50 },
+							{ version_id, percentage: 50 }
+						]
+					}
+				]
+			}),
+		/satu versi/
+	);
+});
+
+await test('Pages rolling rehearsal refuses real projects and does not overwrite existing fixtures', async (t) => {
+	const read = t.mock.method(globalThis, 'fetch', async (_url, { method }) => {
+		assert.equal(method, 'GET');
+		return Response.json({ success: true, result: { name: 'existing fixture' } });
+	});
+	const exerciseWorkers = () =>
+		assert.fail('Cannot change Workers without an isolated Pages project');
+	const options = { account: '1'.repeat(32), token: 'synthetic-placeholder', dir: '.' };
+	await assert.rejects(
+		exerciseRollingPages({ ...options, name: 'zatiaraspos-staging' }, exerciseWorkers)
+	);
+	assert.equal(read.mock.callCount(), 0);
+	await assert.rejects(
+		exerciseRollingPages({ ...options, name: 'zpos-route-pages-1234-1-01234567' }, exerciseWorkers),
+		/nama fixture sudah digunakan/
+	);
+	assert.equal(read.mock.callCount(), 1);
 });
 
 await test('Worker rollout rolls back only its own versions and stops before changing another branch', async (t) => {

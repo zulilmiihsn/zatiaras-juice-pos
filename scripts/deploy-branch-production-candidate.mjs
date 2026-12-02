@@ -11,9 +11,9 @@ import {
 	productionStorageName
 } from './branch-production-candidate-config.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
-import { uploadWorkerVersion, wrangler } from './deploy-branch-worker-cli.mjs';
+import { deployWorkerVersion, uploadWorkerVersion, wrangler } from './deploy-branch-worker-cli.mjs';
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
-import { rolloutWorkerVersions } from './rolling-worker-versions.mjs';
+import { rolloutWorkerVersions, soleWorkerVersion } from './rolling-worker-versions.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
@@ -179,14 +179,8 @@ try {
 	// Never overwrite a worker outside this setup, even when the name is identical.
 	const workers = Object.entries(config.backends);
 	if (!connectPaused) workers.push(['samarinda', config.gateway]);
-	const activeVersion = async (branch, name) => {
-		const { deployments } = await cloud(branch, `workers/scripts/${name}/deployments`);
-		const versions = deployments?.[0]?.versions;
-		assert.equal(versions?.length, 1);
-		assert.equal(versions[0].percentage, 100);
-		assert.match(versions[0].version_id, /^[a-f0-9-]{36}$/);
-		return versions[0].version_id;
-	};
+	const activeVersion = async (branch, name) =>
+		soleWorkerVersion(await cloud(branch, `workers/scripts/${name}/deployments`));
 	const previousVersions = new Map();
 	for (const [branch, worker] of workers) {
 		const list = await cloud(branch, 'workers/scripts');
@@ -347,20 +341,11 @@ try {
 			active: ({ branch, name }) => activeVersion(branch, name),
 			promote: async ({ branch, name, file, before, next }, version) => {
 				if (version === next) await assertGatewayState();
-				const expected = version === next ? before : next;
-				assert.equal(
-					await activeVersion(branch, name),
-					expected,
-					`${branch}: versi aktif berubah sebelum perpindahan`
-				);
-				wrangler(name, file, tokens[branch], ['versions', 'deploy', `${version}@100%`, '--yes']);
-				for (const delay of [0, 500, 1000, 2000, 4000, 8000]) {
-					if (delay) await sleep(delay);
-					const observed = await activeVersion(branch, name);
-					if (observed === version) return;
-					assert.equal(observed, expected, `${branch}: versi Worker berubah di luar rilis`);
-				}
-				throw Error(`${branch}: versi yang diminta belum aktif`);
+				await deployWorkerVersion(name, file, tokens[branch], {
+					from: version === next ? before : next,
+					to: version,
+					active: () => activeVersion(branch, name)
+				});
 			},
 			verify: async ({ branch, before }, version) => {
 				await verifyBranch(branch);

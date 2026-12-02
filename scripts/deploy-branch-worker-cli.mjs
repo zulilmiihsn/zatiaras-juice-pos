@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { wranglerInvocation } from './wrangler-cli.mjs';
+import { workerVersionId } from './rolling-worker-versions.mjs';
 
 export function wrangler(name, config, token, args, input) {
 	return runWrangler(name, token, [...args, '--config', config], input);
@@ -32,8 +34,23 @@ export async function uploadWorkerVersion(name, config, token, sha) {
 	assert.equal(records.length, 1, `${name}: keluaran upload belum terkonfirmasi`);
 	assert.equal(records[0].version, 1);
 	assert.equal(records[0].worker_name, name);
-	assert.match(records[0].version_id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+	assert.match(records[0].version_id, workerVersionId);
 	return records[0].version_id;
+}
+
+export async function deployWorkerVersion(name, config, token, { from, to, active }) {
+	assert.match(from, workerVersionId);
+	assert.match(to, workerVersionId);
+	assert.notEqual(from, to);
+	assert.equal(await active(), from, `${name}: versi aktif berubah sebelum perpindahan`);
+	wrangler(name, config, token, ['versions', 'deploy', `${to}@100%`, '--yes']);
+	for (const delay of [0, 500, 1000, 2000, 4000, 8000]) {
+		if (delay) await sleep(delay);
+		const observed = await active();
+		if (observed === to) return;
+		assert.equal(observed, from, `${name}: versi Worker berubah di luar rilis`);
+	}
+	throw Error(`${name}: versi yang diminta belum aktif`);
 }
 
 function runWrangler(name, token, args, input, account, output) {

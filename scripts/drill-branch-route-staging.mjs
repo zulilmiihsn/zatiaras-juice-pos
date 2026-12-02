@@ -1,17 +1,27 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
-import { wranglerInvocation } from './wrangler-cli.mjs';
+import { deployWorkerVersion, uploadWorkerVersion, wrangler } from './deploy-branch-worker-cli.mjs';
+import { rolloutWorkerVersions, soleWorkerVersion } from './rolling-worker-versions.mjs';
+import { exerciseRollingPages } from './test-fixtures/rolling-pages-staging.mjs';
 
-const { GITHUB_ACTIONS, GITHUB_REF, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, RUNNER_TEMP } = process.env;
+const {
+	GITHUB_ACTIONS,
+	GITHUB_REF,
+	GITHUB_RUN_ID,
+	GITHUB_RUN_ATTEMPT,
+	RUNNER_TEMP,
+	RELEASE_COMMIT_SHA
+} = process.env;
 assert.equal(GITHUB_ACTIONS, 'true');
 assert.equal(GITHUB_REF, 'refs/heads/release/branch-account-staging');
 assert.match(GITHUB_RUN_ID ?? '', /^\d{1,16}$/);
 assert.match(GITHUB_RUN_ATTEMPT ?? '', /^\d{1,4}$/);
 assert.ok(RUNNER_TEMP);
+assert.match(RELEASE_COMMIT_SHA ?? '', /^[a-f0-9]{40}$/);
 const inventory = JSON.parse(process.env.BRANCH_STAGING_INVENTORY ?? '{}');
 const { backends, gateway } = buildBranchStagingConfigs({
 	...inventory,
@@ -29,6 +39,7 @@ const fixture = (kind, branch) => {
 	assert.ok(token, `Token staging ${branch} tidak tersedia`);
 	return {
 		name,
+		branch,
 		account,
 		token,
 		origin: `https://${name}.${inventory.backends[branch].subdomain}.workers.dev`
@@ -55,8 +66,9 @@ async function api(resource, method, path = '') {
 		throw new Error(`${resource.name}: Workers API HTTP ${response.status}`);
 	return data.result;
 }
-async function deploy(resource, step) {
-	const config = join(dir, `${resource.name}-${step}.json`);
+let configSequence = 0;
+async function prepareConfig(resource, step) {
+	const config = join(dir, `${resource.name}-${step}-${++configSequence}.json`);
 	await writeFile(
 		config,
 		JSON.stringify({
@@ -69,29 +81,14 @@ async function deploy(resource, step) {
 			vars: { CUTOVER_STEP: step, ...(step === 'cross-account' ? { TARGET: target.origin } : {}) },
 			...(step === 'local' ? { services: [{ binding: 'LEGACY', service: source.name }] } : {})
 		}),
-		{ mode: 0o600 }
+		{ mode: 0o600, flag: 'wx' }
 	);
+	return config;
+}
+async function deploy(resource, step) {
+	const config = await prepareConfig(resource, step);
 	pendingCleanup.add(resource);
-	const invocation = wranglerInvocation(['deploy', '--config', config]);
-	const env = Object.fromEntries(
-		Object.entries(process.env).filter(([key]) =>
-			/^(PATH|HOME|USERPROFILE|SYSTEMROOT|WINDIR|TEMP|TMP|TMPDIR|APPDATA|LOCALAPPDATA)$/i.test(key)
-		)
-	);
-	const result = spawnSync(invocation.command, invocation.args, {
-		...invocation.options,
-		timeout: 75_000,
-		env: {
-			...env,
-			CLOUDFLARE_API_TOKEN: resource.token,
-			WRANGLER_SEND_METRICS: 'false',
-			WRANGLER_WRITE_LOGS: 'false'
-		}
-	});
-	if (result.error || result.status !== 0)
-		throw new Error(
-			`${resource.name}: deploy fixture ${step} gagal (${result.error?.code ?? result.status})`
-		);
+	wrangler(resource.name, config, resource.token, ['deploy']);
 }
 async function verify(resource, expected) {
 	const observations = new Set();
@@ -122,6 +119,62 @@ async function verify(resource, expected) {
 	);
 }
 
+const active = async (resource) =>
+	soleWorkerVersion(await api(resource, 'GET', `/${resource.name}/deployments`));
+
+async function exerciseWorkerRollback(assertPagesPrepared) {
+	const routerVersion = await active(router);
+	const plan = [];
+	for (const [resource, oldStep, newStep] of [
+		[source, 'source', 'target'],
+		[target, 'target', 'source']
+	]) {
+		const before = await active(resource);
+		const config = await prepareConfig(resource, newStep);
+		const next = await uploadWorkerVersion(
+			resource.name,
+			config,
+			resource.token,
+			RELEASE_COMMIT_SHA
+		);
+		plan.push({ resource, config, branch: resource.branch, before, next, oldStep, newStep });
+	}
+	const failedProbe = new Error('Fixture: probe cabang kedua sengaja ditolak');
+	const observations = [];
+	await assert.rejects(
+		rolloutWorkerVersions(plan, {
+			active: ({ resource }) => active(resource),
+			promote: ({ resource, config, before, next }, to) =>
+				deployWorkerVersion(resource.name, config, resource.token, {
+					from: to === next ? before : next,
+					to,
+					active: () => active(resource)
+				}),
+			verify: async (planned, version) => {
+				const changing = version === planned.next;
+				const step = changing ? planned.newStep : planned.oldStep;
+				await verify(planned.resource, step);
+				if (planned.resource === source) await verify(router, step);
+				await assertPagesPrepared();
+				observations.push(`${planned.branch}:${changing ? 'next' : 'old'}`);
+				if (planned.resource === target && changing) throw failedProbe;
+			}
+		}),
+		(error) => error === failedProbe
+	);
+	assert.deepEqual(observations, [
+		'samarinda:next',
+		'balikpapan:next',
+		'balikpapan:old',
+		'samarinda:old'
+	]);
+	for (const planned of plan) assert.equal(await active(planned.resource), planned.before);
+	assert.equal(await active(router), routerVersion);
+	console.log(
+		'Fixture Worker: gagal di cabang kedua, kedua versi awal terverifikasi, router tidak diganti.'
+	);
+}
+
 const failures = [];
 try {
 	// Do not overwrite a pre-existing resource even if it coincidentally uses our reserved name.
@@ -146,6 +199,15 @@ try {
 		await verify(router, expected);
 		console.log(`Balikpapan fixture: ${step} → ${expected} terverifikasi`);
 	}
+	await exerciseRollingPages(
+		{
+			name: `zpos-route-pages-${suffix}-${randomBytes(4).toString('hex')}`,
+			account: source.account,
+			token: source.token,
+			dir
+		},
+		exerciseWorkerRollback
+	);
 } catch (error) {
 	failures.push(error);
 } finally {

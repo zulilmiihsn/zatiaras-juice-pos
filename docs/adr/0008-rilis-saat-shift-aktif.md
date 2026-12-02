@@ -79,6 +79,13 @@ failure injection mencakup kegagalan pemeriksaan, respons hilang sebelum atau
 sesudah perpindahan, dan perubahan versi dari luar. Pengaman ini belum menyatukan
 rollback Worker dan Pages dan tidak melonggarkan gate shift tertutup pada `refresh`.
 
+`branch_route_drill=true` menjalankan latihan routing dan rollback di Cloudflare
+pada Worker dan Pages sintetis sementara. Jika probe Worker kedua ditolak, dua
+versi Worker sebelumnya harus terkonfirmasi, router tidak berubah, dan Pages
+harus tetap menyajikan file kedua versi. Tes kemudian beralih ke shell Pages baru
+lalu mengembalikan shell lama yang masih membawa kedua aset. Proyek dan Worker
+sementara dibersihkan; tidak ada binding data toko dalam latihan ini.
+
 Probe baca-saja tersedia di branch pengembangan, tetapi bukan izin deploy.
 Versi produksi yang belum mendukung probe perlu transisi awal melalui jalur rilis
 tertutup yang sudah terverifikasi. Tidak ada perubahan pada prosedur backup produksi.
