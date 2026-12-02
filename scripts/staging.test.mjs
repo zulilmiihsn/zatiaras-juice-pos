@@ -34,9 +34,9 @@ const productionIds = new Set(
 test('Deploy stays within the GitHub manual dispatch input limit', () => {
 	const workflow = read('.github/workflows/deploy.yml');
 	// This workflow has one dispatch trigger. Count only its top-level inputs.
-	const dispatch = workflow.match(/^    inputs:\r?\n([\s\S]*?)(?=^env:)/m)?.[1];
+	const dispatch = workflow.match(/^ {4}inputs:\r?\n([\s\S]*?)(?=^env:)/m)?.[1];
 	assert.ok(dispatch);
-	const fields = [...dispatch.matchAll(/^      [\w-]+:\s*$/gm)];
+	const fields = [...dispatch.matchAll(/^ {6}[\w-]+:\s*$/gm)];
 	assert.ok(
 		fields.length > 0 && fields.length <= 25,
 		`GitHub dispatch tidak menerima ${fields.length} input`
