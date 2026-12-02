@@ -1,7 +1,7 @@
 // Owned Workerd resources only: a compiled gateway and three fully isolated application workers.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
@@ -131,6 +131,18 @@ async function seed(branch, passwordHash, migrations, worker = branch, activate 
 		)
 		.bind(`${branch}-owner`, branch, passwordHash)
 		.run();
+	if (branch === 'berau' && worker === branch) {
+		const salt = Buffer.alloc(16);
+		const digest = pbkdf2Sync('9876', salt, 10_000, 32, 'sha256');
+		await source
+			.prepare('INSERT INTO pengaturan (id, cabang_id, pin_hash) VALUES (?, ?, ?)')
+			.bind(
+				'fixture-pin',
+				branch,
+				`pbkdf2-sha256$10000$${salt.toString('hex')}$${digest.toString('hex')}`
+			)
+			.run();
+	}
 	if (source !== db) {
 		await source.prepare('INSERT INTO kiosk_shift_cutover(cabang_id) VALUES(?)').bind(branch).run();
 		await restoreOwnedSnapshot(source, db);
@@ -522,21 +534,54 @@ try {
 			assert.equal(response.status, 200);
 			return response.json();
 		};
-		assert.deepEqual(await controlStatus(), {
-			source: 'kiosk',
-			pinRequired: false,
-			shift: { state: 'closed' }
-		});
+		const pinRequired = branch === 'berau';
+		const beforeShift = { source: 'kiosk', pinRequired, shift: { state: 'closed' } };
+		assert.deepEqual(await controlStatus(), beforeShift);
 		const freshOwnerToken = (await (await owner.fetch('/api/csrf')).json()).token;
+		const shiftHeaders = {
+			'content-type': 'application/json',
+			'x-csrf-token': freshOwnerToken,
+			origin: publicOrigin
+		};
+		if (pinRequired) {
+			const reset = (ownerPassword, url = control, headers = shiftHeaders) =>
+				owner.fetch(url, {
+					method: 'PUT',
+					headers,
+					body: JSON.stringify({ password: ownerPassword, newPin: '6825' })
+				});
+			assert.equal(
+				(await reset(password, control, { 'content-type': 'application/json' })).status,
+				403
+			);
+			assert.equal((await reset(password, `${control}&branch=${other}`)).status, 403);
+			assert.equal((await reset('wrong-owner-password')).status, 403);
+			const denied = await owner.fetch(control, {
+				method: 'POST',
+				headers: shiftHeaders,
+				body: JSON.stringify({ id: shiftId, openingCash: 100000, pin: '6825' })
+			});
+			assert.equal(denied.status, 403);
+			const result = await reset(password);
+			assert.equal(result.status, 200);
+			assert.deepEqual(await result.json(), { ok: true });
+			assert.deepEqual(await controlStatus(), beforeShift);
+			assert.equal(
+				(
+					await owner.fetch(control, {
+						method: 'POST',
+						headers: shiftHeaders,
+						body: JSON.stringify({ id: shiftId, openingCash: 100000, pin: '9876' })
+					})
+				).status,
+				403
+			);
+		}
 		const ownerShift = async (method, body, expected) => {
 			const response = await owner.fetch(control, {
 				method,
-				headers: {
-					'content-type': 'application/json',
-					'x-csrf-token': freshOwnerToken,
-					origin: publicOrigin
-				},
-				body: JSON.stringify(body)
+				headers: shiftHeaders,
+				body: JSON.stringify(pinRequired ? { ...body, pin: '6825' } : body)
 			});
 			assert.equal(response.status, 200, `${branch}: ${method} ${await response.clone().text()}`);
 			assert.deepEqual(await response.json(), { ok: true, status: expected });

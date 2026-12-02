@@ -14,7 +14,7 @@ import {
 	publishKioskCatalog,
 	refreshKioskCatalogIfDue
 } from './kioskCatalog';
-import { authorizeKioskShift, KIOSK_SHIFT_PIN } from './kioskShiftPin';
+import { authorizeKioskShift, KIOSK_SHIFT_PIN, resetProtectedKioskShiftPin } from './kioskShiftPin';
 import { buildKioskCatalog } from './prepareKioskCatalog';
 import { initializeKioskPilot } from './activateKioskPilot';
 import { kioskPilotEnvironment } from './kioskLoginPolicy';
@@ -216,7 +216,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 				headers: { 'cache-control': 'no-store' }
 			});
 		}
-		const ownerShift = /^\/owner\/shift-(status|open|close)$/.exec(url.pathname);
+		const ownerShift = /^\/owner\/shift-(status|open|close|pin-reset)$/.exec(url.pathname);
 		if (ownerShift) {
 			const branch = branchContext(normalizeBranch(body.branch));
 			if (
@@ -234,6 +234,10 @@ export class RealtimeDurableObject extends RealtimeHub {
 			// The authenticated owner route supplies the actor; browser bodies never reach this binding directly.
 			if (typeof body.actorId !== 'string' || !body.actorId || body.actorId.length > 128)
 				return new Response(null, { status: 400 });
+			if (ownerShift[1] === 'pin-reset') {
+				const outcome = await resetProtectedKioskShiftPin(this.state.storage, body.newPin);
+				return Response.json(outcome, { headers: { 'Cache-Control': 'no-store' } });
+			}
 			const outcome = await this.changeShift(
 				ownerShift[1] === 'open' ? 'open' : 'close',
 				body.actorId,

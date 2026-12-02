@@ -44,6 +44,7 @@ test('owner dashboard opens and closes a managed shift without writing through l
 	};
 	let active = true;
 	let legacyWrites = 0;
+	let expectedPin = '9876';
 	const opens: Array<{ id: string; openingCash: number }> = [];
 	await page.route('**/api/sesi-toko?*', async (route) => {
 		const request = route.request();
@@ -57,8 +58,19 @@ test('owner dashboard opens and closes a managed shift without writing through l
 			return route.fulfill({
 				json: { source: 'kiosk', pinRequired: true, shift: active ? shift : { state: 'closed' } }
 			});
+		if (method === 'PUT') {
+			const body = request.postDataJSON() as { password?: string; newPin?: string };
+			if (body.password !== 'Owner-fixture-password')
+				return route.fulfill({
+					status: 403,
+					json: { message: 'Password akun pemilik tidak cocok.' }
+				});
+			expect(body.newPin).toBe('6825');
+			expectedPin = '6825';
+			return route.fulfill({ json: { ok: true } });
+		}
 		const input = request.postDataJSON() as { id: string; pin?: string; openingCash: number };
-		if (input.pin !== '9876')
+		if (input.pin !== expectedPin)
 			return route.fulfill({ status: 403, json: { message: 'Periksa PIN toko.' } });
 		if (method === 'PATCH') {
 			expect(input.id).toBe(shiftId);
@@ -90,12 +102,19 @@ test('owner dashboard opens and closes a managed shift without writing through l
 	await dialog.getByLabel('PIN toko').fill('0000');
 	await dialog.getByRole('button', { name: 'Konfirmasi & Tutup Toko' }).click();
 	await expect(dialog.getByRole('alert')).toHaveText('Periksa PIN toko.');
-	await dialog.getByLabel('PIN toko').fill('9876');
+	await dialog.getByRole('button', { name: 'Lupa PIN?' }).click();
+	await expect(dialog.getByRole('button', { name: 'Konfirmasi & Tutup Toko' })).toBeDisabled();
+	await dialog.getByLabel('Password akun pemilik').fill('Owner-fixture-password');
+	await dialog.getByLabel('PIN buka/tutup baru').fill('6825');
+	await dialog.getByRole('button', { name: 'Reset PIN' }).click();
+	await expect(dialog.getByText('PIN baru siap dipakai.')).toBeVisible();
+	expect(active).toBe(true);
+	await expect(dialog.getByLabel('PIN toko')).toHaveValue('6825');
 	await dialog.getByRole('button', { name: 'Konfirmasi & Tutup Toko' }).click();
 	await expect(dialog).toBeHidden();
 	await page.getByRole('button', { name: /Buka Sesi/ }).click();
 	await dialog.getByLabel('Modal Awal Kas').fill('12000');
-	await dialog.getByLabel('PIN toko').fill('9876');
+	await dialog.getByLabel('PIN toko').fill('6825');
 	const open = dialog.getByRole('button', { name: 'Buka Toko Sekarang' });
 	await open.click();
 	await expect(dialog.getByRole('alert')).toHaveText('Hasil belum terkonfirmasi.');

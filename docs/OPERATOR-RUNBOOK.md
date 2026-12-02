@@ -448,7 +448,10 @@ Worker sebelumnya tanpa mengubah data cabang.
 Untuk cabang yang dikelola kios, uji **Buka/Tutup Sesi** dari dashboard pemilik.
 Status dan tindakan harus dikonfirmasi oleh koordinator, walaupun laporan D1 masih
 menyusul. Gunakan PIN toko jika diminta. Jangan menutup salinan shift di D1 atau
-menghapus penanda alih jalur untuk mengatasi konflik.
+menghapus penanda alih jalur untuk mengatasi konflik. Jika PIN shift terlupa, pemilik
+cabang memilih **Lupa PIN?** di modal yang sama, memverifikasi password akunnya, lalu
+menetapkan PIN baru. Reset tidak membuka/tutup shift, tidak mengubah PIN halaman lain,
+dan tidak membolehkan kasir melewati PIN. Jangan mengirim PIN/password lewat chat.
 
 Setelah masuk sebagai kasir dan membuka `/pos` saat terhubung, tunggu status **Siap jualan
 tanpa internet**. Status memeriksa halaman di cache, katalog yang tersimpan dan masih

@@ -13,7 +13,12 @@ import {
 	insertSesiTokoRowsForBranch,
 	updateSesiTokoRowForBranch
 } from '$lib/server/services/sesiTokoService';
-import { changeOwnerKioskShift, getOwnerShiftControl } from '$lib/server/kiosk/ownerKioskShift';
+import {
+	changeOwnerKioskShift,
+	getOwnerShiftControl,
+	recoverOwnerShiftPin
+} from '$lib/server/kiosk/ownerKioskShift';
+import { readJsonBody } from '$lib/server/requestBody';
 import type { RequestHandler } from './$types';
 
 const noStore = { headers: { 'Cache-Control': 'no-store' } };
@@ -95,6 +100,21 @@ export const POST: RequestHandler = async (event) => {
 		const rows = payloadRows(body.payload, branch);
 		const result = await insertSesiTokoRowsForBranch(platform, branch, session, rows);
 		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+};
+
+export const PUT: RequestHandler = async ({ url, request, locals, platform }) => {
+	if (url.searchParams.get('control') !== '1') throw kitError(404, 'Aksi tidak tersedia.');
+	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
+	const session = locals.authSession!;
+	requireExactRole(session.role, ['pemilik']);
+	try {
+		return json(
+			await recoverOwnerShiftPin(platform, branch, session, await readJsonBody(request, 2048)),
+			noStore
+		);
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}
