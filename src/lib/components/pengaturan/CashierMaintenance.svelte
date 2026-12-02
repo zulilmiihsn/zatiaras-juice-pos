@@ -126,7 +126,7 @@
 	<summary
 		class="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500"
 	>
-		Pemeliharaan kasir
+		Status dan sinkron kasir
 		<ChevronDown class="h-4 w-4 shrink-0 text-slate-400 group-open:rotate-180" aria-hidden="true" />
 	</summary>
 	<div class="space-y-3 border-t border-slate-200/70 py-3 text-sm">

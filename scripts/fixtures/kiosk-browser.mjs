@@ -137,7 +137,7 @@ export async function exerciseKioskBrowser({
 				return route.fulfill({ json: mode });
 			});
 			await page.goto(origin + '/pengaturan');
-			const summary = page.locator('summary').filter({ hasText: 'Pemeliharaan kasir' });
+			const summary = page.locator('summary').filter({ hasText: 'Status dan sinkron kasir' });
 			await expect(summary).toHaveCount(0);
 			await page.getByRole('link', { name: 'Kelola usaha' }).click();
 			const panel = page.locator('details').filter({ has: summary });

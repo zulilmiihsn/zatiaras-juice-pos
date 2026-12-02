@@ -38,9 +38,9 @@ test('cashier maintenance is collapsed in owner settings, not on the main settin
 	await loginAsOwner(page);
 	await page.goto('/pengaturan');
 	await expect(page.getByText('Mode cadangan kasir', { exact: true })).toHaveCount(0);
-	await expect(page.getByText('Pemeliharaan kasir', { exact: true })).toHaveCount(0);
+	await expect(page.getByText('Status dan sinkron kasir', { exact: true })).toHaveCount(0);
 	await page.getByRole('link', { name: 'Kelola usaha' }).click();
-	const maintenance = page.locator('summary').filter({ hasText: 'Pemeliharaan kasir' });
+	const maintenance = page.locator('summary').filter({ hasText: 'Status dan sinkron kasir' });
 	const catalog = page.getByRole('button', { name: 'Perbarui katalog kasir' });
 	await expect(maintenance).toBeVisible();
 	await expect(catalog).toBeHidden();
