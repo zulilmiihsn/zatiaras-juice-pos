@@ -6,6 +6,8 @@ import { loadStockPolicy, type StockPolicyActor } from '$lib/server/stock/stockP
 import { roundFourDecimals } from '$lib/utils/ingredientCost';
 import { isOwnerRole } from '$lib/utils/roles';
 import { DomainError } from '$lib/server/domainError';
+import { hasStockFence } from './branchStockPolicy';
+import { requestKioskStockReconciliation } from '../kiosk/kioskStockReconciliationClient';
 
 type StockReconciliationStatus = 'draft' | 'ready' | 'applied' | 'cancelled';
 type StockReconciliationEntityType = 'produk' | 'bahan';
@@ -377,13 +379,28 @@ function assertCurrentSnapshot(job: JobRow, current: InventoryRow[]): void {
 	}
 }
 
+function serializeCounts(items: StockReconciliationItem[]) {
+	return JSON.stringify(
+		items.map(({ entity_type, entity_id, counted_quantity }) => [
+			entity_type,
+			entity_id,
+			counted_quantity
+		])
+	);
+}
+
+export function fingerprintReconciliationCounts(items: StockReconciliationItem[]) {
+	return createHash('sha256').update(serializeCounts(items)).digest('hex');
+}
+
 export async function finalizeStockReconciliation(
 	db: D1Database,
 	branch: BranchContext,
 	jobId: string,
 	expectedPolicyRevision: number,
 	actor: StockPolicyActor,
-	now: string
+	now: string,
+	coordinated?: { countsFingerprint: string }
 ): Promise<StockReconciliationJob> {
 	requireOwner(actor);
 	const job = await loadJobRow(db, branch, jobId);
@@ -412,6 +429,11 @@ export async function finalizeStockReconciliation(
 		throw new StockReconciliationError('Semua item wajib dihitung sebelum finalisasi', 409);
 	}
 	assertCurrentSnapshot(job, current);
+	if (coordinated && fingerprintReconciliationCounts(items) !== coordinated.countsFingerprint)
+		throw new StockReconciliationError(
+			'Hasil hitung stok berubah. Muat ulang sebelum finalisasi.',
+			409
+		);
 	const currentByKey = new Map(
 		current.map((item) => [`${item.entityType}\u0000${item.entityId}`, item] as const)
 	);
@@ -469,16 +491,43 @@ export async function finalizeStockReconciliation(
 		}
 	}
 
+	const permits = [
+		'kiosk_inventory_projection_permit',
+		'kiosk_stock_policy_projection_permit'
+	] as const;
 	try {
 		await db.batch([
+			...(coordinated
+				? permits.map((table) =>
+						db.prepare(`INSERT INTO ${table} (cabang_id) VALUES (?)`).bind(branch)
+					)
+				: []),
 			db
 				.prepare(
 					`UPDATE stock_reconciliations
 					 SET status = 'applied', finalized_at = ?
 					 WHERE cabang_id = ? AND id = ? AND status = 'ready'
-						AND expected_policy_revision = ? AND inventory_fingerprint = ?`
+						AND expected_policy_revision = ? AND inventory_fingerprint = ?
+						AND NOT EXISTS (
+							SELECT 1 FROM stock_reconciliation_items i
+							WHERE i.cabang_id = ? AND i.job_id = ? AND NOT EXISTS (
+								SELECT 1 FROM json_each(?) expected
+								WHERE json_extract(expected.value, '$[0]') = i.entity_type
+								AND json_extract(expected.value, '$[1]') = i.entity_id
+								AND json_extract(expected.value, '$[2]') IS i.counted_quantity
+							)
+						)`
 				)
-				.bind(now, branch, jobId, expectedPolicyRevision, job.inventory_fingerprint),
+				.bind(
+					now,
+					branch,
+					jobId,
+					expectedPolicyRevision,
+					job.inventory_fingerprint,
+					branch,
+					jobId,
+					serializeCounts(items)
+				),
 			...mutationStatements,
 			db
 				.prepare(
@@ -488,7 +537,12 @@ export async function finalizeStockReconciliation(
 						reconciliation_job_id = ?
 					 WHERE cabang_id = ? AND mode = 'ignored' AND revision = ?`
 				)
-				.bind(now, now, actor.userId, actor.role, jobId, branch, expectedPolicyRevision)
+				.bind(now, now, actor.userId, actor.role, jobId, branch, expectedPolicyRevision),
+			...(coordinated
+				? permits.map((table) =>
+						db.prepare(`DELETE FROM ${table} WHERE cabang_id = ?`).bind(branch)
+					)
+				: [])
 		]);
 	} catch (error) {
 		conflictFromDatabase(error);
@@ -580,22 +634,27 @@ export async function finalizeBranchStockReconciliation(
 	now: string
 ): Promise<StockReconciliationJob> {
 	const db = getRawDb(platform, branch);
-	const job = await finalizeStockReconciliation(
-		db,
-		branch,
-		jobId,
-		expectedPolicyRevision,
-		actorFromSession(session),
-		now
-	);
+	const actor = actorFromSession(session);
+	const coordinated = await hasStockFence(db, branch);
+	const job = coordinated
+		? await requestKioskStockReconciliation(platform, branch, {
+				jobId,
+				expectedPolicyRevision,
+				actor,
+				now
+			})
+		: await finalizeStockReconciliation(db, branch, jobId, expectedPolicyRevision, actor, now);
 	await Promise.all([
 		publish(platform, branch, 'stock_policy', 'update', { key: branch }),
 		publish(platform, branch, 'produk', 'update', { id: job.id }),
 		publish(platform, branch, 'bahan', 'update', { id: job.id }),
-		auditDataChange(db, branch, session, 'stock_reconciliation', 'finalize', job.id, {
-			status: job.status,
-			expected_policy_revision: expectedPolicyRevision
-		})
+		// The coordinated batch already records the actor and job in the policy transition.
+		coordinated
+			? undefined
+			: auditDataChange(db, branch, session, 'stock_reconciliation', 'finalize', job.id, {
+					status: job.status,
+					expected_policy_revision: expectedPolicyRevision
+				})
 	]);
 	return job;
 }

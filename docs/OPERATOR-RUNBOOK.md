@@ -59,10 +59,15 @@ pengalihan. Jangan mengalihkan penjualan ke penulis D1 lama.
 Perubahan kebijakan stok cabang terkoordinasi harus diterima koordinator dahulu dan
 masuk D1 lewat antrean yang sama dengan penjualan. Jangan mengubah `stock_policy` langsung
 atau membuat permit manual. Perubahan yang dikonfirmasi koordinator dapat belum terlihat
-di laporan ketika sinkronisasi D1 tertunda. Rilis dukungan stok terkoordinasi hanya setelah
-matikan, nyalakan kembali lewat rekonsiliasi fisik, dan kulakan lulus di staging. Migrasi
-permit `0054` perlu backup dan preflight skema sebelum deploy aplikasi; rollback aplikasi
-hanya saat shift tertutup dan antrean kosong agar versi lama tidak membaca event baru.
+di laporan ketika sinkronisasi D1 tertunda. Untuk menyalakan kembali, tutup shift, hitung
+stok fisik, dan tunggu antrean sinkronisasi kosong sebelum finalisasi. Saat hasil belum
+terkonfirmasi, jangan buka shift baru atau mencoba mengganti saldo di D1. Periksa kembali
+job yang sama; pengulangan finalisasi tidak menggandakan mutasi stok.
+
+Rilis dukungan stok terkoordinasi hanya setelah matikan, nyalakan, dan kulakan lulus di
+staging. Migrasi permit `0054`–`0055` perlu backup dan preflight skema sebelum deploy
+aplikasi; rollback aplikasi hanya saat shift tertutup dan antrean kosong agar versi lama
+tidak membaca event baru.
 
 Perangkat kasir harus bisa mencapai layanan kasir untuk menerima pembayaran. Jika respons
 terputus, buka **Periksa pembayaran** dan ulangi pembayaran yang sama; jangan buat penjualan

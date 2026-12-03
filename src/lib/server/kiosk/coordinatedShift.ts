@@ -1,4 +1,8 @@
-import { enqueueKioskProjection, type ProjectionTransaction } from './kioskProjectionQueue';
+import {
+	enqueueKioskProjection,
+	KIOSK_RECONCILIATION_PENDING,
+	type ProjectionTransaction
+} from './kioskProjectionQueue';
 import { normalizeMoney } from '$lib/utils/money';
 
 export interface OpenShift {
@@ -96,6 +100,8 @@ export async function openCoordinatedShift(
 	const active = await tx.get<OpenShift | null>('shift:active');
 	if (active === undefined) return { status: 'uninitialized' } as const;
 	if (active && active.openingCash !== input.openingCash) return { status: 'conflict' } as const;
+	if (!active && (await tx.get(KIOSK_RECONCILIATION_PENDING)))
+		return { status: 'reconciling' } as const;
 	const shift = active ?? { ...input, openingCash: normalizeMoney(input.openingCash) };
 	if (!active) {
 		await tx.put('shift:active', shift);

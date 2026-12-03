@@ -9,7 +9,7 @@ import {
 	type StockPolicyWrite
 } from './stockPolicy';
 
-async function hasStockFence(db: D1Database, branch: BranchContext) {
+export async function hasStockFence(db: D1Database, branch: BranchContext) {
 	return Boolean(
 		await db
 			.prepare('SELECT 1 FROM kiosk_shift_cutover WHERE cabang_id = ? LIMIT 1')

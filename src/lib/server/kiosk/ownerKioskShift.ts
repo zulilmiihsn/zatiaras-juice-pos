@@ -143,6 +143,11 @@ export async function changeOwnerKioskShift(
 			403,
 			'Izin shift belum terverifikasi. Periksa PIN toko atau muat ulang status.'
 		);
+	if (status === 'reconciling')
+		throw new DomainError(
+			409,
+			'Rekonsiliasi stok belum selesai. Periksa kembali sebelum membuka toko.'
+		);
 	if (status === 'conflict' || status === 'uninitialized')
 		throw new DomainError(409, 'Status shift berubah atau belum siap. Muat ulang status toko.');
 	if (

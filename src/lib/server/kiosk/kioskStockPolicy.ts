@@ -9,9 +9,9 @@ import {
 	type StockPolicyWrite
 } from '../stock/stockPolicy';
 import { KIOSK_INVENTORY_MODE } from './kioskInventory';
-import { enqueueKioskProjection } from './kioskProjectionQueue';
+import { enqueueKioskProjection, KIOSK_RECONCILIATION_PENDING } from './kioskProjectionQueue';
 
-const POLICY_KEY = 'inventory:stock-policy';
+export const KIOSK_STOCK_POLICY = 'inventory:stock-policy';
 export const OWNER_KIOSK_STOCK_POLICY = '/owner/stock-policy';
 
 type Storage = Pick<DurableObjectStorage, 'get' | 'transaction'>;
@@ -25,7 +25,7 @@ export async function manageKioskStockPolicy(
 ): Promise<{ policy: StockPolicy; changed: boolean }> {
 	// Old coordinators have the inventory mode but not policy metadata. Bootstrap only before
 	// the first coordinated change, and verify the mode in the transaction that claims authority.
-	const seed = (await storage.get<StockPolicy>(POLICY_KEY))
+	const seed = (await storage.get<StockPolicy>(KIOSK_STOCK_POLICY))
 		? undefined
 		: await readStockPolicyForWrite(db, branch);
 	if (input?.mode === 'ignored') {
@@ -37,7 +37,7 @@ export async function manageKioskStockPolicy(
 	}
 	return storage.transaction(async (tx) => {
 		const [current, mode, shift, openPolicy] = await Promise.all([
-			tx.get<StockPolicy>(POLICY_KEY).then((policy) => policy ?? seed),
+			tx.get<StockPolicy>(KIOSK_STOCK_POLICY).then((policy) => policy ?? seed),
 			tx.get(KIOSK_INVENTORY_MODE),
 			tx.get('shift:active'),
 			tx.get('shift:open-policy')
@@ -45,6 +45,8 @@ export async function manageKioskStockPolicy(
 		if (!current || current.mode !== mode || shift === undefined || openPolicy === 'rolled-back')
 			throw new DomainError(503, 'Koordinator belum dapat mengonfirmasi kebijakan stok.');
 		if (!input) return { policy: current, changed: false };
+		if (await tx.get(KIOSK_RECONCILIATION_PENDING))
+			throw new DomainError(409, 'Rekonsiliasi stok sedang diproses.');
 		// A retry after a lost response may observe the exact transition already recorded.
 		if (
 			mode === 'ignored' &&
@@ -55,7 +57,7 @@ export async function manageKioskStockPolicy(
 		const next = planStockPolicyChange(current, input);
 		if (next === current) return { policy: current, changed: false };
 		const key = `inventory:policy-change:${next.revision}`;
-		await tx.put(POLICY_KEY, next);
+		await tx.put(KIOSK_STOCK_POLICY, next);
 		await tx.put(KIOSK_INVENTORY_MODE, next.mode);
 		await tx.put(key, input);
 		await enqueueKioskProjection(tx, 'stock-policy-disabled', key, alarmAt);
@@ -94,11 +96,12 @@ export async function projectKioskStockPolicy(
 	if (!saved) throw new Error('Proyeksi kebijakan stok tidak cocok');
 }
 
-export async function requestKioskStockPolicy(
+export async function requestKioskStockOwner<T>(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
-	input?: StockPolicyWrite
-): Promise<{ policy: StockPolicy; changed: boolean }> {
+	path: string,
+	input: unknown
+): Promise<T> {
 	const unavailable = () =>
 		new DomainError(
 			503,
@@ -109,7 +112,7 @@ export async function requestKioskStockPolicy(
 	const response = await hub
 		.get(hub.idFromName(`cashier:${branch}`))
 		.fetch(
-			new Request(`https://cashier.internal${OWNER_KIOSK_STOCK_POLICY}`, {
+			new Request(`https://cashier.internal${path}`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ branch, input }),
@@ -119,10 +122,24 @@ export async function requestKioskStockPolicy(
 		.catch(() => {
 			throw unavailable();
 		});
-	if (response.status === 409) {
-		const body = (await response.json()) as { message?: string };
-		throw new DomainError(409, body.message ?? 'Kebijakan stok berubah. Muat ulang status.');
+	if ([400, 404, 409, 503].includes(response.status)) {
+		const body = (await response.json().catch(() => null)) as { message?: string } | null;
+		if (!body?.message) throw unavailable();
+		throw new DomainError(response.status, body.message);
 	}
 	if (!response.ok) throw unavailable();
 	return response.json();
+}
+
+export function requestKioskStockPolicy(
+	platform: App.Platform | undefined,
+	branch: BranchContext,
+	input?: StockPolicyWrite
+) {
+	return requestKioskStockOwner<{ policy: StockPolicy; changed: boolean }>(
+		platform,
+		branch,
+		OWNER_KIOSK_STOCK_POLICY,
+		input
+	);
 }

@@ -28,6 +28,11 @@ import { isD1DailyLimit } from '../d1DailyLimit';
 import { DomainError } from '../domainError';
 import { isPemilikRole } from '$lib/utils/roles';
 import { manageKioskStockPolicy, OWNER_KIOSK_STOCK_POLICY } from './kioskStockPolicy';
+import { OWNER_KIOSK_STOCK_RECONCILIATION } from './kioskStockReconciliationClient';
+import {
+	queueKioskStockReconciliation,
+	kioskStockReconciliationResult
+} from './kioskStockReconciliation';
 import { CoordinatedCashierAuth } from './coordinatedCashierAuth';
 import { RealtimeDurableObject as RealtimeHub } from '../realtimeDurableObject.js';
 
@@ -77,7 +82,16 @@ export class RealtimeDurableObject extends RealtimeHub {
 		});
 	}
 
-	private async drainProjection(branch: ReturnType<typeof branchContext>) {
+	private activeProjection?: Promise<void>;
+
+	private drainProjection(branch: ReturnType<typeof branchContext>) {
+		// Alarm, cron and owner finalization must not project the same event concurrently.
+		return (this.activeProjection ??= this.runProjection(branch).finally(() => {
+			this.activeProjection = undefined;
+		}));
+	}
+
+	private async runProjection(branch: ReturnType<typeof branchContext>) {
 		if (kioskPilotEnvironment(this.env, branch)) {
 			try {
 				await refreshKioskCatalogIfDue(this.state.storage, branch, Date.now(), () =>
@@ -219,7 +233,10 @@ export class RealtimeDurableObject extends RealtimeHub {
 				headers: { 'cache-control': 'no-store' }
 			});
 		}
-		if (url.pathname === OWNER_KIOSK_STOCK_POLICY) {
+		if (
+			url.pathname === OWNER_KIOSK_STOCK_POLICY ||
+			url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION
+		) {
 			const branch = branchContext(normalizeBranch(body.branch));
 			if (
 				!kioskPilotEnvironment(this.env, branch) ||
@@ -229,6 +246,49 @@ export class RealtimeDurableObject extends RealtimeHub {
 
 			// The branch-scoped owner route constructs this input; no browser credentials reach the binding.
 			const input = body.input;
+			if (url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION) {
+				if (
+					!input ||
+					typeof input.jobId !== 'string' ||
+					!/^[\w-]{1,128}$/.test(input.jobId) ||
+					!Number.isSafeInteger(input.expectedPolicyRevision) ||
+					input.expectedPolicyRevision < 1 ||
+					!isPemilikRole(input.actor?.role) ||
+					typeof input.actor.userId !== 'string' ||
+					input.actor.userId.length === 0 ||
+					input.actor.userId.length > 128 ||
+					typeof input.now !== 'string' ||
+					!Number.isFinite(Date.parse(input.now))
+				)
+					return new Response(null, { status: 400 });
+				const db = getD1Database(this.env, branch);
+				try {
+					await queueKioskStockReconciliation(
+						this.state.storage,
+						db,
+						branch,
+						input,
+						this.projectionAlarmAt(Date.now())
+					);
+					await this.drainProjection(branch);
+					return Response.json(
+						await kioskStockReconciliationResult(this.state.storage, db, branch, input),
+						{
+							headers: { 'cache-control': 'no-store' }
+						}
+					);
+				} catch (cause) {
+					if (cause instanceof DomainError)
+						return Response.json({ message: cause.message }, { status: cause.status });
+					return Response.json(
+						{
+							message:
+								'Hasil rekonsiliasi belum terkonfirmasi. Muat ulang status sebelum mencoba lagi.'
+						},
+						{ status: 503 }
+					);
+				}
+			}
 			if (
 				input !== undefined &&
 				(!input ||

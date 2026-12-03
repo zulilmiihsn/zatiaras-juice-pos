@@ -1147,7 +1147,6 @@ try {
 			assert.equal(postDisable.status, 200, await postDisable.clone().text());
 			const ignoredReceipt = await postDisable.json();
 			assert.equal(ignoredReceipt.receiptId, pendingSale.sale.id);
-			await ownerShift('PATCH', { id: inventoryShift }, 'closed');
 			assert.deepEqual(await (await cashierPost(pendingSale)).json(), ignoredReceipt);
 			const projectedSale = () =>
 				db
@@ -1167,6 +1166,103 @@ try {
 					.first('n'),
 				1
 			);
+
+			const reconApi = '/api/pengaturan/stok/reconciliation';
+			const reconRequest = (path, method, body, caller = owner, token = csrfOwner) =>
+				caller.fetch(path, {
+					method,
+					headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+					body: JSON.stringify(body)
+				});
+			const created = await reconRequest(reconApi, 'POST', { branch });
+			assert.equal(created.status, 200, await created.clone().text());
+			const job = (await created.json()).data;
+			const jobPath = `${reconApi}/${job.id}`;
+			const finalize = (caller = owner, token = csrfOwner, target = branch) =>
+				reconRequest(
+					`${jobPath}/finalize`,
+					'POST',
+					{ branch: target, expected_policy_revision: job.expected_policy_revision },
+					caller,
+					token
+				);
+			assert.equal((await finalize()).status, 409, 'all counts must be supplied');
+			const counted = await reconRequest(`${jobPath}/items`, 'PUT', {
+				branch,
+				items: job.items.map((item) => ({
+					entity_type: item.entity_type,
+					entity_id: item.entity_id,
+					counted_quantity: item.entity_id === 'juice' ? 1 : 0
+				}))
+			});
+			assert.equal(counted.status, 200, await counted.clone().text());
+			assert.equal((await finalize(owner, '')).status, 403);
+			assert.equal((await finalize(browser, cashierToken)).status, 403);
+			assert.equal((await finalize(owner, csrfOwner, other)).status, 403);
+			assert.equal(
+				(await finalize()).status,
+				409,
+				'an open shift must block inventory replacement'
+			);
+			await ownerShift('PATCH', { id: inventoryShift }, 'closed');
+			const pending = async () =>
+				(await (await owner.fetch('/api/perangkat-kasir')).json()).pending;
+			const emptyBy = performance.now() + 75000;
+			while ((await pending()) !== 0 && performance.now() < emptyBy) await sleep(250);
+			assert.equal(await pending(), 0, 'closing shift must project before re-enabling');
+			await db
+				.prepare(
+					`CREATE TRIGGER fail_recount_projection BEFORE UPDATE ON stock_policy
+				WHEN NEW.mode = 'tracked' BEGIN SELECT RAISE(ABORT, 'FIXTURE_RECOUNT_FAILURE'); END`
+				)
+				.run();
+			try {
+				assert.equal((await finalize()).status, 503);
+				assert.equal((await (await owner.fetch(stockApi)).json()).data.mode, 'ignored');
+				assert.equal(await stockBalance(), 0);
+				assert.equal(await pending(), 1);
+				const blocked = await owner.fetch(control, {
+					method: 'POST',
+					headers: shiftHeaders,
+					body: JSON.stringify({ id: 'blocked-for-recount', openingCash: 0 })
+				});
+				assert.equal(blocked.status, 409);
+				assert.match((await blocked.json()).message, /Rekonsiliasi stok belum selesai/);
+			} finally {
+				await db.prepare('DROP TRIGGER fail_recount_projection').run();
+			}
+			for (const response of await Promise.all([finalize(), finalize()])) {
+				assert.equal(response.status, 200, await response.clone().text());
+				assert.equal((await response.json()).data.status, 'applied');
+			}
+			assert.equal((await (await owner.fetch(stockApi)).json()).data.mode, 'tracked');
+			assert.equal(await stockBalance(), 1);
+			assert.equal(
+				await db
+					.prepare(
+						'SELECT COUNT(*) AS n FROM produk_mutasi WHERE cabang_id = ? AND referensi_id = ?'
+					)
+					.bind(branch, job.id)
+					.first('n'),
+				1
+			);
+			const trackedShift = 'after-reconciliation-fixture';
+			await ownerShift('POST', { id: trackedShift, openingCash: 0 }, 'opened');
+			const saleAfterRecount = {
+				...pendingSale,
+				sale: { ...pendingSale.sale, id: 'after-recount-sale', shiftId: trackedShift }
+			};
+			assert.equal((await cashierPost(saleAfterRecount)).status, 200);
+			assert.equal(
+				(
+					await cashierPost({
+						...saleAfterRecount,
+						sale: { ...saleAfterRecount.sale, id: 'above-reconciled-stock' }
+					})
+				).status,
+				409
+			);
+			await ownerShift('PATCH', { id: trackedShift }, 'closed');
 		}
 		console.log(`branch-account-compiled: ${branch} login, struk, shift, D1 dan arsip R2 cocok`);
 	}

@@ -1,4 +1,4 @@
-import type { DurableObjectStorage } from '@cloudflare/workers-types';
+import type { DurableObjectStorage, DurableObjectTransaction } from '@cloudflare/workers-types';
 
 type Storage = Pick<DurableObjectStorage, 'transaction'>;
 export interface ProjectionTransaction extends Partial<
@@ -7,7 +7,9 @@ export interface ProjectionTransaction extends Partial<
 	get<T>(key: string): Promise<T | undefined>;
 	put<T>(key: string, value: T): Promise<void>;
 }
-type Kind = 'shift-opened' | 'sale-recorded' | 'shift-closed' | 'stock-policy-disabled';
+type Kind =
+	'shift-opened' | 'sale-recorded' | 'shift-closed' | 'stock-policy-disabled' | 'stock-reconciled';
+export const KIOSK_RECONCILIATION_PENDING = 'inventory:reconciliation-pending';
 
 /** This is a coordinator snapshot, not proof that the phones have emptied their local queues. */
 export async function readKioskProjectionStatus(tx: Pick<ProjectionTransaction, 'get'>) {
@@ -52,6 +54,7 @@ export async function enqueueKioskProjection(
 	await tx.put(`projection:event:${sequence}`, { sequence, kind, recordKey });
 	await tx.put('projection:tail', sequence);
 	if (alarmAt !== undefined) await armKioskProjection(tx, alarmAt);
+	return sequence;
 }
 
 export interface KioskProjectionEvent {
@@ -75,14 +78,19 @@ export async function peekKioskProjection(storage: Storage): Promise<KioskProjec
 }
 
 /** Only the projector may call this, after a confirmed, idempotent central commit. */
+export async function acknowledgeKioskProjectionTransaction(
+	tx: DurableObjectTransaction,
+	sequence: number
+) {
+	const ack = (await tx.get<number>('projection:ack')) ?? 0;
+	if (!Number.isSafeInteger(sequence) || sequence < 1) return false;
+	if (sequence <= ack) return true;
+	if (sequence !== ack + 1 || !(await tx.get(`projection:event:${sequence}`))) return false;
+	await tx.put('projection:ack', sequence);
+	await tx.delete(`projection:event:${sequence}`);
+	return true;
+}
+
 export async function acknowledgeKioskProjection(storage: Storage, sequence: number) {
-	return storage.transaction(async (tx) => {
-		const ack = (await tx.get<number>('projection:ack')) ?? 0;
-		if (!Number.isSafeInteger(sequence) || sequence < 1) return false;
-		if (sequence <= ack) return true;
-		if (sequence !== ack + 1 || !(await tx.get(`projection:event:${sequence}`))) return false;
-		await tx.put('projection:ack', sequence);
-		await tx.delete(`projection:event:${sequence}`);
-		return true;
-	});
+	return storage.transaction((tx) => acknowledgeKioskProjectionTransaction(tx, sequence));
 }

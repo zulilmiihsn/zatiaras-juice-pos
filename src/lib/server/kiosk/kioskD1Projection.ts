@@ -10,6 +10,10 @@ import type { CoordinatedSaleRecord } from '../checkout/coordinatedSale';
 import type { ClosedShift, OpenShift } from './coordinatedShift';
 import type { StockPolicyWrite } from '../stock/stockPolicy';
 import { projectKioskStockPolicy } from './kioskStockPolicy';
+import {
+	projectAndInstallKioskReconciliation,
+	type ReconciliationCommand
+} from './kioskStockReconciliation';
 
 /** Trusted outbox only: never accept a projection payload from a browser. */
 export async function projectKioskEvent(
@@ -66,6 +70,8 @@ export async function projectKioskEvent(
 		await projectKioskStockPolicy(db, branch, event.record as StockPolicyWrite);
 		return;
 	}
+	if (event.kind !== 'sale-recorded')
+		throw new Error('Event sinkronisasi stok memerlukan koordinator');
 	const sale = event.record as CoordinatedSaleRecord;
 	const shift = await db
 		.prepare('SELECT id FROM sesi_toko WHERE cabang_id=? AND id=? AND kiosk_managed=1')
@@ -111,6 +117,16 @@ export async function drainKioskProjection(
 	for (let processed = 0; processed < 3; processed++) {
 		const event = await peekKioskProjection(storage);
 		if (!event) return;
+		if (event.kind === 'stock-reconciled') {
+			await projectAndInstallKioskReconciliation(
+				storage,
+				getD1Database(platform.env, branch),
+				branch,
+				event.record as ReconciliationCommand,
+				event.sequence
+			);
+			continue;
+		}
 		await projectKioskEvent(platform, branch, event);
 		if (!(await acknowledgeKioskProjection(storage, event.sequence)))
 			throw new Error('Konfirmasi sinkronisasi kios tidak berurutan');
