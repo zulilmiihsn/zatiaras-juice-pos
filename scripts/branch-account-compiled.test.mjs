@@ -566,6 +566,34 @@ try {
 		const login = await loginTo(branch);
 		assert.equal(login.status, 200, `${branch}: login ${await login.clone().text()}`);
 		assert.deepEqual(await login.json(), { success: true, scope: 'operasional' });
+		const closedSession = await browser.fetch('/api/pos/kiosk');
+		assert.equal(closedSession.status, 200);
+		const closedCatalog = await closedSession.json();
+		assert.deepEqual(closedCatalog.shiftStatus, { state: 'closed' });
+		assert.ok(
+			closedCatalog.products.some((product) => product.id === 'juice'),
+			'Kasir harus bisa melihat katalog saat toko tutup'
+		);
+		const closedToken = (await (await browser.fetch('/api/csrf')).json()).token;
+		const closedCheckout = await browser.fetch('/api/pos/kiosk', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', 'x-csrf-token': closedToken },
+			body: JSON.stringify({
+				expectedBranch: branch,
+				expectedUserId: closedCatalog.userId,
+				sale: {
+					id: 'sale-while-closed',
+					shiftId: 'not-open',
+					payment: 'tunai',
+					cash: 10000,
+					lines: [
+						{ productId: 'juice', qty: 1, unitPrice: 10000, portion: 'reguler', addOnIds: [] }
+					]
+				}
+			})
+		});
+		assert.equal(closedCheckout.status, 409);
+		assert.match((await closedCheckout.json()).message, /Shift aktif sudah berubah/);
 		const forbidden = await browser.fetch('/api/perangkat-kasir');
 		// Operational-only kiosk sessions are rejected before normal owner role checks.
 		assert.equal(forbidden.status, 401);
