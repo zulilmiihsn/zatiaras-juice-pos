@@ -1,6 +1,7 @@
 import type { Handle } from '@sveltejs/kit';
 import { building, dev } from '$app/environment';
 import { getAuthSession, SESSION_COOKIE } from '$lib/server/sessionStore';
+import { getCashierScope } from '$lib/server/kiosk/kioskSession';
 import { dailyLimitResponse, isD1DailyLimit } from '$lib/server/d1DailyLimit';
 import { refreshSessionCookie } from '$lib/server/sessionRenewal';
 import {
@@ -36,7 +37,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 		const entry =
 			(event.request.method === 'GET' && ['/login', '/api/csrf'].includes(event.url.pathname)) ||
 			(event.request.method === 'POST' && event.url.pathname === '/api/veriflogin');
-		event.locals.authSession = entry ? null : await getAuthSession(event.platform, sessionId);
+		// POS requests validate the cashier capability on the coordinator, not on D1.
+		const cashierOnly =
+			['/api/pos/kiosk', '/operasional'].includes(event.url.pathname) &&
+			getCashierScope(event.cookies) !== null;
+		event.locals.authSession =
+			entry || cashierOnly ? null : await getAuthSession(event.platform, sessionId);
 	} catch (error) {
 		// Session lookup can exhaust D1 before checkout's route-level handler runs.
 		if (

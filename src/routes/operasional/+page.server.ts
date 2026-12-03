@@ -3,12 +3,11 @@ import type { Actions, PageServerLoad } from './$types';
 import {
 	closeKioskShift,
 	openKioskShift,
-	parseKioskSession,
+	getCashierScope,
 	readKioskSession
 } from '$lib/server/kiosk/kioskSession';
 import { acceptKioskSale } from '$lib/server/kiosk/kioskSale';
 import { DomainError } from '$lib/server/domainError';
-import { SESSION_COOKIE } from '$lib/server/sessionStore';
 
 function readExpectedShiftActor(form: FormData, branch: string) {
 	const expectedBranch = form.get('expectedBranch');
@@ -23,14 +22,14 @@ function readExpectedShiftActor(form: FormData, branch: string) {
 }
 export const load: PageServerLoad = async ({ cookies, platform, setHeaders }) => {
 	setHeaders({ 'Cache-Control': 'private, no-store' });
-	const scope = parseKioskSession(cookies.get(SESSION_COOKIE));
+	const scope = getCashierScope(cookies);
 	const user = scope && (await readKioskSession(platform, cookies, scope));
 	if (!user) redirect(303, '/login');
 	return { user, operationId: crypto.randomUUID() };
 };
 export const actions: Actions = {
 	sale: async ({ request, cookies, platform }) => {
-		const scope = parseKioskSession(cookies.get(SESSION_COOKIE));
+		const scope = getCashierScope(cookies);
 		if (!scope) redirect(303, '/login');
 		const fields = await request.formData();
 		const id = fields.get('id');
@@ -65,7 +64,7 @@ export const actions: Actions = {
 		}
 	},
 	close: async ({ request, cookies, platform }) => {
-		const scope = parseKioskSession(cookies.get(SESSION_COOKIE));
+		const scope = getCashierScope(cookies);
 		if (!scope) redirect(303, '/login');
 		const form = await request.formData();
 		const id = form.get('id');
@@ -89,7 +88,7 @@ export const actions: Actions = {
 		}
 	},
 	open: async ({ request, cookies, platform }) => {
-		const scope = parseKioskSession(cookies.get(SESSION_COOKIE));
+		const scope = getCashierScope(cookies);
 		if (!scope) redirect(303, '/login');
 		const form = await request.formData();
 		const actor = readExpectedShiftActor(form, scope.branch);

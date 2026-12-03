@@ -2,6 +2,7 @@ import type { RequestHandler } from '@sveltejs/kit';
 import { bodyErrorResponse, readJsonBody, RequestBodyError } from '$lib/server/requestBody';
 import { dev } from '$app/environment';
 import {
+	CASHIER_SESSION_COOKIE,
 	parseKioskSession,
 	openKioskSession,
 	readKioskSession
@@ -74,15 +75,25 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 			if (
 				session &&
 				(!kioskRequested ||
-					kiosk?.shiftStatus.state === 'closed' ||
-					kiosk?.shiftStatus.state === 'open')
+					(verified &&
+						kiosk?.branch === verified.branch &&
+						kiosk.userId === verified.profile.userId &&
+						(kiosk.shiftStatus.state === 'closed' || kiosk.shiftStatus.state === 'open')))
 			) {
-				cookies.set(
-					SESSION_COOKIE,
-					session.id,
-					sessionCookieOptions(!dev, session.expiresAt - Date.now())
-				);
+				const cashierCookie = sessionCookieOptions(!dev, session.expiresAt - Date.now());
 				setCsrfCookie(cookies, newCsrfToken(), !dev);
+				if (kioskRequested && result.sessionId && verified?.profile.role === 'kasir') {
+					// The verified D1 session retains ordinary cashier permissions. The companion
+					// capability is only used by the coordinator routes for checkout and shift.
+					cookies.set(SESSION_COOKIE, result.sessionId, sessionCookieOptions(!dev));
+					cookies.set(CASHIER_SESSION_COOKIE, session.id, cashierCookie);
+					return Response.json(
+						{ ...result.body, cashierPos: true },
+						{ headers: { 'Cache-Control': 'no-store' } }
+					);
+				}
+				cookies.delete(CASHIER_SESSION_COOKIE, { path: '/' });
+				cookies.set(SESSION_COOKIE, session.id, cashierCookie);
 				return Response.json(
 					{ success: true, scope: 'operasional' },
 					{ headers: { 'Cache-Control': 'no-store' } }
@@ -108,6 +119,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 		);
 
 	if (result.sessionId) {
+		cookies.delete(CASHIER_SESSION_COOKIE, { path: '/' });
 		cookies.set(SESSION_COOKIE, result.sessionId, sessionCookieOptions(!dev));
 		// A new session must not inherit a token minted for the previous user on this device.
 		// Issue the fresh token here (not delete) so concurrent first /api/csrf calls all reuse it.

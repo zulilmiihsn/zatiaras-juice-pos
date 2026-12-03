@@ -6,6 +6,7 @@ import { isKasirRole } from '$lib/utils/roles';
 import { getApiErrorMessage, reportApiFailure } from '$lib/utils/errorHandling';
 import {
 	clearOfflineSessionSnapshot,
+	markManagedCashierSession,
 	persistOfflineSessionSnapshot,
 	readOfflineSessionSnapshot
 } from './offlineSession';
@@ -104,9 +105,10 @@ export async function loginWithUsername(
 		// Only an explicit session transition invalidates concurrent validators, not a routine refresh.
 		clearOfflineSessionSnapshot();
 		persistOfflineSessionSnapshot(result.user, Number(result.session?.expiresAt));
+		if (result.cashierPos === true) markManagedCashierSession();
 		localStorage.setItem('selectedBranch', branch);
 		window.dispatchEvent(new CustomEvent('auth-session-refreshed'));
 	}
 
-	return result.user;
+	return { ...result.user, cashierPos: result.cashierPos === true };
 }

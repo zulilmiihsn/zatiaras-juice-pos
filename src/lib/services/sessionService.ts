@@ -39,10 +39,16 @@ export async function getSession(options?: {
 export async function hydrateSessionRole(options?: {
 	cache?: RequestCache;
 	shouldApply?: () => boolean;
+	acceptUser?: (user: Record<string, unknown>) => boolean;
 }): Promise<SessionPayload | null> {
 	try {
 		const session = await getSession({ cache: options?.cache });
-		if ((options?.shouldApply?.() ?? true) && session?.authenticated && session.user) {
+		if (
+			(options?.shouldApply?.() ?? true) &&
+			session?.authenticated &&
+			session.user &&
+			(options?.acceptUser?.(session.user) ?? true)
+		) {
 			const { setUserRole } = await import('$lib/stores/userRole.svelte');
 			setUserRole(String(session.user.role || ''), session.user);
 		}

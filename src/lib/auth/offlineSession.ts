@@ -1,9 +1,21 @@
 const SESSION_STORAGE_KEY = 'zatiaras_session';
 const SESSION_REVISION_KEY = 'zatiaras_session_revision';
+const CASHIER_COORDINATOR_REVISION_KEY = 'zatiaras_cashier_coordinator_revision';
 
 /** Shared across tabs; late validation/IndexedDB work must not resurrect a cleared session. */
 export function getOfflineSessionRevision(storage: StorageLike = localStorage): string | null {
 	return storage.getItem(SESSION_REVISION_KEY);
+}
+
+/** This marker blocks legacy checkout when a managed cashier cannot reach the coordinator. */
+export function markManagedCashierSession(storage: StorageLike = localStorage): void {
+	const revision = getOfflineSessionRevision(storage);
+	if (revision) storage.setItem(CASHIER_COORDINATOR_REVISION_KEY, revision);
+}
+
+export function hasManagedCashierSession(storage: StorageLike = localStorage): boolean {
+	const revision = getOfflineSessionRevision(storage);
+	return revision !== null && storage.getItem(CASHIER_COORDINATOR_REVISION_KEY) === revision;
 }
 
 interface StorageLike {

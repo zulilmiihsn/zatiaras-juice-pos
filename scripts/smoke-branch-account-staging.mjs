@@ -160,7 +160,9 @@ async function smoke({ pagesOrigin, pagesKey } = {}) {
 	const call = browser(pagesOrigin, pagesKey);
 	const session = await login(call, 'samarinda', id, password);
 	assert.equal(session.status, 200, 'Login Samarinda gagal; Berau tidak diubah');
-	assert.equal((await session.json()).scope, 'operasional');
+	const loginPayload = await session.json();
+	assert.equal(loginPayload.cashierPos, true);
+	assert.equal(loginPayload.user.role, 'kasir');
 	const action = async (name, fields, expected) => {
 		const result = await call(`/operasional?/${name}`, {
 			method: 'POST',

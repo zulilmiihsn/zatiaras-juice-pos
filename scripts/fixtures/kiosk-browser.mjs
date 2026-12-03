@@ -183,6 +183,29 @@ export async function exerciseKioskBrowser({
 			await loginFromBrowser(page, origin, { branch, username, password });
 			await expect(page).toHaveURL(/\/pos$/);
 			await expect(page.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
+			const report = () =>
+				page.getByRole('navigation', { name: 'Navigasi utama' }).getByRole('link', {
+					name: 'Laporan',
+					exact: true
+				});
+			if (outage) {
+				await expect(report()).toHaveCount(0);
+			} else {
+				await expect(report()).toBeVisible();
+				await page.reload();
+				await expect(report()).toBeVisible();
+				await page.route('**/api/pos/kiosk', (route) => route.abort('failed'));
+				await page.reload();
+				await expect(
+					page.getByText(/Sambungkan internet untuk memeriksa sesi kasir/)
+				).toBeVisible();
+				await expect(page.getByRole('main', { name: 'Kasir POS' })).toHaveCount(0);
+				await page.unroute('**/api/pos/kiosk');
+				await page.getByRole('button', { name: 'Coba lagi' }).click();
+				await expect(report()).toBeVisible();
+				await report().click();
+				await expect(page).toHaveURL(/\/laporan$/);
+			}
 			// Keep exercising the form URL loaded by older cashier tabs during a rollout.
 			await page.goto(origin + '/operasional');
 		};
@@ -356,9 +379,9 @@ export async function exerciseBranchOrigin({ backends, password, username, setQu
 						await page.getByLabel(/Modal awal/).fill('100000');
 						await page.getByLabel('PIN toko').fill('0000');
 						await page.getByRole('button', { name: 'Buka Toko', exact: true }).click();
-						await expect(page.getByRole('status')).toContainText(
-							'PIN buka toko belum terverifikasi'
-						);
+						await expect(
+							page.getByRole('main', { name: 'Kasir POS' }).getByRole('status')
+						).toContainText('PIN buka toko belum terverifikasi');
 						await page.getByLabel('PIN toko').fill('9876');
 						await page.getByRole('button', { name: 'Buka Toko', exact: true }).click();
 						await expect(page.locator('summary').filter({ hasText: 'Toko buka' })).toBeVisible();

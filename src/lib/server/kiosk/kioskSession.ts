@@ -1,6 +1,10 @@
 import { normalizeBranch, type BranchId } from '../branchResolver';
 import type { Cookies } from '@sveltejs/kit';
 import type { Product } from '$lib/types/product';
+import { parseSessionBranch } from '../authSessionReader';
+import { SESSION_COOKIE } from '../sessionStore';
+
+export const CASHIER_SESSION_COOKIE = 'zatiaras_pos_sid';
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/;
 export function parseKioskSession(id: string | undefined) {
@@ -11,6 +15,16 @@ export function parseKioskSession(id: string | undefined) {
 	} catch {
 		return null;
 	}
+}
+
+/** The cashier capability can accompany a same-branch web session, but never grants web access. */
+export function getCashierScope(cookies: Pick<Cookies, 'get'>) {
+	const main = cookies.get(SESSION_COOKIE);
+	const kiosk = parseKioskSession(main);
+	if (kiosk) return { ...kiosk, pairedWebSession: false };
+	const companion = parseKioskSession(cookies.get(CASHIER_SESSION_COOKIE));
+	if (!companion || parseSessionBranch(main) !== companion.branch) return null;
+	return { ...companion, pairedWebSession: true };
 }
 
 async function requestDevice(

@@ -2,26 +2,36 @@ import { error, json, type Cookies } from '@sveltejs/kit';
 import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { readJsonBody } from '$lib/server/requestBody';
 import { acceptKioskSale } from '$lib/server/kiosk/kioskSale';
-import { parseKioskSession, readKioskSession } from '$lib/server/kiosk/kioskSession';
-import { SESSION_COOKIE } from '$lib/server/sessionStore';
+import { getCashierScope, readKioskSession } from '$lib/server/kiosk/kioskSession';
+import { shouldRouteCentralLoginToKiosk } from '$lib/server/kiosk/kioskLoginPolicy';
 import type { RequestHandler } from './$types';
 
 const noStore = { 'Cache-Control': 'private, no-store' };
 
 function requireKioskScope(cookies: Cookies) {
-	const scope = parseKioskSession(cookies.get(SESSION_COOKIE));
+	const scope = getCashierScope(cookies);
 	if (!scope) error(401, 'Silakan masuk kembali sebagai kasir.');
 	return scope;
 }
 
-export const GET: RequestHandler = async ({ cookies, platform, setHeaders }) => {
+export const GET: RequestHandler = async ({ cookies, platform, locals, setHeaders }) => {
 	setHeaders(noStore);
-	const scope = requireKioskScope(cookies);
+	const scope = getCashierScope(cookies);
+	if (!scope) {
+		// An expired cashier capability must not silently fall back to the fenced D1 checkout.
+		if (await shouldRouteCentralLoginToKiosk(platform, locals.authSession))
+			error(409, 'Izin kasir telah berakhir. Masuk kembali untuk melanjutkan penjualan.');
+		error(401, 'Silakan masuk kembali sebagai kasir.');
+	}
 	const session = await readKioskSession(platform, cookies, scope).catch(() =>
 		error(503, 'Status kasir sementara tidak dapat diperiksa.')
 	);
-	if (!session) error(401, 'Sesi kasir telah berakhir.');
-	return json(session);
+	if (!session)
+		error(
+			scope.pairedWebSession ? 409 : 401,
+			'Izin kasir telah berakhir. Masuk kembali untuk melanjutkan penjualan.'
+		);
+	return json({ ...session, pairedWebSession: scope.pairedWebSession });
 };
 
 export const POST: RequestHandler = async ({ request, cookies, platform, setHeaders }) => {

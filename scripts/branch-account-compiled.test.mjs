@@ -565,7 +565,21 @@ try {
 		}
 		const login = await loginTo(branch);
 		assert.equal(login.status, 200, `${branch}: login ${await login.clone().text()}`);
-		assert.deepEqual(await login.json(), { success: true, scope: 'operasional' });
+		const loginPayload = await login.json();
+		if (!rolling) {
+			assert.equal(loginPayload.success, true);
+			assert.equal(loginPayload.cashierPos, true);
+			assert.equal(loginPayload.user.role, 'kasir');
+			const session = await browser.fetch('/api/session');
+			assert.equal(session.status, 200);
+			assert.equal((await session.json()).user.role, 'kasir');
+			assert.equal((await browser.fetch('/laporan')).status, 200);
+			const capability = browser.cookies.get('zatiaras_pos_sid');
+			assert.ok(capability);
+			browser.cookies.delete('zatiaras_pos_sid');
+			assert.equal((await browser.fetch('/api/pos/kiosk')).status, 409);
+			browser.cookies.set('zatiaras_pos_sid', capability);
+		} else assert.deepEqual(loginPayload, { success: true, scope: 'operasional' });
 		const closedSession = await browser.fetch('/api/pos/kiosk');
 		assert.equal(closedSession.status, 200);
 		const closedCatalog = await closedSession.json();
@@ -595,8 +609,7 @@ try {
 		assert.equal(closedCheckout.status, 409);
 		assert.match((await closedCheckout.json()).message, /Shift aktif sudah berubah/);
 		const forbidden = await browser.fetch('/api/perangkat-kasir');
-		// Operational-only kiosk sessions are rejected before normal owner role checks.
-		assert.equal(forbidden.status, 401);
+		assert.equal(forbidden.status, rolling ? 401 : 403);
 		await forbidden.body?.cancel();
 		const owner = browserCaller();
 		const ownerToken = (await (await owner.fetch('/api/csrf')).json()).token;

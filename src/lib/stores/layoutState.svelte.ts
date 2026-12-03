@@ -91,6 +91,10 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 	}
 
 	async function prefetchMenuData() {
+		// POS loads its own catalog; prefetching the web catalog here also wastes D1 quota
+		// for a cashier whose sales are handled by the coordinator.
+		const path = page.url.pathname;
+		if (path === '/pos' || path === '/pos/bayar') return;
 		if (hasPrefetchedMenu || !navigator.onLine || !canPrefetchPrivateData()) return;
 		hasPrefetchedMenu = true;
 		try {

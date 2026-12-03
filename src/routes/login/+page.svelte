@@ -82,7 +82,7 @@
 				branch,
 				new URLSearchParams(location.search).get('kiosk') === 'staging'
 			);
-			if (user?.scope === 'operasional') {
+			if (user?.scope === 'operasional' || user?.cashierPos) {
 				await goto('/pos');
 				return;
 			}

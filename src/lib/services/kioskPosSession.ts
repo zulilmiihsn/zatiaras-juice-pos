@@ -3,7 +3,9 @@ import type { createPosCart } from '$lib/stores/posCart.svelte';
 import type { AddOn, Category, Product } from '$lib/types/product';
 import type { readKioskSession } from '$lib/server/kiosk/kioskSession';
 
-export type KioskPosSession = NonNullable<Awaited<ReturnType<typeof readKioskSession>>>;
+export type KioskPosSession = NonNullable<Awaited<ReturnType<typeof readKioskSession>>> & {
+	pairedWebSession?: boolean;
+};
 
 const key = Symbol('kiosk-pos-session');
 
@@ -45,6 +47,8 @@ export async function fetchKioskPos(): Promise<KioskPosSession | null> {
 		signal: AbortSignal.timeout(8000)
 	});
 	if (response.status === 401) return null;
+	if (response.status === 409)
+		throw new Error('Izin kasir telah berakhir. Masuk kembali untuk melanjutkan penjualan.');
 	if (!response.ok) throw new Error('Status kasir sementara tidak dapat diperiksa.');
 	return (await response.json()) as KioskPosSession;
 }

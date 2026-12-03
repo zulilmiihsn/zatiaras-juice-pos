@@ -665,7 +665,12 @@ await test('POST /api/veriflogin mengembalikan Content-Type application/json dan
 			} as never);
 			assert.equal(healthyHubRes.status, 200);
 			assert.deepEqual(await healthyHubRes.json(), { success: true, scope: 'operasional' });
-			assert.ok(hubCookiesSet.some((c) => c[1] === `operasional:samarinda:${kioskSid}`));
+			assert.ok(
+				hubCookiesSet.some(
+					(c) => c[0] === 'zatiaras_sid' && c[1] === `operasional:samarinda:${kioskSid}`
+				)
+			);
+			assert.ok(hubCookiesSet.every((c) => c[0] !== 'zatiaras_pos_sid'));
 		} finally {
 			await close();
 		}
