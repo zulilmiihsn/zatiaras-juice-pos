@@ -196,7 +196,19 @@ export async function updateBranchStockPolicy(
 	input: StockPolicyWrite
 ): Promise<{ policy: StockPolicy; changed: boolean }> {
 	const db = getRawDb(platform, branch);
-	const result = await writeStockPolicy(db, branch, input);
+	const result = await writeStockPolicy(db, branch, input).catch((cause: unknown) => {
+		// The database fence also covers a cutover concurrent with this request.
+		let current = cause;
+		for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+			if (/\bKIOS_INVENTORY_FENCED\b/.test(current.message)) {
+				throw new StockPolicyConflictError(
+					'Pengaturan stok dikunci karena cabang ini memakai koordinator kasir. Mode stok belum bisa diubah dari halaman ini.'
+				);
+			}
+			current = current.cause;
+		}
+		throw cause;
+	});
 	if (result.changed) {
 		await Promise.all([
 			publish(platform, branch, 'stock_policy', 'update', { key: branch }),

@@ -51,6 +51,9 @@ Akun kasir masuk ke `/pos`; pemilik tetap masuk ke Beranda dan membuka `/pos` me
 PIN tetap mengikuti kebijakan cabang. Saat D1 sehat, kasir tetap memiliki sesi web biasa
 untuk navigasi dan Laporan sesuai izin; sesi kasir terpisah hanya dipakai untuk shift dan
 penjualan. Login melalui jalur cadangan saat kuota D1 habis tidak memberikan akses web.
+Pengaturan stok tidak bisa diubah lewat D1 setelah koordinator mengambil alih. Untuk uji
+checkout tanpa stok, siapkan cabang uji terisolasi dengan monitoring stok nonaktif sebelum
+aktivasi koordinator; jangan menonaktifkan pengaman inventaris di cabang aktif.
 Tab lama di `/operasional` tetap memakai koordinator yang sama. Jangan mengalihkan
 penjualan ke penulis D1 lama.
 

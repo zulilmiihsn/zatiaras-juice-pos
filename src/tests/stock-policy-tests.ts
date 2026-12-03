@@ -54,6 +54,7 @@ function event(
 			env: {
 				DB_SAMARINDA_GROUP: db,
 				DB_BALIKPAPAN_GROUP: db,
+				DB_BERAU_GROUP: db,
 				REALTIME_HUB: realtimeFail
 					? {
 							idFromName: () => 'id',
@@ -799,6 +800,30 @@ try {
 	} finally {
 		await checkoutHarness.close();
 	}
+
+	const berau = branchContext('berau');
+	const prior = await loadStockPolicy(db, berau);
+	assert.equal(prior.mode, 'tracked');
+	await db.prepare('INSERT INTO kiosk_shift_cutover (cabang_id) VALUES (?)').bind(berau).run();
+	await assert.rejects(
+		async () =>
+			PUT(
+				event(
+					'PUT',
+					'pemilik',
+					undefined,
+					{
+						branch: 'berau',
+						expected_revision: prior.revision,
+						mode: 'ignored'
+					},
+					'berau'
+				) as unknown as Parameters<typeof PUT>[0]
+			),
+		(cause: { status?: number; body?: { message?: string } }) =>
+			cause.status === 409 && /koordinator kasir/.test(cause.body?.message ?? '')
+	);
+	assert.deepEqual(await loadStockPolicy(db, berau), prior);
 
 	console.log('stock-policy-tests: policy, CAS, isolation, API validation, audit/realtime passed');
 } finally {
