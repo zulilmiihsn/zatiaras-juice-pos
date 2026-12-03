@@ -288,8 +288,10 @@ for (const viewport of [
 			.getByRole('link', { name: 'Kasir', exact: true })
 			.click();
 		await expect(page).toHaveURL(/\/pos$/);
+		const product = page.getByRole('button', { name: /(?:Pilih|Tambah) Es Teh UAT/ });
+		await expect(product).toBeVisible();
 		await prepareScrollableBackground(page);
-		await page.getByRole('button', { name: /(?:Pilih|Tambah) Es Teh UAT/ }).click();
+		await product.click();
 		const dialog = page.getByRole('dialog', { name: 'Es Teh UAT', exact: true });
 		await expect(dialog).toBeVisible();
 
