@@ -46,8 +46,10 @@ backup D1 penuh di Cloudflare dan pemulihan koordinator produksi belum tersertif
 
 Sesi perangkat kasir masuk ke `/pos` dan memakai koordinator cabang untuk buka/tutup shift
 serta penjualan. Gunakan status **Toko buka/tutup** di layar kasir untuk mengubah shift.
-PIN tetap mengikuti kebijakan cabang. Tab lama di `/operasional` tetap memakai koordinator
-sama. Jangan mengalihkan penjualan ke penulis D1 lama.
+PIN tetap mengikuti kebijakan cabang. Membuka `/operasional` kini mengarah ke `/pos`.
+Form dari tab lama yang masih terbuka tetap dapat dikirim ke koordinator dan menerima struk.
+Jangan hapus penerima form lama sebelum tab lama tidak dipakai. Jangan mengalihkan penjualan
+ke penulis D1 lama.
 
 Perangkat kasir harus bisa mencapai layanan kasir untuk menerima pembayaran. Jika respons
 terputus, buka **Periksa pembayaran** dan ulangi pembayaran yang sama; jangan buat penjualan

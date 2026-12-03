@@ -589,8 +589,13 @@ try {
 		assert.deepEqual(await statusResponse.json(), { shift: 'closed', pending: 0, paused: false });
 		assert.match(browser.cookies.get('__Host-zatiaras_branch'), new RegExp(`^${branch}\\.`));
 		const status = await browser.fetch('/operasional');
-		assert.equal(status.status, 200);
-		assert.match(await status.text(), new RegExp(`cabang ${branch}`));
+		if (status.status === 303) {
+			assert.equal(status.headers.get('location'), '/pos');
+		} else {
+			// The in-process Miniflare service binding can return the followed response.
+			assert.equal(status.status, 200);
+			assert.equal(await status.text(), await (await browser.fetch('/pos')).text());
+		}
 		const action = (name, values) =>
 			browser.fetch(`/operasional?/${name}`, { method: 'POST', body: new URLSearchParams(values) });
 		const shiftId = 'shift-fixture';
@@ -652,7 +657,31 @@ try {
 			assert.equal(response.status, 200, `${branch}: ${method} ${await response.clone().text()}`);
 			assert.deepEqual(await response.json(), { ok: true, status: expected });
 		};
+		const shiftApi = '/api/pos/kiosk';
+		const initialCashier = await browser.fetch(shiftApi);
+		assert.equal(initialCashier.status, 200);
+		const initialId = (await initialCashier.json()).userId;
+		const shiftToken = (await (await browser.fetch('/api/csrf')).json()).token;
+		const patchShift = (body, csrf = shiftToken) =>
+			browser.fetch(shiftApi, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+				body: JSON.stringify(body)
+			});
+		const cashierOpen = {
+			action: 'open',
+			id: 'cashier-open-check',
+			openingCash: 100000,
+			expectedBranch: branch,
+			expectedUserId: initialId,
+			...(pinRequired ? { pin: '6825' } : {})
+		};
+		assert.equal((await patchShift(cashierOpen, '')).status, 403);
+		assert.equal((await patchShift({ ...cashierOpen, expectedBranch: other })).status, 409);
+		assert.equal((await patchShift({ ...cashierOpen, expectedUserId: 'wrong-user' })).status, 401);
+		assert.deepEqual(await controlStatus(), beforeShift);
 		await ownerShift('POST', { id: shiftId, openingCash: 100000 }, 'opened');
+		assert.equal((await patchShift(cashierOpen)).status, 200);
 		await ownerShift('POST', { id: shiftId, openingCash: 100000 }, 'replayed');
 		assert.equal((await controlStatus()).shift.id, shiftId);
 		const readiness = '/internal/release/readiness';
@@ -693,6 +722,13 @@ try {
 		assert.equal(actionResult.type, 'success');
 		assert.match(actionResult.data, /receiptId/);
 		assert.match(actionResult.data, /sale-fixture/);
+		const nativeRetry = await browser.fetch('/operasional?/sale', {
+			method: 'POST',
+			headers: { accept: 'text/html' },
+			body: new URLSearchParams(saleValues)
+		});
+		assert.equal(nativeRetry.status, 200);
+		assert.match(await nativeRetry.text(), /Struk kios/);
 		const kioskApi = '/api/pos/kiosk';
 		assert.equal((await owner.fetch(kioskApi)).status, 401);
 		const kiosk = await browser.fetch(kioskApi);
@@ -763,9 +799,7 @@ try {
 				)
 				.bind(branch, passwordHash)
 				.run();
-			const oldEntrypoints = immutablePageAssets(
-				await (await browser.fetch('/operasional')).text()
-			);
+			const oldEntrypoints = immutablePageAssets(await (await browser.fetch('/pos')).text());
 			assert.ok(oldEntrypoints.every((path) => rolling.retained.has(path)));
 			const [candidateApp] = (
 				await readdir(resolve('.svelte-kit/cloudflare/_app/immutable/entry'))
@@ -807,9 +841,7 @@ try {
 			assert.ok(previousSession && newSession);
 			assert.notEqual(newSession, previousSession);
 			await nextLogin.body?.cancel();
-			const newEntrypoints = immutablePageAssets(
-				await (await newcomer.fetch('/operasional')).text()
-			);
+			const newEntrypoints = immutablePageAssets(await (await newcomer.fetch('/pos')).text());
 			assert.ok(newEntrypoints.includes(candidatePath));
 			const nextSale = { ...saleValues, id: 'sale-new-release' };
 			const submitNext = () =>

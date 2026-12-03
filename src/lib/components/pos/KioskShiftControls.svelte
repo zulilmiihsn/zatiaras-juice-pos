@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { deserialize } from '$app/forms';
+	import { fetchWithCsrfRetry } from '$lib/utils/csrf';
+	import { parseApiError } from '$lib/utils/errorHandling';
 	import { goto } from '$app/navigation';
 	import { logoutSession } from '$lib/services/sessionService';
 	import { readPendingKioskPayment } from '$lib/services/kioskPosPayment';
@@ -20,25 +21,23 @@
 			if (!navigator.onLine) throw new Error('Sambungkan internet untuk mengubah status toko.');
 			if (hasCart || readPendingKioskPayment(session))
 				throw new Error('Selesaikan keranjang dan pembayaran terlebih dahulu.');
-			const body = new FormData(event.currentTarget);
-			body.set('id', openShift?.id ?? (openId ??= crypto.randomUUID()));
-			body.set('expectedBranch', session.branch);
-			body.set('expectedUserId', session.userId);
-			const response = await fetch('/operasional?/' + (openShift ? 'close' : 'open'), {
-				method: 'POST',
-				headers: { accept: 'application/json', 'x-sveltekit-action': 'true' },
-				body,
+			const form = new FormData(event.currentTarget);
+			const response = await fetchWithCsrfRetry('/api/pos/kiosk', {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					action: openShift ? 'close' : 'open',
+					id: openShift?.id ?? (openId ??= crypto.randomUUID()),
+					openingCash: Number(form.get('openingCash')),
+					confirm: form.get('confirm') === 'yes',
+					pin: form.get('pin'),
+					expectedBranch: session.branch,
+					expectedUserId: session.userId
+				}),
 				signal: AbortSignal.timeout(12000)
 			});
-			const result = deserialize<{ message?: string }, { message?: string }>(await response.text());
-			if (result.type === 'success') {
-				window.location.reload();
-				return;
-			}
-			message =
-				result.type === 'failure'
-					? (result.data?.message ?? 'Status toko belum berubah.')
-					: 'Status toko belum terkonfirmasi. Periksa status sebelum mencoba lagi.';
+			if (response.ok) window.location.reload();
+			else message = await parseApiError(response, 'Status toko belum terkonfirmasi.');
 		} catch (error) {
 			message =
 				error instanceof Error && !(error instanceof TypeError) && error.name === 'Error'

@@ -183,14 +183,33 @@ export async function exerciseKioskBrowser({
 			await loginFromBrowser(page, origin, { branch, username, password });
 			await expect(page).toHaveURL(/\/pos$/);
 			await expect(page.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
-			// Keep exercising the form URL loaded by older cashier tabs during a rollout.
 			await page.goto(origin + '/operasional');
+			await expect(page).toHaveURL(origin + '/pos');
 		};
 		const pages = await Promise.all(
 			[0, 1].map(async () => {
 				const context = await browser.newContext({ serviceWorkers: 'block' });
 				await context.addInitScript(() => {
-					window.print = () => document.body.setAttribute('data-print-called', 'true');
+					// Stub the final Bluetooth transport, while exercising the real receipt builder.
+					localStorage.setItem(
+						'pos_printer_config',
+						JSON.stringify({ method: 'bluetooth', printMode: 'text' })
+					);
+					const characteristic = {
+						properties: { write: true },
+						writeValueWithResponse: async (bytes) => {
+							if (bytes.byteLength > 0) document.body.setAttribute('data-print-called', 'true');
+						}
+					};
+					const gatt = {
+						connected: true,
+						connect: async () => gatt,
+						getPrimaryService: async () => ({ getCharacteristics: async () => [characteristic] })
+					};
+					Object.defineProperty(navigator, 'bluetooth', {
+						configurable: true,
+						value: { requestDevice: async () => ({ name: 'Printer Uji', gatt }) }
+					});
 					// Run the optional layout work in this test rather than relying on browser idle timing.
 					window.requestIdleCallback = (run) =>
 						window.setTimeout(() => run({ didTimeout: true, timeRemaining: () => 0 }), 0);
@@ -203,7 +222,7 @@ export async function exerciseKioskBrowser({
 						catalogRequests.push(path);
 				});
 				await login(page);
-				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
+				await expect(page.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
 				await page.evaluate(() => window.dispatchEvent(new Event('online')));
 				await page.waitForLoadState('networkidle');
 				expect(catalogRequests, 'Login and scoped kiosk must not request the web catalog').toEqual(
@@ -213,7 +232,6 @@ export async function exerciseKioskBrowser({
 					({ name }) => name === `zatiaras_kiosk_${branch}`
 				);
 				expect(cookie?.httpOnly).toBe(true);
-				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
 				await page.getByRole('button', { name: 'Keluar', exact: true }).click();
 				await expect(page).toHaveURL(/\/login$/);
 				return page;
@@ -221,46 +239,49 @@ export async function exerciseKioskBrowser({
 		);
 		outage = true;
 		await Promise.all(pages.map(login));
+		const summary = (page, label) => page.locator('summary').filter({ hasText: label });
+		await summary(pages[0], 'Toko tutup').click();
 		await pages[0].getByLabel(/Modal awal/).fill('100000');
 		await pages[0].getByLabel('PIN toko').fill('9876');
 		const opened = pages[0].waitForResponse(
 			(response) =>
-				response.request().method() === 'POST' &&
-				new URL(response.url()).pathname === '/operasional'
+				response.request().method() === 'PATCH' &&
+				new URL(response.url()).pathname === '/api/pos/kiosk'
 		);
-		expect(
-			await pages[0]
-				.locator('form')
-				.first()
-				.evaluate((form) => ({ valid: form.checkValidity(), action: form.action }))
-		).toEqual({ valid: true, action: origin + '/operasional?/open' });
 		await pages[0].getByRole('button', { name: 'Buka Toko', exact: true }).click();
 		const openResponse = await opened;
 		expect(
 			openResponse.ok(),
 			`Open status ${openResponse.status()} ${errors.map((error) => String(error)).join('; ')}`
 		).toBe(true);
-		await expect(pages[0].getByText(/Kios sudah buka/)).toBeVisible();
+		await expect(summary(pages[0], 'Toko buka')).toBeVisible();
 		await pages[1].reload();
 		const orderNumbers = await Promise.all(
 			pages.map(async (page) => {
-				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
-				await page.getByLabel('Produk 1').selectOption('juice');
-				await page.getByLabel(/Uang diterima/).fill('12000');
-				await page.getByRole('button', { name: 'Catat Pembayaran' }).click();
-				const receipt = page.getByRole('region', { name: 'Struk kios' });
-				await expect(receipt).toContainText('Kembalian: Rp2.000');
-				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
+				await expect(summary(page, 'Toko buka')).toBeVisible();
+				await page.getByRole('button', { name: /(?:Pilih|Tambah) Jus/ }).click();
+				await page.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
+				await page.getByRole('button', { name: /^Bayar Rp/ }).click();
+				await page.getByLabel('Nama Pelanggan').fill('Pembeli uji');
+				await page.getByRole('button', { name: 'Tunai', exact: true }).click();
+				await page.getByRole('button', { name: 'Konfirmasi & Proses Transaksi' }).click();
+				await page.getByPlaceholder('0', { exact: true }).fill('12000');
+				await page.getByRole('button', { name: 'Selesai', exact: true }).click();
+				const receipt = page.getByRole('dialog', { name: 'Transaksi Berhasil' });
+				await expect(receipt).toContainText('Rp 2.000');
 				await receipt.getByRole('button', { name: 'Cetak Struk' }).click();
 				await expect(page.locator('body')).toHaveAttribute('data-print-called', 'true');
-				return (await receipt.getByText(/Nomor pesanan:/).textContent()).trim();
+				const number = await receipt.locator('[aria-label^="Nomor pesanan "]').textContent();
+				await receipt.getByRole('button', { name: 'Kembali ke Kasir' }).click();
+				return number.trim();
 			})
 		);
 		expect(new Set(orderNumbers).size).toBe(2);
-		await pages[1].getByRole('checkbox', { name: /menutup shift/ }).check();
+		await summary(pages[1], 'Toko buka').click();
+		await pages[1].getByRole('checkbox', { name: /Konfirmasi tutup shift/ }).check();
 		await pages[1].getByLabel('PIN toko').fill('9876');
 		await pages[1].getByRole('button', { name: 'Tutup Toko', exact: true }).click();
-		await expect(pages[1].getByText(/Shift ditutup/)).toBeVisible();
+		await expect(summary(pages[1], 'Toko tutup')).toBeVisible();
 		expect(errors).toEqual([]);
 	} finally {
 		try {

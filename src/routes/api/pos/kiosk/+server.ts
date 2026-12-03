@@ -2,6 +2,7 @@ import { error, json, type Cookies } from '@sveltejs/kit';
 import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { readJsonBody } from '$lib/server/requestBody';
 import { acceptKioskSale } from '$lib/server/kiosk/kioskSale';
+import { changeCashierShift } from '$lib/server/kiosk/cashierShift';
 import { parseKioskSession, readKioskSession } from '$lib/server/kiosk/kioskSession';
 import { SESSION_COOKIE } from '$lib/server/sessionStore';
 import type { RequestHandler } from './$types';
@@ -22,6 +23,18 @@ export const GET: RequestHandler = async ({ cookies, platform, setHeaders }) => 
 	);
 	if (!session) error(401, 'Sesi kasir telah berakhir.');
 	return json(session);
+};
+
+export const PATCH: RequestHandler = async ({ request, cookies, platform, setHeaders }) => {
+	setHeaders(noStore);
+	const scope = requireKioskScope(cookies);
+	try {
+		return json(
+			await changeCashierShift(platform, cookies, scope, await readJsonBody(request, 4096))
+		);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const POST: RequestHandler = async ({ request, cookies, platform, setHeaders }) => {
