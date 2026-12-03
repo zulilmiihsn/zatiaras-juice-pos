@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import {
 	AI_FALLBACK_MODELS,
 	AiGatewayError,
@@ -595,22 +596,34 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 // 30. Anggaran rantai non-stream: fallback berhenti saat anggaran habis.
 {
-	const { fetchImpl, calls } = scripted([
-		status(500),
-		(signal) => hang(signal),
-		(signal) => hang(signal)
-	]);
-	const started = Date.now();
-	const error = await callAiChat(
-		KEY,
-		URL,
-		MESSAGES,
-		{ ...BASE, fallbacks: ['test/fb-1:free', 'test/fb-2:free'], timeoutMs: 50, budgetMs: 30 },
-		fetchImpl
-	).catch((e) => e);
-	assert.equal(error?.code, 'UPSTREAM_TIMEOUT');
-	assert.equal(calls.length, 2);
-	assert.ok(Date.now() - started < 1000);
+	// SetTimeout and Date.now use different clocks on a real runner. Advance both to
+	// the same deadline so the assertion tests the budget, not sub-ms timer drift.
+	mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date('2026-01-01T00:00:00Z') });
+	try {
+		const fallbackStarted = Promise.withResolvers<void>();
+		const { fetchImpl, calls } = scripted([
+			status(500),
+			(signal) => {
+				fallbackStarted.resolve();
+				return hang(signal);
+			},
+			(signal) => hang(signal)
+		]);
+		const result = callAiChat(
+			KEY,
+			URL,
+			MESSAGES,
+			{ ...BASE, fallbacks: ['test/fb-1:free', 'test/fb-2:free'], timeoutMs: 50, budgetMs: 30 },
+			fetchImpl
+		).catch((e) => e);
+		await fallbackStarted.promise;
+		mock.timers.tick(30);
+		const error = await result;
+		assert.equal(error?.code, 'UPSTREAM_TIMEOUT');
+		assert.equal(calls.length, 2);
+	} finally {
+		mock.timers.reset();
+	}
 }
 
 // Budget AI pemilik Rp 0 — hanya model gratis, ditolak sebelum request keluar.
