@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
 	import { requireAuth } from '$lib/utils/authGuard';
+	import { isKasirRole } from '$lib/utils/roles';
 	import { createPosCart } from '$lib/stores/posCart.svelte';
 	import { hasManagedCashierSession } from '$lib/auth/offlineSession';
 	import { clearUserRole, userProfile } from '$lib/stores/userRole.svelte';
@@ -41,7 +42,7 @@
 					'branch' in user &&
 					user.branch === branch &&
 					'role' in user &&
-					user.role === 'kasir';
+					isKasirRole(user.role);
 				if (!kiosk.pairedWebSession || !matchesCashier(userProfile.value)) clearUserRole();
 				if (kiosk.pairedWebSession)
 					void hydrateSessionRole({ cache: 'no-store', acceptUser: matchesCashier });
