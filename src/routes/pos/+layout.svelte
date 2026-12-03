@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
 	import { requireAuth } from '$lib/utils/authGuard';
-	import { isKasirRole } from '$lib/utils/roles';
+	import { isKasirRole, isPemilikRole } from '$lib/utils/roles';
 	import { createPosCart } from '$lib/stores/posCart.svelte';
 	import { hasManagedCashierSession } from '$lib/auth/offlineSession';
 	import { clearUserRole, userProfile } from '$lib/stores/userRole.svelte';
@@ -34,7 +34,7 @@
 			}
 			if (kiosk) {
 				const { branch, userId, shiftStatus } = kiosk;
-				const matchesCashier = (user: unknown) =>
+				const matchesWebUser = (user: unknown) =>
 					typeof user === 'object' &&
 					user !== null &&
 					'id' in user &&
@@ -42,10 +42,10 @@
 					'branch' in user &&
 					user.branch === branch &&
 					'role' in user &&
-					isKasirRole(user.role);
-				if (!kiosk.pairedWebSession || !matchesCashier(userProfile.value)) clearUserRole();
+					(isKasirRole(user.role) || isPemilikRole(user.role));
+				if (!kiosk.pairedWebSession || !matchesWebUser(userProfile.value)) clearUserRole();
 				if (kiosk.pairedWebSession)
-					void hydrateSessionRole({ cache: 'no-store', acceptUser: matchesCashier });
+					void hydrateSessionRole({ cache: 'no-store', acceptUser: matchesWebUser });
 				cart = createPosCart(
 					`pos_kiosk_cart:${JSON.stringify([branch, userId, shiftStatus.state === 'open' ? shiftStatus.id : null])}`
 				);

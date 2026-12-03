@@ -219,25 +219,20 @@ test('aktivasi pilot menolak selain pemilik Balikpapan staging dan memerlukan ko
 	}
 });
 
-test('login pusat hanya mengalihkan kasir pada cabang pilot yang telah beralih', async () => {
-	const { shouldRouteCentralLoginToKiosk } = await import('../lib/server/kiosk/kioskLoginPolicy');
+test('kasir dan pemilik memakai jalur checkout cabang hanya setelah peralihan', async () => {
+	const { requiresCoordinatedCheckout } = await import('../lib/server/kiosk/kioskLoginPolicy');
 	const { db, close } = await createTestD1();
 	try {
 		const user = { role: 'kasir', branch: 'balikpapan' };
 		const platform = { env: { DB_BALIKPAPAN_GROUP: db, KIOSK_PRODUCTION_PILOT: 'balikpapan' } };
-		assert.equal(await shouldRouteCentralLoginToKiosk(platform, user), false);
+		assert.equal(await requiresCoordinatedCheckout(platform, user), false);
 		await db.prepare("INSERT INTO kiosk_shift_cutover(cabang_id) VALUES ('balikpapan')").run();
-		assert.equal(await shouldRouteCentralLoginToKiosk(platform, user), true);
+		assert.equal(await requiresCoordinatedCheckout(platform, user), true);
+		assert.equal(await requiresCoordinatedCheckout(platform, { ...user, role: 'pemilik' }), true);
+		assert.equal(await requiresCoordinatedCheckout(platform, { ...user, role: 'admin' }), false);
+		assert.equal(await requiresCoordinatedCheckout(platform, { ...user, branch: 'berau' }), false);
 		assert.equal(
-			await shouldRouteCentralLoginToKiosk(platform, { ...user, role: 'pemilik' }),
-			false
-		);
-		assert.equal(
-			await shouldRouteCentralLoginToKiosk(platform, { ...user, branch: 'berau' }),
-			false
-		);
-		assert.equal(
-			await shouldRouteCentralLoginToKiosk({ env: { DB_BALIKPAPAN_GROUP: db } }, user),
+			await requiresCoordinatedCheckout({ env: { DB_BALIKPAPAN_GROUP: db } }, user),
 			false
 		);
 		const quota = {
@@ -250,9 +245,9 @@ test('login pusat hanya mengalihkan kasir pada cabang pilot yang telah beralih',
 				} as unknown as typeof db
 			}
 		};
-		assert.equal(await shouldRouteCentralLoginToKiosk(quota, user), true);
+		assert.equal(await requiresCoordinatedCheckout(quota, user), true);
 		await db.prepare("DELETE FROM kiosk_shift_cutover WHERE cabang_id='balikpapan'").run();
-		assert.equal(await shouldRouteCentralLoginToKiosk(platform, user), false);
+		assert.equal(await requiresCoordinatedCheckout(platform, user), false);
 	} finally {
 		await close();
 	}

@@ -3,7 +3,7 @@ import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { readJsonBody } from '$lib/server/requestBody';
 import { acceptKioskSale } from '$lib/server/kiosk/kioskSale';
 import { getCashierScope, readKioskSession } from '$lib/server/kiosk/kioskSession';
-import { shouldRouteCentralLoginToKiosk } from '$lib/server/kiosk/kioskLoginPolicy';
+import { requiresCoordinatedCheckout } from '$lib/server/kiosk/kioskLoginPolicy';
 import type { RequestHandler } from './$types';
 
 const noStore = { 'Cache-Control': 'private, no-store' };
@@ -19,7 +19,7 @@ export const GET: RequestHandler = async ({ cookies, platform, locals, setHeader
 	const scope = getCashierScope(cookies);
 	if (!scope) {
 		// An expired cashier capability must not silently fall back to the fenced D1 checkout.
-		if (await shouldRouteCentralLoginToKiosk(platform, locals.authSession))
+		if (await requiresCoordinatedCheckout(platform, locals.authSession))
 			error(409, 'Izin kasir telah berakhir. Masuk kembali untuk melanjutkan penjualan.');
 		error(401, 'Silakan masuk kembali sebagai kasir.');
 	}

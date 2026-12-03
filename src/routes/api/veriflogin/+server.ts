@@ -10,7 +10,7 @@ import {
 import { enrollVerifiedKioskDevice } from '$lib/server/kiosk/enrollCashierDevice';
 import {
 	kioskPilotEnvironment,
-	shouldRouteCentralLoginToKiosk
+	requiresCoordinatedCheckout
 } from '$lib/server/kiosk/kioskLoginPolicy';
 import { attemptLogin } from '$lib/server/services/authService';
 import { newCsrfToken, setCsrfCookie } from '$lib/server/csrfPolicy';
@@ -65,7 +65,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 		body.stagingKiosk === true;
 	const kioskRequested =
 		Boolean(result.sessionId) &&
-		(stagingRequested || (await shouldRouteCentralLoginToKiosk(platform, result.body.user)));
+		(stagingRequested || (await requiresCoordinatedCheckout(platform, result.body.user)));
 	if (result.headers?.['x-kiosk-login'] === 'd1-daily-limit' || kioskRequested) {
 		try {
 			const session = await openKioskSession(platform, cookies, body);
@@ -82,7 +82,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 			) {
 				const cashierCookie = sessionCookieOptions(!dev, session.expiresAt - Date.now());
 				setCsrfCookie(cookies, newCsrfToken(), !dev);
-				if (kioskRequested && result.sessionId && verified?.profile.role === 'kasir') {
+				if (kioskRequested && result.sessionId) {
 					// The verified D1 session retains ordinary cashier permissions. The companion
 					// capability is only used by the coordinator routes for checkout and shift.
 					cookies.set(SESSION_COOKIE, result.sessionId, sessionCookieOptions(!dev));
@@ -108,7 +108,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 		}
 	}
 
-	if (kioskRequested)
+	if (kioskRequested && verified?.profile.role !== 'pemilik')
 		return Response.json(
 			{
 				success: false,
@@ -128,7 +128,10 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 
 	const headers = new Headers(result.headers);
 	headers.set('Content-Type', 'application/json');
-	return new Response(JSON.stringify(result.body), {
+	// An owner can still open the dashboard if checkout is unavailable; POS fails closed.
+	const bodyWithCheckoutPolicy =
+		kioskRequested && result.sessionId ? { ...result.body, cashierPos: true } : result.body;
+	return new Response(JSON.stringify(bodyWithCheckoutPolicy), {
 		status: result.status,
 		headers
 	});

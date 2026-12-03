@@ -14,9 +14,8 @@ export function kioskPilotEnvironment(
 	return staging === production ? null : staging ? 'staging' : 'production';
 }
 
-/** Only a successfully authenticated cashier on the configured branch can be redirected
- * away from normal login. An owner retains central access while D1 is healthy. */
-export async function shouldRouteCentralLoginToKiosk(
+/** A verified owner or cashier uses the coordinator for sales on a managed branch. */
+export async function requiresCoordinatedCheckout(
 	platform: App.Platform | undefined,
 	user: unknown
 ): Promise<boolean> {
@@ -24,7 +23,7 @@ export async function shouldRouteCentralLoginToKiosk(
 		!user ||
 		typeof user !== 'object' ||
 		!('role' in user) ||
-		user.role !== 'kasir' ||
+		(user.role !== 'kasir' && user.role !== 'pemilik') ||
 		!('branch' in user)
 	)
 		return false;

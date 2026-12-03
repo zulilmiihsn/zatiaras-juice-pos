@@ -619,7 +619,9 @@ try {
 			body: JSON.stringify({ branch, username: 'pemilik', password })
 		});
 		assert.equal(ownerLogin.status, 200);
-		await ownerLogin.body?.cancel();
+		const ownerPayload = await ownerLogin.json();
+		assert.equal(ownerPayload.user.role, 'pemilik');
+		if (!rolling) assert.equal(ownerPayload.cashierPos, true);
 		const other = branches.find((target) => target !== branch);
 		const foreign = await owner.fetch(`/api/perangkat-kasir?branch=${other}`);
 		assert.equal(foreign.status, 403);
@@ -735,7 +737,8 @@ try {
 		assert.match(actionResult.data, /receiptId/);
 		assert.match(actionResult.data, /sale-fixture/);
 		const kioskApi = '/api/pos/kiosk';
-		assert.equal((await owner.fetch(kioskApi)).status, 401);
+		const ownerKiosk = await owner.fetch(kioskApi);
+		assert.equal(ownerKiosk.status, rolling ? 401 : 200);
 		const kiosk = await browser.fetch(kioskApi);
 		assert.equal(kiosk.status, 200);
 		assert.equal(kiosk.headers.get('cache-control'), 'private, no-store');
@@ -773,6 +776,32 @@ try {
 			409
 		);
 		let saleCount = 1;
+		if (!rolling) {
+			const ownerScope = await ownerKiosk.json();
+			assert.equal(ownerScope.branch, branch);
+			assert.equal(ownerScope.shiftStatus.id, shiftId);
+			assert.notEqual(ownerScope.userId, userId);
+			assert.equal(ownerScope.userId, ownerPayload.user.id);
+			const ownerSale = {
+				...requestBody,
+				expectedUserId: ownerScope.userId,
+				sale: { ...requestBody.sale, id: 'owner-sale-fixture' }
+			};
+			assert.equal((await cashierPost(ownerSale)).status, 401);
+			const submitOwnerSale = () =>
+				owner.fetch(kioskApi, {
+					method: 'POST',
+					headers: shiftHeaders,
+					body: JSON.stringify(ownerSale)
+				});
+			const performed = await submitOwnerSale();
+			assert.equal(performed.status, 200, await performed.clone().text());
+			const receipt = await performed.json();
+			assert.equal(receipt.receiptId, ownerSale.sale.id);
+			assert.equal(receipt.receipt.total_amount, 10000);
+			assert.deepEqual(await (await submitOwnerSale()).json(), receipt);
+			saleCount++;
+		}
 		let nonCashSales = 0;
 		if (branch === 'berau') {
 			const qris = {
@@ -952,10 +981,12 @@ try {
 				readLedger(rollback),
 				readLedger(source)
 			]);
-			assert.equal(original.results.length, 1);
-			assert.equal(original.results[0].nominal, 10000);
-			assert.ok(original.results[0].receipt_snapshot);
-			assert.ok(original.results[0].nomor_harian > 0);
+			assert.equal(original.results.length, saleCount);
+			for (const saleRow of original.results) {
+				assert.equal(saleRow.nominal, 10000);
+				assert.ok(saleRow.receipt_snapshot);
+				assert.ok(saleRow.nomor_harian > 0);
+			}
 			assert.deepEqual(restored.results, original.results);
 			assert.deepEqual(legacy.results, []);
 			// Reopen only the verified rollback copy. Both other local D1s remain fenced.

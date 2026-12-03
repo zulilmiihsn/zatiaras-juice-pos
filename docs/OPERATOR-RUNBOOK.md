@@ -44,8 +44,9 @@ backup D1 penuh di Cloudflare dan pemulihan koordinator produksi belum tersertif
 
 ### Kasir di `/pos`
 
-Sesi perangkat kasir masuk ke `/pos` dan memakai koordinator cabang untuk buka/tutup shift
-serta penjualan. Gunakan status **Toko buka/tutup** di layar kasir untuk mengubah shift.
+Akun kasir masuk ke `/pos`; pemilik tetap masuk ke Beranda dan membuka `/pos` melalui menu
+**Kasir**. Keduanya memakai koordinator cabang untuk shift dan penjualan. Gunakan status
+**Toko buka/tutup** di layar kasir untuk mengubah shift.
 PIN tetap mengikuti kebijakan cabang. Saat D1 sehat, kasir tetap memiliki sesi web biasa
 untuk navigasi dan Laporan sesuai izin; sesi kasir terpisah hanya dipakai untuk shift dan
 penjualan. Login melalui jalur cadangan saat kuota D1 habis tidak memberikan akses web.
