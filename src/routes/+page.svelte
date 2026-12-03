@@ -24,6 +24,7 @@
 		readActiveShift,
 		getSesiSummary,
 		readOwnerShiftControl,
+		readCashierShiftControl,
 		coordinatedCashSummary
 	} from '$lib/services/sesiTokoService';
 	import { transactionService } from '$lib/services/transactionService';
@@ -99,7 +100,9 @@
 	async function readShift(isCurrent: () => boolean): Promise<boolean> {
 		const control = isPemilikRole(currentUserRole)
 			? await readOwnerShiftControl()
-			: { source: 'd1' as const };
+			: isKasirRole(currentUserRole)
+				? await readCashierShiftControl()
+				: { source: 'd1' as const };
 		if (!isCurrent()) return false;
 		if (!control) {
 			statusTokoDiketahui = false;

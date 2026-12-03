@@ -2,6 +2,7 @@ import { error, json, type Cookies } from '@sveltejs/kit';
 import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { readJsonBody } from '$lib/server/requestBody';
 import { acceptKioskSale } from '$lib/server/kiosk/kioskSale';
+import { changeCashierShift } from '$lib/server/kiosk/cashierShift';
 import { getCashierScope, readKioskSession } from '$lib/server/kiosk/kioskSession';
 import { requiresCoordinatedCheckout } from '$lib/server/kiosk/kioskLoginPolicy';
 import type { RequestHandler } from './$types';
@@ -14,7 +15,7 @@ function requireKioskScope(cookies: Cookies) {
 	return scope;
 }
 
-export const GET: RequestHandler = async ({ cookies, platform, locals, setHeaders }) => {
+export const GET: RequestHandler = async ({ url, cookies, platform, locals, setHeaders }) => {
 	setHeaders(noStore);
 	const scope = getCashierScope(cookies);
 	if (!scope) {
@@ -23,7 +24,8 @@ export const GET: RequestHandler = async ({ cookies, platform, locals, setHeader
 			error(409, 'Izin kasir telah berakhir. Masuk kembali untuk melanjutkan penjualan.');
 		error(401, 'Silakan masuk kembali sebagai kasir.');
 	}
-	const session = await readKioskSession(platform, cookies, scope).catch(() =>
+	const statusOnly = url.searchParams.get('shift') === '1';
+	const session = await readKioskSession(platform, cookies, scope, statusOnly).catch(() =>
 		error(503, 'Status kasir sementara tidak dapat diperiksa.')
 	);
 	if (!session)
@@ -31,7 +33,29 @@ export const GET: RequestHandler = async ({ cookies, platform, locals, setHeader
 			scope.pairedWebSession ? 409 : 401,
 			'Izin kasir telah berakhir. Masuk kembali untuk melanjutkan penjualan.'
 		);
+	if (statusOnly) {
+		if (session.shiftStatus.state === 'unknown')
+			error(503, 'Status kasir sementara tidak dapat diperiksa.');
+		return json({
+			source: 'kiosk',
+			shift: session.shiftStatus,
+			pinRequired: session.pinRequired,
+			cashierIdentity: { branch: session.branch, userId: session.userId }
+		});
+	}
 	return json({ ...session, pairedWebSession: scope.pairedWebSession });
+};
+
+export const PATCH: RequestHandler = async ({ request, cookies, platform, setHeaders }) => {
+	setHeaders(noStore);
+	const scope = requireKioskScope(cookies);
+	try {
+		return json(
+			await changeCashierShift(platform, cookies, scope, await readJsonBody(request, 4096))
+		);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const POST: RequestHandler = async ({ request, cookies, platform, setHeaders }) => {

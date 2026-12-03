@@ -24,11 +24,13 @@ interface Payment {
 	}>;
 }
 
-function pendingKey(session: KioskPosSession) {
+type CashierIdentity = Pick<KioskPosSession, 'branch' | 'userId'>;
+
+function pendingKey(session: CashierIdentity) {
 	return 'pos_kiosk_pending:' + JSON.stringify([session.branch, session.userId]);
 }
 
-export function readPendingKioskPayment(session: KioskPosSession): Payment | null {
+export function readPendingKioskPayment(session: CashierIdentity): Payment | null {
 	const raw = localStorage.getItem(pendingKey(session));
 	return raw ? (JSON.parse(raw) as Payment) : null;
 }

@@ -6,7 +6,7 @@ import { consumeRateLimit } from '../rateLimit';
 import { DomainError } from '../domainError';
 import type { StoreShiftControl } from '$lib/types/store';
 
-const shiftIdPattern = /^[\w-]{1,128}$/;
+import { decodeKioskShift, isNonNegativeInteger, shiftIdPattern } from './kioskShiftStatus';
 const unavailable = () =>
 	new DomainError(
 		503,
@@ -53,47 +53,15 @@ async function requestCoordinator(
 	throw unavailable();
 }
 
-const isNonNegativeInteger = (value: unknown): value is number =>
-	typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
 export async function getOwnerShiftControl(
 	platform: App.Platform | undefined,
 	branch: BranchContext
 ): Promise<StoreShiftControl> {
 	if (!(await hasKioskFence(platform, branch))) return { source: 'd1' };
-	const { shift, pinRequired } = await requestCoordinator(platform, branch, 'status');
-	if (!isObject(shift) || typeof pinRequired !== 'boolean') throw unavailable();
-	const { state, id, openingCash, salesSummary } = shift;
-	if (state === 'closed' || state === 'uninitialized' || state === 'policy-blocked')
-		return { source: 'kiosk', pinRequired, shift: { state } };
-	if (
-		state !== 'open' ||
-		typeof id !== 'string' ||
-		!shiftIdPattern.test(id) ||
-		!isNonNegativeInteger(openingCash) ||
-		!isObject(salesSummary)
-	)
-		throw unavailable();
-	const { cashSales, nonCashSales, expectedCash, saleCount } = salesSummary;
-	if (
-		!isNonNegativeInteger(cashSales) ||
-		!isNonNegativeInteger(nonCashSales) ||
-		!isNonNegativeInteger(expectedCash) ||
-		!isNonNegativeInteger(saleCount) ||
-		!Number.isSafeInteger(cashSales + nonCashSales) ||
-		expectedCash !== openingCash + cashSales
-	)
-		throw unavailable();
-	return {
-		source: 'kiosk',
-		pinRequired,
-		shift: {
-			state,
-			id,
-			openingCash,
-			salesSummary: { cashSales, nonCashSales, expectedCash, saleCount }
-		}
-	};
+	const result = await requestCoordinator(platform, branch, 'status');
+	const shift = decodeKioskShift(result.shift);
+	if (!shift || typeof result.pinRequired !== 'boolean') throw unavailable();
+	return { source: 'kiosk', pinRequired: result.pinRequired, shift };
 }
 
 export async function recoverOwnerShiftPin(

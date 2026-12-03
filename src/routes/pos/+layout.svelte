@@ -8,6 +8,7 @@
 	import { hydrateSessionRole } from '$lib/services/sessionService';
 	import {
 		fetchKioskPos,
+		kioskPosCartKey,
 		provideKioskPos,
 		type KioskPosSession
 	} from '$lib/services/kioskPosSession';
@@ -47,7 +48,7 @@
 				if (kiosk.pairedWebSession)
 					void hydrateSessionRole({ cache: 'no-store', acceptUser: matchesWebUser });
 				cart = createPosCart(
-					`pos_kiosk_cart:${JSON.stringify([branch, userId, shiftStatus.state === 'open' ? shiftStatus.id : null])}`
+					kioskPosCartKey(branch, userId, shiftStatus.state === 'open' ? shiftStatus.id : null)
 				);
 			}
 			if (!kiosk && hasManagedCashierSession())

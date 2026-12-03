@@ -19,6 +19,10 @@ export function getKioskPos() {
 	return getContext<() => KioskPosContext | null>(key)?.() ?? null;
 }
 
+export function kioskPosCartKey(branch: string, userId: string, shiftId: string | null) {
+	return `pos_kiosk_cart:${JSON.stringify([branch, userId, shiftId])}`;
+}
+
 export function kioskDisplayCatalog(rows: KioskPosSession['products']) {
 	const categories = new Map<string | number, Category>();
 	const addOns = new Map<string | number, AddOn>();

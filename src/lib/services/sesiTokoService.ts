@@ -146,6 +146,23 @@ export async function readOwnerShiftControl(): Promise<StoreShiftControl | undef
 	}
 }
 
+export async function readCashierShiftControl(): Promise<StoreShiftControl | undefined> {
+	const epoch = selectedBranch.contextEpoch;
+	try {
+		const response = await fetch('/api/pos/kiosk?shift=1', { cache: 'no-store' });
+		if (epoch !== selectedBranch.contextEpoch) return undefined;
+		if (response.status === 401) return { source: 'd1' };
+		if (!response.ok) return undefined;
+		const control = (await response.json()) as KioskShiftControl;
+		if (epoch !== selectedBranch.contextEpoch) return undefined;
+		if (control.source !== 'kiosk' || control.cashierIdentity?.branch !== selectedBranch.value)
+			return undefined;
+		return control;
+	} catch {
+		return undefined;
+	}
+}
+
 async function assertShiftResponse(response: Response, fallback: string) {
 	if (response.ok) return;
 	const detail = await response.json().catch(() => null);
@@ -164,6 +181,28 @@ export async function changeOwnerShift(
 		method: action === 'open' ? 'POST' : 'PATCH',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(input)
+	});
+	await assertShiftResponse(
+		response,
+		action === 'open' ? 'Gagal membuka toko' : 'Gagal menutup toko'
+	);
+}
+
+export async function changeCashierShift(
+	cashier: NonNullable<KioskShiftControl['cashierIdentity']>,
+	action: 'open' | 'close',
+	input: { id: string; openingCash?: number; pin?: string }
+): Promise<void> {
+	const response = await fetchWithCsrfRetry('/api/pos/kiosk', {
+		method: 'PATCH',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			...input,
+			action,
+			confirm: action === 'close',
+			expectedBranch: cashier.branch,
+			expectedUserId: cashier.userId
+		})
 	});
 	await assertShiftResponse(
 		response,

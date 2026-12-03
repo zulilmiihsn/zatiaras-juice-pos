@@ -51,6 +51,10 @@ function loadCartFromStorage(scopedKey?: string): CartItem[] {
 	return [];
 }
 
+export function hasScopedCart(scopedKey: string): boolean {
+	return loadCartFromStorage(scopedKey).length > 0;
+}
+
 export function createPosCart(scopedKey?: string) {
 	let cart = $state<CartItem[]>(loadCartFromStorage(scopedKey));
 

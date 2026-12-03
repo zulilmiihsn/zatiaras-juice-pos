@@ -16,6 +16,7 @@ export interface TokoSession {
 
 export interface KioskShiftControl {
 	source: 'kiosk';
+	cashierIdentity?: { branch: string; userId: string };
 	pinRequired: boolean;
 	shift:
 		| { state: 'closed' | 'uninitialized' | 'policy-blocked' }

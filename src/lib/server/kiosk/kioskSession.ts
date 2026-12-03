@@ -3,6 +3,7 @@ import type { Cookies } from '@sveltejs/kit';
 import type { Product } from '$lib/types/product';
 import { parseSessionBranch } from '../authSessionReader';
 import { SESSION_COOKIE } from '../sessionStore';
+import { decodeKioskShift } from './kioskShiftStatus';
 
 export const CASHIER_SESSION_COOKIE = 'zatiaras_pos_sid';
 
@@ -81,35 +82,15 @@ export async function openKioskSession(
 	return { id: `operasional:${branch}:${result.sid}`, expiresAt: result.expiresAt };
 }
 
-function decodeShiftStatus(value: unknown) {
-	if (typeof value === 'object' && value !== null && 'state' in value) {
-		if (
-			value.state === 'open' &&
-			'id' in value &&
-			typeof value.id === 'string' &&
-			'openingCash' in value &&
-			typeof value.openingCash === 'number' &&
-			Number.isSafeInteger(value.openingCash) &&
-			value.openingCash >= 0
-		)
-			return { state: 'open', id: value.id, openingCash: value.openingCash } as const;
-		if (
-			value.state === 'closed' ||
-			value.state === 'policy-blocked' ||
-			value.state === 'uninitialized'
-		)
-			return { state: value.state } as const;
-	}
-	return { state: 'unknown' } as const;
-}
-
 export async function readKioskSession(
 	platform: App.Platform | undefined,
 	cookies: Pick<Cookies, 'get'>,
-	session: NonNullable<ReturnType<typeof parseKioskSession>>
+	session: NonNullable<ReturnType<typeof parseKioskSession>>,
+	statusOnly = false
 ) {
 	const data = await requestDevice(platform, session.branch, cookies, 'session', {
-		sid: session.sid
+		sid: session.sid,
+		statusOnly
 	});
 	if (
 		data?.ok !== true ||
@@ -126,7 +107,7 @@ export async function readKioskSession(
 		branch: session.branch,
 		expiresAt: data.expiresAt,
 		scope: 'operasional' as const,
-		shiftStatus: decodeShiftStatus(data.shiftStatus),
+		shiftStatus: decodeKioskShift(data.shiftStatus) ?? { state: 'unknown' as const },
 		products: decodeKioskProducts(data.products),
 		pinRequired: data.pinRequired === true
 	};

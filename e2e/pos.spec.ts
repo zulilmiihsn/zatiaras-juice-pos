@@ -390,6 +390,8 @@ test('scoped cashier POS retries the exact payment after reloading', async ({ pa
 		});
 	});
 	await page.goto('/pos');
+	await expect(page.getByRole('main', { name: 'Kasir POS' })).toBeVisible({ timeout: 30000 });
+	await expect(page.getByRole('link', { name: 'Periksa pembayaran' })).toHaveCount(0);
 	await page.getByRole('button', { name: /(?:Pilih|Tambah) Jus Uji/ }).click();
 	await page.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
 	await page.getByRole('button', { name: /^Buka keranjang pesanan/ }).click();
@@ -404,6 +406,9 @@ test('scoped cashier POS retries the exact payment after reloading', async ({ pa
 		page.getByText('Status pembayaran belum terkonfirmasi. Jangan buat transaksi baru.')
 	).toBeVisible();
 	await page.reload();
+	await expect(page.getByRole('button', { name: 'Ulangi pembayaran yang sama' })).toBeVisible();
+	await page.goto('/pos');
+	await page.getByRole('link', { name: 'Periksa pembayaran' }).click();
 	await page.getByRole('button', { name: 'Ulangi pembayaran yang sama' }).click();
 	await expect(page.getByText('Transaksi Berhasil!', { exact: true })).toBeVisible();
 	expect(attempts).toBe(2);

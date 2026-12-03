@@ -375,16 +375,27 @@ export async function exerciseBranchOrigin({ backends, password, username, setQu
 						const page = await context.newPage();
 						await loginFromBrowser(page, origin, { branch, username, password });
 						await expect(page).toHaveURL(origin + '/pos');
-						await page.locator('summary').filter({ hasText: 'Toko tutup' }).click();
-						await page.getByLabel(/Modal awal/).fill('100000');
-						await page.getByLabel('PIN toko').fill('0000');
-						await page.getByRole('button', { name: 'Buka Toko', exact: true }).click();
-						await expect(
-							page.getByRole('main', { name: 'Kasir POS' }).getByRole('status')
-						).toContainText('PIN buka toko belum terverifikasi');
-						await page.getByLabel('PIN toko').fill('9876');
-						await page.getByRole('button', { name: 'Buka Toko', exact: true }).click();
-						await expect(page.locator('summary').filter({ hasText: 'Toko buka' })).toBeVisible();
+						const nav = page.getByRole('navigation', { name: 'Navigasi utama' });
+						await expect(nav).toBeVisible();
+						await expect(page.getByLabel('PIN toko')).toHaveCount(0);
+						await expect(page.getByRole('link', { name: 'Periksa pembayaran' })).toHaveCount(0);
+						await nav.getByRole('link', { name: 'Beranda', exact: true }).click();
+						await expect(page).toHaveURL(origin + '/');
+						await page.getByRole('button', { name: /Kios Tutup/ }).click();
+						await expect(page.getByRole('dialog', { name: 'Verifikasi Aksi' })).toBeVisible();
+						await page.keyboard.type('9876');
+						const shiftModal = page.getByRole('dialog', { name: 'Modal status sesi toko' });
+						await expect(shiftModal).toBeVisible();
+						await expect(shiftModal.getByRole('button', { name: 'Lupa PIN?' })).toHaveCount(0);
+						await shiftModal.locator('#modal-kas-input').fill('100000');
+						await shiftModal.getByLabel('PIN toko').fill('0000');
+						await shiftModal.getByRole('button', { name: 'Buka Toko Sekarang' }).click();
+						await expect(shiftModal.getByText(/PIN buka toko belum terverifikasi/)).toBeVisible();
+						await shiftModal.getByLabel('PIN toko').fill('9876');
+						await shiftModal.getByRole('button', { name: 'Buka Toko Sekarang' }).click();
+						await expect(page.getByRole('button', { name: /Kios Buka/ })).toBeVisible();
+						await nav.getByRole('link', { name: 'Kasir', exact: true }).click();
+						await expect(page).toHaveURL(origin + '/pos');
 						await page.getByRole('button', { name: /(?:Pilih|Tambah) Jus/ }).click();
 						await page.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
 						await page.getByRole('button', { name: /^Bayar Rp/ }).click();
@@ -397,11 +408,13 @@ export async function exerciseBranchOrigin({ backends, password, username, setQu
 						await expect(receipt).toContainText('Rp 10.000');
 						await expect(receipt.getByRole('button', { name: 'Cetak Struk' })).toBeVisible();
 						await receipt.getByRole('button', { name: 'Kembali ke Kasir' }).click();
-						await page.locator('summary').filter({ hasText: 'Toko buka' }).click();
-						await page.getByRole('checkbox', { name: /Konfirmasi tutup shift/ }).check();
-						await page.getByLabel('PIN toko').fill('9876');
-						await page.getByRole('button', { name: 'Tutup Toko', exact: true }).click();
-						await expect(page.locator('summary').filter({ hasText: 'Toko tutup' })).toBeVisible();
+						await nav.getByRole('link', { name: 'Beranda', exact: true }).click();
+						await page.getByRole('button', { name: /Kios Buka/ }).click();
+						if (await page.getByRole('dialog', { name: 'Verifikasi Aksi' }).isVisible())
+							await page.keyboard.type('9876');
+						await shiftModal.getByLabel('PIN toko').fill('9876');
+						await shiftModal.getByRole('button', { name: 'Konfirmasi & Tutup Toko' }).click();
+						await expect(page.getByRole('button', { name: /Kios Tutup/ })).toBeVisible();
 					} finally {
 						await context.close();
 					}

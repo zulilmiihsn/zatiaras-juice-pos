@@ -400,7 +400,9 @@ export class RealtimeDurableObject extends RealtimeHub {
 					const shiftStatus = await this.state.storage.transaction(readCoordinatedShift);
 					const products =
 						// Cashiers can browse the prepared menu before opening; checkout still checks the active shift.
-						body.branch && (shiftStatus.state === 'open' || shiftStatus.state === 'closed')
+						body.statusOnly !== true &&
+						body.branch &&
+						(shiftStatus.state === 'open' || shiftStatus.state === 'closed')
 							? readKioskCatalog(
 									await this.state.storage.get(KIOSK_CATALOG_KEY),
 									normalizeBranch(body.branch),

@@ -9,12 +9,16 @@
 		tutupToko,
 		getSesiSummary,
 		changeOwnerShift,
+		changeCashierShift,
 		resetOwnerShiftPin,
 		coordinatedCashSummary
 	} from '$lib/services/sesiTokoService';
 	import { getNowWita, getTodayWita, witaToUtcISO } from '$lib/utils/dateTime';
 	import { formatRupiah } from '$lib/utils/currency';
 	import type { BukuKasRecord, TokoSession } from '$lib/types';
+	import { readPendingKioskPayment } from '$lib/services/kioskPosPayment';
+	import { kioskPosCartKey } from '$lib/services/kioskPosSession';
+	import { hasScopedCart } from '$lib/stores/posCart.svelte';
 	import type { KioskShiftControl } from '$lib/types/store';
 
 	let {
@@ -127,7 +131,7 @@
 
 	async function handleResetPin(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || !show || !kioskControl?.pinRequired) return;
+		if (saving || !show || !kioskControl?.pinRequired || kioskControl.cashierIdentity) return;
 		saving = true;
 		pinErrorToko = '';
 		const chosenPin = newPin;
@@ -152,6 +156,24 @@
 		return shiftPin;
 	}
 
+	async function changeManagedShift(action: 'open' | 'close', id: string, openingCash?: number) {
+		const pin = coordinatorPin();
+		const cashier = kioskControl?.cashierIdentity;
+		if (!cashier) {
+			await changeOwnerShift(action, { id, openingCash, pin });
+			return;
+		}
+		const shift = kioskControl?.shift;
+		const key = kioskPosCartKey(
+			cashier.branch,
+			cashier.userId,
+			shift?.state === 'open' ? shift.id : null
+		);
+		if (readPendingKioskPayment(cashier) || hasScopedCart(key))
+			throw new Error('Selesaikan keranjang dan pembayaran terlebih dahulu.');
+		await changeCashierShift(cashier, action, { id, openingCash, pin });
+	}
+
 	async function handleBukaToko() {
 		if (saving) return;
 		pinErrorToko = '';
@@ -165,11 +187,7 @@
 			if (kioskControl) {
 				// A lost response must not create a fresh open operation on retry.
 				openingId ||= crypto.randomUUID();
-				await changeOwnerShift('open', {
-					id: openingId,
-					openingCash: modalAwal,
-					pin: coordinatorPin()
-				});
+				await changeManagedShift('open', openingId, modalAwal);
 			} else {
 				const waktuBuka = witaToUtcISO(getTodayWita(), getNowWita().split('T')[1] || '08:00:00');
 				await bukaToko(modalAwal, waktuBuka);
@@ -197,7 +215,7 @@
 		}
 		saving = true;
 		try {
-			if (kioskControl) await changeOwnerShift('close', { id, pin: coordinatorPin() });
+			if (kioskControl) await changeManagedShift('close', id);
 			else {
 				const waktuTutup = witaToUtcISO(getTodayWita(), getNowWita().split('T')[1] || '22:00:00');
 				await tutupToko(id, waktuTutup);
@@ -276,12 +294,14 @@
 			bind:value={shiftPin}
 			disabled={saving}
 		/>
-		<button
-			type="button"
-			class="mb-4 text-sm font-semibold underline"
-			onclick={() => setPinRecovery(true)}
-			disabled={saving}>Lupa PIN?</button
-		>
+		{#if !kioskControl.cashierIdentity}
+			<button
+				type="button"
+				class="mb-4 text-sm font-semibold underline"
+				onclick={() => setPinRecovery(true)}
+				disabled={saving}>Lupa PIN?</button
+			>
+		{/if}
 		{#if resetConfirmed}<p role="status" class="mb-4 text-sm">PIN baru siap dipakai.</p>{/if}
 	{/if}
 {/snippet}

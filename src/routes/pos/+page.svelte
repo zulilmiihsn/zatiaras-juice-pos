@@ -5,7 +5,6 @@
 	import ProductGrid from '$lib/components/pos/ProductGrid.svelte';
 	import CustomItemModal from '$lib/components/pos/CustomItemModal.svelte';
 	import CartPreview from '$lib/components/pos/CartPreview.svelte';
-	import KioskShiftControls from '$lib/components/pos/KioskShiftControls.svelte';
 	import { posGridView } from '$lib/stores/posGridView.svelte';
 	import { stockPolicyState } from '$lib/stores/stockPolicyState.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -117,8 +116,12 @@
 			</div>
 		</div>
 
-		{#if s.kiosk}
-			<KioskShiftControls session={s.kiosk} hasCart={s.cart.items.length > 0} />
+		{#if s.pendingKioskPayment}
+			<p role="status" class="px-4 py-2 text-sm">
+				Pembayaran belum terkonfirmasi. <a href="/pos/bayar" class="font-semibold underline">
+					Periksa pembayaran
+				</a>
+			</p>
 		{/if}
 
 		<div class="flex min-w-0 flex-1 flex-col">

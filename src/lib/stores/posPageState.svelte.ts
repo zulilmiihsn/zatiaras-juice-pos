@@ -24,8 +24,8 @@ import type { Ingredient } from '$lib/types/product';
 import type { TokoSession } from '$lib/types/store';
 import type { CartItem } from '$lib/types/cart';
 
-import { getKioskPos } from '$lib/services/kioskPosSession';
-import { kioskDisplayCatalog } from '$lib/services/kioskPosSession';
+import { getKioskPos, kioskDisplayCatalog } from '$lib/services/kioskPosSession';
+import { readPendingKioskPayment } from '$lib/services/kioskPosPayment';
 
 export function createPosPageState() {
 	const kiosk = getKioskPos();
@@ -69,10 +69,25 @@ export function createPosPageState() {
 	}
 
 	let realtimeDisposers: Array<() => void> = [];
+	let pendingKioskPayment = $state(false);
+
+	function readPendingPayment() {
+		if (!kiosk) return;
+		try {
+			pendingKioskPayment = readPendingKioskPayment(kiosk.session) !== null;
+		} catch {
+			// A blocked store must not be mistaken for an empty payment queue.
+			pendingKioskPayment = true;
+		}
+	}
 
 	function mount(): void {
 		cart.reloadFromStorage();
-		if (kiosk) return;
+		if (kiosk) {
+			readPendingPayment();
+			window.addEventListener('storage', readPendingPayment);
+			return;
+		}
 		void stockPolicyState.refresh().finally(() => {
 			syncStrictStockPreference();
 			checkLowStock();
@@ -98,6 +113,7 @@ export function createPosPageState() {
 		if (browser) {
 			window.removeEventListener('openTokoModal', cekSesiTokoAktif);
 			window.removeEventListener('storage', syncStrictStockPreference);
+			window.removeEventListener('storage', readPendingPayment);
 			for (const unsub of realtimeDisposers) unsub();
 			realtimeDisposers = [];
 		}
@@ -549,6 +565,9 @@ export function createPosPageState() {
 		pos,
 		cart,
 		kiosk: kiosk?.session,
+		get pendingKioskPayment() {
+			return pendingKioskPayment;
+		},
 		sugarOptions,
 		iceOptions,
 		handleSearchInput,

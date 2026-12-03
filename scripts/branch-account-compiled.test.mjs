@@ -589,6 +589,31 @@ try {
 			'Kasir harus bisa melihat katalog saat toko tutup'
 		);
 		const closedToken = (await (await browser.fetch('/api/csrf')).json()).token;
+		if (!rolling) {
+			const control = await browser.fetch('/api/pos/kiosk?shift=1');
+			assert.equal(control.status, 200);
+			assert.deepEqual(await control.json(), {
+				source: 'kiosk',
+				shift: { state: 'closed' },
+				pinRequired: closedCatalog.pinRequired,
+				cashierIdentity: { branch, userId: closedCatalog.userId }
+			});
+			const input = {
+				action: 'open',
+				id: 'untrusted-shift',
+				openingCash: 100000,
+				expectedBranch: branch,
+				expectedUserId: 'not-the-cashier'
+			};
+			const untrustedShift = (token) =>
+				browser.fetch('/api/pos/kiosk', {
+					method: 'PATCH',
+					headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+					body: JSON.stringify(input)
+				});
+			assert.equal((await untrustedShift('')).status, 403);
+			assert.equal((await untrustedShift(closedToken)).status, 401);
+		}
 		const closedCheckout = await browser.fetch('/api/pos/kiosk', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', 'x-csrf-token': closedToken },
@@ -739,6 +764,7 @@ try {
 		const kioskApi = '/api/pos/kiosk';
 		const ownerKiosk = await owner.fetch(kioskApi);
 		assert.equal(ownerKiosk.status, rolling ? 401 : 200);
+		const ownerScope = await ownerKiosk.json();
 		const kiosk = await browser.fetch(kioskApi);
 		assert.equal(kiosk.status, 200);
 		assert.equal(kiosk.headers.get('cache-control'), 'private, no-store');
@@ -777,7 +803,6 @@ try {
 		);
 		let saleCount = 1;
 		if (!rolling) {
-			const ownerScope = await ownerKiosk.json();
 			assert.equal(ownerScope.branch, branch);
 			assert.equal(ownerScope.shiftStatus.id, shiftId);
 			assert.notEqual(ownerScope.userId, userId);
