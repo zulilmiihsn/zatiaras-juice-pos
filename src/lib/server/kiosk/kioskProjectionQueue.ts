@@ -8,7 +8,12 @@ export interface ProjectionTransaction extends Partial<
 	put<T>(key: string, value: T): Promise<void>;
 }
 type Kind =
-	'shift-opened' | 'sale-recorded' | 'shift-closed' | 'stock-policy-disabled' | 'stock-reconciled';
+	| 'shift-opened'
+	| 'sale-recorded'
+	| 'shift-closed'
+	| 'stock-policy-disabled'
+	| 'stock-reconciled'
+	| 'purchase-recorded';
 export const KIOSK_RECONCILIATION_PENDING = 'inventory:reconciliation-pending';
 
 /** This is a coordinator snapshot, not proof that the phones have emptied their local queues. */

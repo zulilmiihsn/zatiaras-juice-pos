@@ -321,12 +321,17 @@ export function createStokMutasiState(deps: {
 				return;
 			}
 
+			const receipt = (await res.json()) as { pending_sync?: boolean };
 			await cacheOrchestrator.clearAllCaches();
 			await cacheOrchestrator.invalidateCacheOnChange('bahan');
 			await cacheOrchestrator.invalidateCacheOnChange('buku_kas');
 
 			if (generation !== mutasiGeneration || selectedBranch.value !== intent.branch) return;
-			const notifExtra = intent.withKas ? ' & Pengeluaran kas tercatat' : '';
+			const notifExtra = receipt.pending_sync
+				? '. Riwayat dan laporan menunggu sinkronisasi.'
+				: intent.withKas
+					? ' & Pengeluaran kas tercatat'
+					: '';
 			mutasiPendingRequest = null;
 			showToast(
 				`Stok ${intent.bahanNama} berhasil diubah (${intent.signedDelta > 0 ? '+' : ''}${formatQuantity(intent.signedDelta)} ${intent.satuan})${notifExtra}`

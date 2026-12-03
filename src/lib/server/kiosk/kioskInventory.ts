@@ -1,11 +1,13 @@
 import type { D1Database, DurableObjectTransaction } from '@cloudflare/workers-types';
 import type { BranchContext } from '../branchResolver';
 import { loadStockPolicy, type StockPolicyMode } from '../stock/stockPolicy';
-import { CheckoutDomainError } from '../checkout/utils';
+import { CheckoutDomainError, normalizeCost } from '../checkout/utils';
+import { DomainError } from '../domainError';
 import { selectRecipe } from '../checkout/financials';
 import type { PosTransactionItemInput } from '../checkout/types';
 
 export const KIOSK_INVENTORY_MODE = 'inventory:mode';
+const ingredientKey = (id: string) => `inventory:ingredient:${id}`;
 type IngredientUse = { ingredientId: string; amount: number };
 type RecipeUse = IngredientUse & { porsi?: string | null };
 type ProductStock = { id: string; remaining: number | null; recipe: RecipeUse[] | null };
@@ -90,9 +92,25 @@ export async function readKioskInventorySeed(
 export async function seedKioskInventory(tx: DurableObjectTransaction, seed: KioskInventorySeed) {
 	for (const product of seed.products) await tx.put('inventory:product:' + product.id, product);
 	for (const ingredient of seed.ingredients)
-		await tx.put('inventory:ingredient:' + ingredient.id, ingredient.remaining);
+		await tx.put(ingredientKey(ingredient.id), ingredient.remaining);
 	for (const addOn of seed.addOns) await tx.put('inventory:extra:' + addOn.id, addOn);
 	await tx.put(KIOSK_INVENTORY_MODE, seed.mode);
+}
+
+export async function applyKioskIngredientMovement(
+	tx: DurableObjectTransaction,
+	ingredientId: string,
+	delta: number
+) {
+	const key = ingredientKey(ingredientId);
+	const before = await tx.get<number>(key);
+	if (before === undefined || !Number.isFinite(before) || before < 0)
+		throw new DomainError(409, 'Bahan belum tersedia di stok kios.');
+	const after = before + delta;
+	if (!Number.isFinite(after) || after < 0)
+		throw new DomainError(409, 'Stok bahan tidak cukup untuk pengurangan.');
+	await tx.put(key, after);
+	return { before, after };
 }
 
 /** A single storage transaction owns availability, receipt, and outbox. */
@@ -135,11 +153,14 @@ export async function reserveKioskInventory(
 				(await tx.get<KioskInventorySeed['addOns'][number]>('inventory:extra:' + key));
 			if (!extra) throw new CheckoutDomainError(409, 'Tambahan belum tersedia di stok kios');
 			extras.set(key, extra);
-			if (extra.usage) addUse(extra.usage, item.jumlah);
+			if (extra.usage) {
+				const amount = normalizeCost(extra.usage.amount);
+				if (amount > 0) addUse({ ...extra.usage, amount }, item.jumlah);
+			}
 		}
 	}
 	for (const [id, qty] of ingredientDemand) {
-		const key = 'inventory:ingredient:' + id;
+		const key = ingredientKey(id);
 		const remaining = await tx.get<number>(key);
 		if (remaining === undefined || remaining < qty)
 			throw new CheckoutDomainError(409, 'Stok bahan kios tidak mencukupi');

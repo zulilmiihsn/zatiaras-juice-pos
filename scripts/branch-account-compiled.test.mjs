@@ -178,6 +178,28 @@ async function seed(branch, passwordHash, migrations, worker = branch, activate 
 		)
 		.bind(`${branch}-owner`, branch, passwordHash)
 		.run();
+	if (branch === 'balikpapan') {
+		await source.batch([
+			source
+				.prepare(
+					`INSERT INTO bahan (id,cabang_id,nama,satuan,stok_saat_ini,is_active)
+				VALUES ('fixture-syrup',?,'Sirup Uji','gram',0,1)`
+				)
+				.bind(branch),
+			source
+				.prepare(
+					`INSERT INTO produk (id,cabang_id,nama,harga,stok,lacak_stok,lacak_bahan,is_active)
+				VALUES ('syrup-menu',?,'Minuman Sirup Uji',15000,0,0,1,1)`
+				)
+				.bind(branch),
+			source
+				.prepare(
+					`INSERT INTO resep_produk (id,cabang_id,produk_id,bahan_id,jumlah_per_item)
+				VALUES ('syrup-recipe',?,'syrup-menu','fixture-syrup',50)`
+				)
+				.bind(branch)
+		]);
+	}
 	if (branch === 'berau' && worker === branch) {
 		const salt = Buffer.alloc(16);
 		const digest = pbkdf2Sync('9876', salt, 10_000, 32, 'sha256');
@@ -1261,6 +1283,95 @@ try {
 					})
 				).status,
 				409
+			);
+			const purchaseInput = {
+				bahan_id: 'fixture-syrup',
+				arah: 'tambah',
+				jumlah: 100,
+				satuan: 'gram',
+				operation_key: 'syrup-purchase-fixture',
+				update_hpp: true,
+				kas: { nominal: 5000, jenis: 'beban_usaha', metode_bayar: 'tunai' }
+			};
+			const buy = (payload = purchaseInput, caller = owner, token = csrfOwner, target = branch) =>
+				reconRequest('/api/bahan/purchase', 'POST', { branch: target, payload }, caller, token);
+			const syrupSale = {
+				...saleAfterRecount,
+				sale: {
+					...saleAfterRecount.sale,
+					id: 'syrup-replenished-sale',
+					cash: 15000,
+					lines: [{ ...item, productId: 'syrup-menu', unitPrice: 15000, qty: 1 }]
+				}
+			};
+			assert.equal((await cashierPost(syrupSale)).status, 409);
+			assert.equal((await buy(purchaseInput, owner, '')).status, 403);
+			assert.equal((await buy(purchaseInput, browser, cashierToken)).status, 403);
+			assert.equal((await buy(purchaseInput, owner, csrfOwner, other)).status, 403);
+			const ingredient = () =>
+				db
+					.prepare(
+						'SELECT stok_saat_ini, biaya_per_satuan FROM bahan WHERE cabang_id = ? AND id = ?'
+					)
+					.bind(branch, purchaseInput.bahan_id)
+					.first();
+			const purchaseLedger = () =>
+				db
+					.prepare('SELECT id, nominal FROM buku_kas WHERE cabang_id = ? AND idempotency_key = ?')
+					.bind(branch, `purchase:${purchaseInput.operation_key}`)
+					.first();
+			await db
+				.prepare(
+					`CREATE TRIGGER fail_purchase_projection BEFORE INSERT ON buku_kas
+				WHEN NEW.idempotency_key = 'purchase:syrup-purchase-fixture'
+				BEGIN SELECT RAISE(ABORT, 'FIXTURE_PURCHASE_FAILURE'); END`
+				)
+				.run();
+			let receipt;
+			try {
+				const accepted = await Promise.all([buy(), buy()]);
+				for (const response of accepted)
+					assert.equal(response.status, 200, await response.clone().text());
+				const receipts = await Promise.all(accepted.map((response) => response.json()));
+				[receipt] = receipts;
+				assert.deepEqual(receipts.map((r) => r.duplicate).sort(), [false, true]);
+				assert.ok(
+					receipts.every(
+						(r) => r.pending_sync && r.mutasi_id === receipt.mutasi_id && r.stok_setelah === 100
+					)
+				);
+				assert.equal(await purchaseLedger(), null);
+				assert.equal(
+					(await ingredient()).stok_saat_ini,
+					0,
+					'the failed cash write rolls back ingredients'
+				);
+				assert.equal(
+					(await cashierPost(syrupSale)).status,
+					200,
+					'the coordinator already owns the replenished stock'
+				);
+			} finally {
+				await db.prepare('DROP TRIGGER fail_purchase_projection').run();
+			}
+			assert.equal((await buy({ ...purchaseInput, jumlah: 200 })).status, 409);
+			const replay = await buy();
+			assert.equal(replay.status, 200, await replay.clone().text());
+			const synced = await replay.json();
+			assert.equal(synced.pending_sync, false);
+			assert.equal(synced.mutasi_id, receipt.mutasi_id);
+			assert.equal(synced.kas_id, receipt.kas_id);
+			assert.equal((await purchaseLedger()).nominal, 5000);
+			assert.equal((await ingredient()).biaya_per_satuan, 50);
+			assert.equal((await ingredient()).stok_saat_ini, 50);
+			assert.equal(
+				await db
+					.prepare(
+						'SELECT COUNT(*) AS n FROM bahan_mutasi WHERE cabang_id = ? AND operation_key = ?'
+					)
+					.bind(branch, purchaseInput.operation_key)
+					.first('n'),
+				1
 			);
 			await ownerShift('PATCH', { id: trackedShift }, 'closed');
 		}

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { branchContext } from '../lib/server/branchResolver';
-import { executePurchase, PurchaseUseCaseError } from '../lib/server/purchaseUseCase';
+import {
+	commitPreparedPurchase,
+	executePurchase,
+	parsePurchaseCommand,
+	preparePurchase,
+	PurchaseUseCaseError
+} from '../lib/server/purchaseUseCase';
 import { POST as PURCHASE } from '../routes/api/bahan/purchase/+server';
 import { createTestD1 } from './helpers/testD1';
 
@@ -375,6 +381,40 @@ try {
 		}
 	}
 	assert.equal(await stockOf(bahan7), 100);
+
+	const coordinatedBahan = await seedBahan(100);
+	const coordinatedKey = 'purchase-coordinator-balance-guard';
+	const command = parsePurchaseCommand(branch, baseInput(coordinatedBahan, coordinatedKey));
+	await db.prepare('INSERT INTO kiosk_shift_cutover (cabang_id) VALUES (?)').bind(branch).run();
+	try {
+		const plan = await preparePurchase(db, branch, command, session, true);
+		await assert.rejects(
+			() =>
+				commitPreparedPurchase(db, branch, undefined, plan, { before: 99, after: 99 + plan.delta }),
+			/NOT NULL/
+		);
+		assert.equal(await stockOf(coordinatedBahan), 100);
+		assert.equal(await count('bahan_mutasi', 'AND operation_key = ?', coordinatedKey), 0);
+		assert.equal(
+			await count('buku_kas', 'AND idempotency_key = ?', `purchase:${coordinatedKey}`),
+			0
+		);
+		assert.equal(
+			await db
+				.prepare('SELECT COUNT(*) AS n FROM kiosk_inventory_projection_permit WHERE cabang_id = ?')
+				.bind(branch)
+				.first('n'),
+			0
+		);
+		const balance = { before: 100, after: 100 + plan.delta };
+		const result = await commitPreparedPurchase(db, branch, undefined, plan, balance);
+		track(result);
+		const retry = await commitPreparedPurchase(db, branch, undefined, plan, balance);
+		assert.deepEqual(retry, { ...result, duplicate: true });
+		assert.equal(await stockOf(coordinatedBahan), balance.after);
+	} finally {
+		await db.prepare('DELETE FROM kiosk_shift_cutover WHERE cabang_id = ?').bind(branch).run();
+	}
 
 	// Cash/HPP numeric legacy strings canonical; HPP satuan tetap empat desimal.
 	const decimalBahan = await seedBahan(0);

@@ -29,6 +29,7 @@ import { DomainError } from '../domainError';
 import { isPemilikRole } from '$lib/utils/roles';
 import { manageKioskStockPolicy, OWNER_KIOSK_STOCK_POLICY } from './kioskStockPolicy';
 import { OWNER_KIOSK_STOCK_RECONCILIATION } from './kioskStockReconciliationClient';
+import { OWNER_KIOSK_PURCHASE, recordKioskPurchase } from './kioskPurchase';
 import {
 	queueKioskStockReconciliation,
 	kioskStockReconciliationResult
@@ -235,7 +236,8 @@ export class RealtimeDurableObject extends RealtimeHub {
 		}
 		if (
 			url.pathname === OWNER_KIOSK_STOCK_POLICY ||
-			url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION
+			url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION ||
+			url.pathname === OWNER_KIOSK_PURCHASE
 		) {
 			const branch = branchContext(normalizeBranch(body.branch));
 			if (
@@ -246,6 +248,55 @@ export class RealtimeDurableObject extends RealtimeHub {
 
 			// The branch-scoped owner route constructs this input; no browser credentials reach the binding.
 			const input = body.input;
+			if (url.pathname === OWNER_KIOSK_PURCHASE) {
+				if (
+					!input ||
+					!input.purchase ||
+					typeof input.purchase !== 'object' ||
+					Array.isArray(input.purchase) ||
+					!isPemilikRole(input.actor?.role) ||
+					typeof input.actor.userId !== 'string' ||
+					!input.actor.userId ||
+					input.actor.userId.length > 128 ||
+					typeof input.actor.username !== 'string' ||
+					input.actor.username.length > 128
+				)
+					return new Response(null, { status: 400 });
+				try {
+					const { receipt, sequence } = await recordKioskPurchase(
+						this.state.storage,
+						getD1Database(this.env, branch),
+						branch,
+						input.actor,
+						input.purchase,
+						this.projectionAlarmAt(Date.now())
+					);
+					if (sequence !== undefined) {
+						try {
+							await this.drainProjection(branch);
+						} catch {
+							// The stock movement is durable; the alarm will retry the ordered D1 batch.
+						}
+					}
+					const ack = (await this.state.storage.get<number>('projection:ack')) ?? 0;
+					return Response.json(
+						{
+							...receipt,
+							pending_sync: sequence !== undefined && sequence > ack
+						},
+						{ headers: { 'cache-control': 'no-store' } }
+					);
+				} catch (cause) {
+					if (cause instanceof DomainError)
+						return Response.json({ message: cause.message }, { status: cause.status });
+					return Response.json(
+						{
+							message: 'Hasil kulakan belum terkonfirmasi. Ulangi permintaan yang sama.'
+						},
+						{ status: 503 }
+					);
+				}
+			}
 			if (url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION) {
 				if (
 					!input ||

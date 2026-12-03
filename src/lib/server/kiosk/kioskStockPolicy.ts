@@ -100,13 +100,10 @@ export async function requestKioskStockOwner<T>(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
 	path: string,
-	input: unknown
+	input: unknown,
+	onUnconfirmed = 'Koordinator belum dapat mengonfirmasi kebijakan stok. Muat ulang status sebelum mencoba lagi.'
 ): Promise<T> {
-	const unavailable = () =>
-		new DomainError(
-			503,
-			'Koordinator belum dapat mengonfirmasi kebijakan stok. Muat ulang status sebelum mencoba lagi.'
-		);
+	const unavailable = () => new DomainError(503, onUnconfirmed);
 	const hub = platform?.env.REALTIME_HUB;
 	if (!hub) throw unavailable();
 	const response = await hub

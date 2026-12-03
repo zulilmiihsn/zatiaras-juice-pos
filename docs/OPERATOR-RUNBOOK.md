@@ -64,6 +64,12 @@ stok fisik, dan tunggu antrean sinkronisasi kosong sebelum finalisasi. Saat hasi
 terkonfirmasi, jangan buka shift baru atau mencoba mengganti saldo di D1. Periksa kembali
 job yang sama; pengulangan finalisasi tidak menggandakan mutasi stok.
 
+Kulakan bahan yang sudah ada memakai menu stok biasa saat monitoring aktif. Kasir bisa
+memakai stok begitu koordinator mengonfirmasi kulakan. Riwayat, kas, dan HPP baru berubah
+bersama dalam satu batch D1. Jika tombol mengabarkan sinkronisasi tertunda, jangan buat
+kulakan kedua untuk bahan dan pengeluaran yang sama. Jika hasil belum terkonfirmasi,
+ulangi dari dialog yang sama agar kunci operasi tetap sama.
+
 Rilis dukungan stok terkoordinasi hanya setelah matikan, nyalakan, dan kulakan lulus di
 staging. Migrasi permit `0054`–`0055` perlu backup dan preflight skema sebelum deploy
 aplikasi; rollback aplikasi hanya saat shift tertutup dan antrean kosong agar versi lama

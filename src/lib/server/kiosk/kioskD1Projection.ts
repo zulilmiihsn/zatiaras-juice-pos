@@ -10,6 +10,7 @@ import type { CoordinatedSaleRecord } from '../checkout/coordinatedSale';
 import type { ClosedShift, OpenShift } from './coordinatedShift';
 import type { StockPolicyWrite } from '../stock/stockPolicy';
 import { projectKioskStockPolicy } from './kioskStockPolicy';
+import { projectKioskPurchase, type KioskPurchaseRecord } from './kioskPurchase';
 import {
 	projectAndInstallKioskReconciliation,
 	type ReconciliationCommand
@@ -68,6 +69,10 @@ export async function projectKioskEvent(
 	}
 	if (event.kind === 'stock-policy-disabled') {
 		await projectKioskStockPolicy(db, branch, event.record as StockPolicyWrite);
+		return;
+	}
+	if (event.kind === 'purchase-recorded') {
+		await projectKioskPurchase(db, platform, branch, event.record as KioskPurchaseRecord);
 		return;
 	}
 	if (event.kind !== 'sale-recorded')
