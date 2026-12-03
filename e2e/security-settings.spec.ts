@@ -987,6 +987,10 @@ async function mockSettingsSession(
 			await route.fulfill({ json: { ok: true } });
 			return;
 		}
+		if (path === '/api/pos/kiosk') {
+			await route.fulfill({ status: 401, json: { message: 'Sesi kasir diperlukan.' } });
+			return;
+		}
 		const data =
 			path === '/api/session'
 				? {
