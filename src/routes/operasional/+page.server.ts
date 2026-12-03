@@ -1,6 +1,6 @@
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { parseKioskSession, readKioskSession } from '$lib/server/kiosk/kioskSession';
+import { parseKioskSession } from '$lib/server/kiosk/kioskSession';
 import { changeCashierShift } from '$lib/server/kiosk/cashierShift';
 import { acceptKioskSale } from '$lib/server/kiosk/kioskSale';
 import { DomainError } from '$lib/server/domainError';
@@ -36,15 +36,14 @@ const legacyShiftAction =
 		}
 	};
 
-export const load: PageServerLoad = async ({ request, cookies, platform, setHeaders }) => {
+export const load: PageServerLoad = ({ request, cookies, setHeaders }) => {
 	setHeaders({ 'Cache-Control': 'private, no-store' });
 	const scope = parseKioskSession(cookies.get(SESSION_COOKIE));
 	if (!scope) redirect(303, '/login');
 	// An old tab posting a native form still needs its response rendered, including its receipt.
 	if (request.method !== 'POST') redirect(303, '/pos');
-	const user = await readKioskSession(platform, cookies, scope);
-	if (!user) redirect(303, '/login');
-	return { user, operationId: crypto.randomUUID() };
+	// Rendering the action outcome must not fetch a new session or catalog after commit.
+	return { branch: scope.branch };
 };
 export const actions: Actions = {
 	sale: async ({ request, cookies, platform }) => {
@@ -78,7 +77,8 @@ export const actions: Actions = {
 			if (!(cause instanceof DomainError)) throw cause;
 			return fail(cause.status, {
 				message: cause.message,
-				...(cause.status === 409 || cause.status === 503 ? { saleId: id } : {})
+				...(cause.status === 409 || cause.status === 503 ? { saleId: id } : {}),
+				retrySameSale: cause.status === 503
 			});
 		}
 	},

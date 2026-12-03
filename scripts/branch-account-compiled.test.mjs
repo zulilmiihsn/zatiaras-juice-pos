@@ -728,7 +728,10 @@ try {
 			body: new URLSearchParams(saleValues)
 		});
 		assert.equal(nativeRetry.status, 200);
-		assert.match(await nativeRetry.text(), /Struk kios/);
+		const nativeReceipt = await nativeRetry.text();
+		assert.match(nativeReceipt, /Struk kios/);
+		assert.match(nativeReceipt, /sale-fixture/);
+		assert.doesNotMatch(nativeReceipt, /<form\b|Mode operasional kios/);
 		const kioskApi = '/api/pos/kiosk';
 		assert.equal((await owner.fetch(kioskApi)).status, 401);
 		const kiosk = await browser.fetch(kioskApi);
