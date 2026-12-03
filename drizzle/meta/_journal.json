@@ -379,6 +379,13 @@
 			"when": 1795824000001,
 			"tag": "0053_drop_duplicate_daily_sales_index",
 			"breakpoints": true
+		},
+		{
+			"idx": 54,
+			"version": "6",
+			"when": 1795824000002,
+			"tag": "0054_kiosk_stock_policy_projection",
+			"breakpoints": true
 		}
 	]
 }

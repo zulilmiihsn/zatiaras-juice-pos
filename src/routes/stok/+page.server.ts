@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { requireSessionBranch } from '$lib/server/apiAuth';
-import { loadBranchStockPolicy } from '$lib/server/stock/stockPolicy';
+import { loadBranchStockPolicy } from '$lib/server/stock/branchStockPolicy';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, platform, url }) => {

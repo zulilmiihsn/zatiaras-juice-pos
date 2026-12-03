@@ -56,6 +56,14 @@ semua tab lama ditutup setelah pembayaran dipastikan, dan tidak ada transaksi ya
 konfirmasi di perangkat. Setelah rilis, GET dan POST `/operasional` mengembalikan 404 tanpa
 pengalihan. Jangan mengalihkan penjualan ke penulis D1 lama.
 
+Perubahan kebijakan stok cabang terkoordinasi harus diterima koordinator dahulu dan
+masuk D1 lewat antrean yang sama dengan penjualan. Jangan mengubah `stock_policy` langsung
+atau membuat permit manual. Perubahan yang dikonfirmasi koordinator dapat belum terlihat
+di laporan ketika sinkronisasi D1 tertunda. Rilis dukungan stok terkoordinasi hanya setelah
+matikan, nyalakan kembali lewat rekonsiliasi fisik, dan kulakan lulus di staging. Migrasi
+permit `0054` perlu backup dan preflight skema sebelum deploy aplikasi; rollback aplikasi
+hanya saat shift tertutup dan antrean kosong agar versi lama tidak membaca event baru.
+
 Perangkat kasir harus bisa mencapai layanan kasir untuk menerima pembayaran. Jika respons
 terputus, buka **Periksa pembayaran** dan ulangi pembayaran yang sama; jangan buat penjualan
 baru untuk pesanan itu. Pembayaran yang terkonfirmasi di kasir dapat belum muncul di laporan

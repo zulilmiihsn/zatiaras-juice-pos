@@ -55,3 +55,12 @@ export const kioskInventoryProjectionPermit = sqliteTable('kiosk_inventory_proje
 		.primaryKey()
 		.references(() => kioskShiftCutover.cabang_id)
 });
+
+export const kioskStockPolicyProjectionPermit = sqliteTable(
+	'kiosk_stock_policy_projection_permit',
+	{
+		cabang_id: text('cabang_id')
+			.primaryKey()
+			.references(() => kioskShiftCutover.cabang_id)
+	}
+);

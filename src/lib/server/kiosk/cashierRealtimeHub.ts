@@ -25,6 +25,9 @@ import { readKioskOrderHandoff, seedKioskOrderHandoff } from './kioskOrderHandof
 import { drainKioskProjection } from './kioskD1Projection';
 import { armKioskProjection, readKioskProjectionStatus } from './kioskProjectionQueue';
 import { isD1DailyLimit } from '../d1DailyLimit';
+import { DomainError } from '../domainError';
+import { isPemilikRole } from '$lib/utils/roles';
+import { manageKioskStockPolicy, OWNER_KIOSK_STOCK_POLICY } from './kioskStockPolicy';
 import { CoordinatedCashierAuth } from './coordinatedCashierAuth';
 import { RealtimeDurableObject as RealtimeHub } from '../realtimeDurableObject.js';
 
@@ -215,6 +218,46 @@ export class RealtimeDurableObject extends RealtimeHub {
 				status: outcome.ok ? 200 : 401,
 				headers: { 'cache-control': 'no-store' }
 			});
+		}
+		if (url.pathname === OWNER_KIOSK_STOCK_POLICY) {
+			const branch = branchContext(normalizeBranch(body.branch));
+			if (
+				!kioskPilotEnvironment(this.env, branch) ||
+				(this.env.BRANCH_ACCOUNT_MODE === 'backend' && this.env.BRANCH_ACCOUNT_IDENTITY !== branch)
+			)
+				return new Response(null, { status: 404 });
+
+			// The branch-scoped owner route constructs this input; no browser credentials reach the binding.
+			const input = body.input;
+			if (
+				input !== undefined &&
+				(!input ||
+					!Number.isSafeInteger(input.expectedRevision) ||
+					input.expectedRevision < 0 ||
+					(input.mode !== 'tracked' && input.mode !== 'ignored') ||
+					!isPemilikRole(input.actor?.role) ||
+					typeof input.actor?.userId !== 'string' ||
+					input.actor.userId.length === 0 ||
+					input.actor.userId.length > 128 ||
+					typeof input.now !== 'string' ||
+					!Number.isFinite(Date.parse(input.now)))
+			)
+				return new Response(null, { status: 400 });
+
+			try {
+				const result = await manageKioskStockPolicy(
+					this.state.storage,
+					getD1Database(this.env, branch),
+					branch,
+					input,
+					this.projectionAlarmAt(Date.now())
+				);
+				return Response.json(result, { headers: { 'cache-control': 'no-store' } });
+			} catch (cause) {
+				if (cause instanceof DomainError)
+					return Response.json({ message: cause.message }, { status: cause.status });
+				throw cause;
+			}
 		}
 		const ownerShift = /^\/owner\/shift-(status|open|close|pin-reset)$/.exec(url.pathname);
 		if (ownerShift) {

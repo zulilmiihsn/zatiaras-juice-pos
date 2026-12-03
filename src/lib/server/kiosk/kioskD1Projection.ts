@@ -8,6 +8,8 @@ import {
 import type { DurableObjectStorage } from '@cloudflare/workers-types';
 import type { CoordinatedSaleRecord } from '../checkout/coordinatedSale';
 import type { ClosedShift, OpenShift } from './coordinatedShift';
+import type { StockPolicyWrite } from '../stock/stockPolicy';
+import { projectKioskStockPolicy } from './kioskStockPolicy';
 
 /** Trusted outbox only: never accept a projection payload from a browser. */
 export async function projectKioskEvent(
@@ -60,6 +62,10 @@ export async function projectKioskEvent(
 		if (!saved) throw new Error('Penutupan shift pusat tidak cocok');
 		return;
 	}
+	if (event.kind === 'stock-policy-disabled') {
+		await projectKioskStockPolicy(db, branch, event.record as StockPolicyWrite);
+		return;
+	}
 	const sale = event.record as CoordinatedSaleRecord;
 	const shift = await db
 		.prepare('SELECT id FROM sesi_toko WHERE cabang_id=? AND id=? AND kiosk_managed=1')
@@ -70,7 +76,11 @@ export async function projectKioskEvent(
 		db,
 		branch,
 		platform,
-		kioskProjection: { orderNumber: sale.orderNumber, orderDate: sale.orderDate },
+		kioskProjection: {
+			orderNumber: sale.orderNumber,
+			orderDate: sale.orderDate,
+			inventoryMode: sale.inventoryMode
+		},
 		session: { userId: sale.userId, username: sale.userId, role: 'kasir' },
 		rawBody: {
 			mode: 'offline_replay',

@@ -1,6 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
-import { auditDataChange, getRawDb, publish } from '$lib/server/dataApiHelpers';
 import { DomainError } from '$lib/server/domainError';
 
 export type StockPolicyMode = 'tracked' | 'ignored';
@@ -25,7 +24,7 @@ export type StockPolicyActor = {
 	role: string;
 };
 
-type StockPolicyWrite = {
+export type StockPolicyWrite = {
 	expectedRevision: number;
 	mode: StockPolicyMode;
 	actor: StockPolicyActor;
@@ -103,76 +102,80 @@ export async function loadStockPolicy(db: D1Database, branch: BranchContext): Pr
 	return publicPolicy(row);
 }
 
-export async function writeStockPolicy(
-	db: D1Database,
-	branch: BranchContext,
-	input: StockPolicyWrite
-): Promise<{ policy: StockPolicy; changed: boolean }> {
+export async function readStockPolicyForWrite(db: D1Database, branch: BranchContext) {
 	const row = await loadRow(db, branch);
 	if (row && !isValidRow(row, branch)) {
 		throw new StockPolicyConflictError(
 			'Konfigurasi stok tidak valid. Hubungi operator sebelum mengubah pengaturan.'
 		);
 	}
+	return row ? publicPolicy(row) : { ...DEFAULT_POLICY };
+}
 
-	const current = row ? publicPolicy(row) : { ...DEFAULT_POLICY };
+export function planStockPolicyChange(current: StockPolicy, input: StockPolicyWrite): StockPolicy {
 	if (input.expectedRevision !== current.revision) {
 		throw new StockPolicyConflictError(
 			'Pengaturan stok berubah di perangkat lain. Muat ulang lalu coba lagi.'
 		);
 	}
-	if (input.mode === current.mode) return { policy: current, changed: false };
+	if (input.mode === current.mode) return current;
 	if (current.mode === 'ignored' && input.mode === 'tracked') {
 		throw new StockPolicyConflictError(
 			'Aktivasi monitoring stok memerlukan rekonsiliasi fisik terlebih dahulu.'
 		);
 	}
-
-	const next: StockPolicy = {
+	return {
 		mode: 'ignored',
 		revision: current.revision + 1,
 		disabled_at: input.now,
 		reconciled_at: current.reconciled_at,
 		updated_at: input.now
 	};
-	const result = row
-		? await db
-				.prepare(
-					`UPDATE stock_policy
-					 SET mode = ?, revision = ?, disabled_at = ?, updated_at = ?, updated_by = ?,
-						 updated_by_role = ?, reconciliation_job_id = NULL
-					 WHERE cabang_id = ? AND revision = ?`
-				)
-				.bind(
-					next.mode,
-					next.revision,
-					next.disabled_at,
-					next.updated_at,
-					input.actor.userId,
-					input.actor.role,
-					branch,
-					input.expectedRevision
-				)
-				.run()
-		: await db
-				.prepare(
-					`INSERT INTO stock_policy (
-						cabang_id, mode, revision, disabled_at, reconciled_at, updated_at,
-						updated_by, updated_by_role, reconciliation_job_id
-					 ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, NULL)
-					 ON CONFLICT(cabang_id) DO NOTHING`
-				)
-				.bind(
-					branch,
-					next.mode,
-					next.revision,
-					next.disabled_at,
-					next.updated_at,
-					input.actor.userId,
-					input.actor.role
-				)
-				.run();
+}
 
+export function stockPolicyDisableStatement(
+	db: D1Database,
+	branch: BranchContext,
+	input: StockPolicyWrite
+) {
+	if (input.expectedRevision > 0) {
+		return db
+			.prepare(
+				`UPDATE stock_policy
+			 SET mode = 'ignored', revision = revision + 1, disabled_at = ?, updated_at = ?, updated_by = ?,
+				 updated_by_role = ?, reconciliation_job_id = NULL
+			 WHERE cabang_id = ? AND revision = ? AND mode = 'tracked'`
+			)
+			.bind(
+				input.now,
+				input.now,
+				input.actor.userId,
+				input.actor.role,
+				branch,
+				input.expectedRevision
+			);
+	}
+	return db
+		.prepare(
+			`INSERT INTO stock_policy (
+			cabang_id, mode, revision, disabled_at, reconciled_at, updated_at,
+			updated_by, updated_by_role, reconciliation_job_id
+		 ) VALUES (?, 'ignored', 1, ?, NULL, ?, ?, ?, NULL)
+		 ON CONFLICT(cabang_id) DO NOTHING`
+		)
+		.bind(branch, input.now, input.now, input.actor.userId, input.actor.role);
+}
+
+export async function writeStockPolicy(
+	db: D1Database,
+	branch: BranchContext,
+	input: StockPolicyWrite
+): Promise<{ policy: StockPolicy; changed: boolean }> {
+	const current = await readStockPolicyForWrite(db, branch);
+	const next = planStockPolicyChange(current, input);
+	if (next === current) return { policy: current, changed: false };
+
+	const result = await stockPolicyDisableStatement(db, branch, input).run();
 	// D1 may include AFTER-trigger history inserts in changes; zero alone means CAS miss.
 	if (Number(result.meta.changes ?? 0) === 0) {
 		throw new StockPolicyConflictError(
@@ -180,31 +183,4 @@ export async function writeStockPolicy(
 		);
 	}
 	return { policy: next, changed: true };
-}
-
-export function loadBranchStockPolicy(
-	platform: App.Platform | undefined,
-	branch: BranchContext
-): Promise<StockPolicy> {
-	return loadStockPolicy(getRawDb(platform, branch), branch);
-}
-
-export async function updateBranchStockPolicy(
-	platform: App.Platform | undefined,
-	branch: BranchContext,
-	session: NonNullable<App.Locals['authSession']>,
-	input: StockPolicyWrite
-): Promise<{ policy: StockPolicy; changed: boolean }> {
-	const db = getRawDb(platform, branch);
-	const result = await writeStockPolicy(db, branch, input);
-	if (result.changed) {
-		await Promise.all([
-			publish(platform, branch, 'stock_policy', 'update', { key: branch }),
-			auditDataChange(db, branch, session, 'stock_policy', 'update', branch, {
-				mode: result.policy.mode,
-				revision: result.policy.revision
-			})
-		]);
-	}
-	return result;
 }

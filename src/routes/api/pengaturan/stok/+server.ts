@@ -4,9 +4,9 @@ import { requireAnyRole, requireAuthSession, requireSessionBranch } from '$lib/s
 import { isOwnerRole } from '$lib/utils/roles';
 import {
 	loadBranchStockPolicy,
-	updateBranchStockPolicy,
-	type StockPolicyMode
-} from '$lib/server/stock/stockPolicy';
+	updateBranchStockPolicy
+} from '$lib/server/stock/branchStockPolicy';
+import type { StockPolicyMode } from '$lib/server/stock/stockPolicy';
 import type { RequestHandler } from './$types';
 
 const BODY_FIELDS = new Set(['branch', 'expected_revision', 'mode']);
@@ -38,7 +38,7 @@ function parsePutBody(value: unknown): {
 	}
 	if (
 		typeof body.expected_revision !== 'number' ||
-		!Number.isInteger(body.expected_revision) ||
+		!Number.isSafeInteger(body.expected_revision) ||
 		body.expected_revision < 0
 	) {
 		throw kitError(400, 'expected_revision harus bilangan bulat nonnegatif');

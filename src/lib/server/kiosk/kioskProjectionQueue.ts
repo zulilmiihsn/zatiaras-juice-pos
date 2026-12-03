@@ -7,7 +7,7 @@ export interface ProjectionTransaction extends Partial<
 	get<T>(key: string): Promise<T | undefined>;
 	put<T>(key: string, value: T): Promise<void>;
 }
-type Kind = 'shift-opened' | 'sale-recorded' | 'shift-closed';
+type Kind = 'shift-opened' | 'sale-recorded' | 'shift-closed' | 'stock-policy-disabled';
 
 /** This is a coordinator snapshot, not proof that the phones have emptied their local queues. */
 export async function readKioskProjectionStatus(tx: Pick<ProjectionTransaction, 'get'>) {

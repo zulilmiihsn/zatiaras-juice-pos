@@ -1087,6 +1087,87 @@ try {
 				corruptArchiveReadback = false;
 			}
 		}
+		if (!rolling && branch === 'balikpapan') {
+			const stockApi = `/api/pengaturan/stok?branch=${branch}`;
+			const stockBalance = () =>
+				db
+					.prepare('SELECT stok FROM produk WHERE cabang_id=? AND id=?')
+					.bind(branch, 'juice')
+					.first('stok');
+			const available = await stockBalance();
+			assert.ok(Number.isInteger(available) && available > 0 && available < 99);
+			const inventoryShift = 'stock-policy-fixture';
+			await ownerShift('POST', { id: inventoryShift, openingCash: 0 }, 'opened');
+			const item = requestBody.sale.lines[0];
+			const lastStock = await cashierPost({
+				...requestBody,
+				sale: {
+					...requestBody.sale,
+					id: 'last-stock-fixture',
+					shiftId: inventoryShift,
+					cash: available * item.unitPrice,
+					lines: [{ ...item, qty: available }]
+				}
+			});
+			assert.equal(lastStock.status, 200, await lastStock.clone().text());
+			const pendingSale = {
+				...requestBody,
+				sale: {
+					...requestBody.sale,
+					id: 'ignored-stock-fixture',
+					shiftId: inventoryShift,
+					cash: item.qty * item.unitPrice,
+					lines: [item]
+				}
+			};
+			assert.equal((await cashierPost(pendingSale)).status, 409);
+			const before = (await (await owner.fetch(stockApi)).json()).data;
+			assert.equal(before.mode, 'tracked');
+			const disable = (caller = owner, token = csrfOwner, target = branch) =>
+				caller.fetch('/api/pengaturan/stok', {
+					method: 'PUT',
+					headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+					body: JSON.stringify({
+						branch: target,
+						mode: 'ignored',
+						expected_revision: before.revision
+					})
+				});
+			assert.equal((await disable(owner, '')).status, 403);
+			assert.equal((await disable(browser, cashierToken)).status, 403);
+			assert.equal((await disable(owner, csrfOwner, other)).status, 403);
+			for (const response of await Promise.all([disable(), disable()])) {
+				assert.equal(response.status, 200, await response.clone().text());
+				const { data } = await response.json();
+				assert.equal(data.mode, 'ignored');
+				assert.equal(data.revision, before.revision + 1);
+			}
+			assert.equal((await (await browser.fetch(stockApi)).json()).data.mode, 'ignored');
+			const postDisable = await cashierPost(pendingSale);
+			assert.equal(postDisable.status, 200, await postDisable.clone().text());
+			const ignoredReceipt = await postDisable.json();
+			assert.equal(ignoredReceipt.receiptId, pendingSale.sale.id);
+			await ownerShift('PATCH', { id: inventoryShift }, 'closed');
+			assert.deepEqual(await (await cashierPost(pendingSale)).json(), ignoredReceipt);
+			const projectedSale = () =>
+				db
+					.prepare(
+						'SELECT stock_policy_mode FROM buku_kas WHERE cabang_id = ? AND idempotency_key = ?'
+					)
+					.bind(branch, `kiosk:${pendingSale.sale.id}`)
+					.first('stock_policy_mode');
+			const until = performance.now() + 80000;
+			while (!(await projectedSale()) && performance.now() < until) await sleep(250);
+			assert.equal(await projectedSale(), 'ignored');
+			assert.equal(await stockBalance(), 0);
+			assert.equal(
+				await db
+					.prepare('SELECT COUNT(*) AS n FROM stock_policy_transitions WHERE cabang_id = ?')
+					.bind(branch)
+					.first('n'),
+				1
+			);
+		}
 		console.log(`branch-account-compiled: ${branch} login, struk, shift, D1 dan arsip R2 cocok`);
 	}
 } finally {

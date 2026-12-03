@@ -5,7 +5,7 @@ import { CheckoutDomainError } from '../checkout/utils';
 import { selectRecipe } from '../checkout/financials';
 import type { PosTransactionItemInput } from '../checkout/types';
 
-const MODE = 'inventory:mode';
+export const KIOSK_INVENTORY_MODE = 'inventory:mode';
 type IngredientUse = { ingredientId: string; amount: number };
 type RecipeUse = IngredientUse & { porsi?: string | null };
 type ProductStock = { id: string; remaining: number | null; recipe: RecipeUse[] | null };
@@ -92,7 +92,7 @@ export async function seedKioskInventory(tx: DurableObjectTransaction, seed: Kio
 	for (const ingredient of seed.ingredients)
 		await tx.put('inventory:ingredient:' + ingredient.id, ingredient.remaining);
 	for (const addOn of seed.addOns) await tx.put('inventory:extra:' + addOn.id, addOn);
-	await tx.put(MODE, seed.mode);
+	await tx.put(KIOSK_INVENTORY_MODE, seed.mode);
 }
 
 /** A single storage transaction owns availability, receipt, and outbox. */
@@ -100,8 +100,8 @@ export async function reserveKioskInventory(
 	tx: DurableObjectTransaction,
 	items: PosTransactionItemInput[]
 ) {
-	const mode = await tx.get<StockPolicyMode>(MODE);
-	if (mode === 'ignored') return;
+	const mode = await tx.get<StockPolicyMode>(KIOSK_INVENTORY_MODE);
+	if (mode === 'ignored') return mode;
 	if (mode !== 'tracked') throw new CheckoutDomainError(409, 'Stok kios belum disiapkan');
 	const products = new Map<string, ProductStock>();
 	const ingredientDemand = new Map<string, number>();
@@ -148,4 +148,5 @@ export async function reserveKioskInventory(
 	for (const [id, product] of products) {
 		if (product.remaining !== null) await tx.put('inventory:product:' + id, product);
 	}
+	return mode;
 }

@@ -25,7 +25,7 @@ import { consumePosRateLimit } from './posRateLimit';
 import { buildOrderCreatedStatement } from '../orderNotifications/repository';
 import { resolveCheckoutNotificationOrigin } from '../orderNotifications/useCase';
 import { kickOrderNotifications } from '../orderNotifications/delivery';
-import { loadStockPolicy } from '../stock/stockPolicy';
+import { loadStockPolicy, type StockPolicyMode } from '../stock/stockPolicy';
 import type {
 	CheckoutCapabilities,
 	CheckoutResult,
@@ -76,7 +76,7 @@ interface CheckoutInput {
 	session: CheckoutSession;
 	platform: App.Platform | undefined;
 	rawBody: unknown;
-	kioskProjection?: { orderNumber: number; orderDate: string };
+	kioskProjection?: { orderNumber: number; orderDate: string; inventoryMode?: StockPolicyMode };
 }
 
 function fail(status: number, message: string): never {
@@ -232,12 +232,17 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 	}
 
 	const stockPolicy = await loadStockPolicy(db, branch);
+	const coordinatedMode = input.kioskProjection?.inventoryMode;
+	if (coordinatedMode && coordinatedMode !== stockPolicy.mode)
+		fail(409, 'Kebijakan stok transaksi kios belum sinkron.');
 	const { inventoryApplication, replayDisposition } = await resolveStockReplay({
 		db,
 		branch,
 		platform,
 		body,
-		mode,
+		// A coordinator-accepted sale is ordered after its policy change in the trusted outbox.
+		// Old records without a committed mode retain the previous epoch checks.
+		mode: coordinatedMode ? 'online' : mode,
 		stockPolicy,
 		idempotencyKey,
 		requestFingerprint

@@ -88,6 +88,7 @@ export interface CoordinatedSaleRecord {
 	orderNumber: number;
 	orderDate: string;
 	stockPolicyEpoch?: string;
+	inventoryMode?: Awaited<ReturnType<typeof reserveKioskInventory>>;
 	userId: string;
 	request: SaleInput;
 	receipt: ReturnType<typeof buildReceiptFromQuote>;
@@ -215,7 +216,7 @@ export async function recordCoordinatedSale(
 		const handoff = await tx.get<{ date: string }>('sale:handoff');
 		if (!handoff || orderDate < handoff.date)
 			throw new CheckoutDomainError(409, 'Penghitung antrean kios belum dialihkan');
-		await reserveKioskInventory(tx, input.items);
+		const inventoryMode = await reserveKioskInventory(tx, input.items);
 		const counter = 'sale:counter:' + orderDate;
 		const orderNumber = ((await tx.get<number>(counter)) ?? 0) + 1;
 		if (!Number.isSafeInteger(orderNumber))
@@ -228,6 +229,7 @@ export async function recordCoordinatedSale(
 			receipt,
 			orderNumber,
 			orderDate,
+			inventoryMode,
 			stockPolicyEpoch
 		} satisfies Record);
 		await enqueueKioskProjection(tx, 'sale-recorded', key, alarmAt);
