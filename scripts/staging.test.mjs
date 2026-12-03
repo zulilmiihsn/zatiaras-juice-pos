@@ -36,6 +36,7 @@ test('staging Pages keeps the retired cashier route unavailable without a redire
 	for (const [path, method] of [
 		['/operasional', 'GET'],
 		['/operasional/', 'GET'],
+		['/%6fperasional', 'GET'],
 		['/operasional/__data.json', 'GET'],
 		['/operasional?/sale', 'POST']
 	]) {
@@ -578,6 +579,7 @@ await test('branch staging gateway has no data bindings and backends are account
 		configs.gateway.vars.BRANCH_STAGING_ALIAS_ORIGIN,
 		'https://zpos-gateway-staging.samarinda.workers.dev'
 	);
+	assert.equal(configs.pages.vars.STAGING_DISABLE_LEGACY_POS, 'yes');
 	assert.deepEqual(configs.pages.services, [
 		{ binding: 'STAGING_GATEWAY', service: 'zpos-gateway-staging', entrypoint: 'StagingGateway' }
 	]);
