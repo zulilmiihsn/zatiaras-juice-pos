@@ -656,11 +656,22 @@ try {
 		assert.equal(statusResponse.headers.get('cache-control'), 'no-store');
 		assert.deepEqual(await statusResponse.json(), { shift: 'closed', pending: 0, paused: false });
 		assert.match(browser.cookies.get('__Host-zatiaras_branch'), new RegExp(`^${branch}\\.`));
-		const status = await browser.fetch('/operasional');
-		assert.equal(status.status, 200);
-		assert.match(await status.text(), new RegExp(`cabang ${branch}`));
-		const action = (name, values) =>
-			browser.fetch(`/operasional?/${name}`, { method: 'POST', body: new URLSearchParams(values) });
+		const assertRetiredRoute = async () => {
+			for (const response of [
+				await browser.fetch('/operasional'),
+				await browser.fetch('/%6fperasional'),
+				await browser.fetch('/operasional?/sale', {
+					method: 'POST',
+					headers: { origin: publicOrigin },
+					body: new URLSearchParams({ id: 'retired-fixture' })
+				})
+			]) {
+				assert.equal(response.status, 404);
+				assert.equal(response.headers.has('location'), false);
+				await response.body?.cancel();
+			}
+		};
+		if (!rolling) await assertRetiredRoute();
 		const shiftId = 'shift-fixture';
 		const control = '/api/sesi-toko?control=1';
 		const controlStatus = async () => {
@@ -745,22 +756,7 @@ try {
 		assert.equal(probe.headers.get('x-zpos-live-refresh-ready'), 'yes');
 		assert.equal(probe.headers.get('x-zpos-coordinator-shift'), 'open');
 		assert.equal((await controlStatus()).shift.id, shiftId);
-		const saleValues = {
-			id: 'sale-fixture',
-			shiftId,
-			productId: 'juice',
-			qty: '1',
-			unitPrice: '10000',
-			portion: 'reguler',
-			payment: 'tunai',
-			cash: '10000'
-		};
-		const sale = await action('sale', saleValues);
-		assert.equal(sale.status, 200, `${branch}: penjualan`);
-		const actionResult = await sale.json();
-		assert.equal(actionResult.type, 'success');
-		assert.match(actionResult.data, /receiptId/);
-		assert.match(actionResult.data, /sale-fixture/);
+		const saleId = 'sale-fixture';
 		const kioskApi = '/api/pos/kiosk';
 		const ownerKiosk = await owner.fetch(kioskApi);
 		assert.equal(ownerKiosk.status, rolling ? 401 : 200);
@@ -774,7 +770,7 @@ try {
 			expectedBranch: branch,
 			expectedUserId: userId,
 			sale: {
-				id: saleValues.id,
+				id: saleId,
 				shiftId,
 				payment: 'tunai',
 				cash: 10000,
@@ -794,9 +790,13 @@ try {
 			(await cashierPost({ ...requestBody, expectedUserId: 'not-the-cashier' })).status,
 			401
 		);
+		const sale = await cashierPost(requestBody);
+		assert.equal(sale.status, 200, `${branch}: penjualan`);
+		const recorded = await sale.json();
+		assert.equal(recorded.receiptId, saleId);
 		const retry = await cashierPost(requestBody);
 		assert.equal(retry.status, 200);
-		assert.equal((await retry.json()).receiptId, saleValues.id);
+		assert.deepEqual(await retry.json(), recorded);
 		assert.equal(
 			(await cashierPost({ ...requestBody, sale: { ...requestBody.sale, cash: 11000 } })).status,
 			409
@@ -858,9 +858,7 @@ try {
 				)
 				.bind(branch, passwordHash)
 				.run();
-			const oldEntrypoints = immutablePageAssets(
-				await (await browser.fetch('/operasional')).text()
-			);
+			const oldEntrypoints = immutablePageAssets(await (await browser.fetch('/pos')).text());
 			assert.ok(oldEntrypoints.every((path) => rolling.retained.has(path)));
 			const [candidateApp] = (
 				await readdir(resolve('.svelte-kit/cloudflare/_app/immutable/entry'))
@@ -887,8 +885,9 @@ try {
 			await verifyAssets(criticalAssets);
 			await updateFixture(branch, { scriptPath, assets: common.assets });
 			assert.equal((await controlStatus()).shift.id, shiftId);
-			assert.equal((await (await action('sale', saleValues)).json()).data, actionResult.data);
+			assert.deepEqual(await (await cashierPost(requestBody)).json(), recorded);
 			await updateFixture('gateway', { scriptPath });
+			await assertRetiredRoute();
 			const newcomer = browserCaller();
 			const nextToken = (await (await newcomer.fetch('/api/csrf')).json()).token;
 			const nextLogin = await newcomer.fetch('/api/veriflogin', {
@@ -902,26 +901,30 @@ try {
 			assert.ok(previousSession && newSession);
 			assert.notEqual(newSession, previousSession);
 			await nextLogin.body?.cancel();
-			const newEntrypoints = immutablePageAssets(
-				await (await newcomer.fetch('/operasional')).text()
-			);
+			const newEntrypoints = immutablePageAssets(await (await newcomer.fetch('/pos')).text());
 			assert.ok(newEntrypoints.includes(candidatePath));
-			const nextSale = { ...saleValues, id: 'sale-new-release' };
+			const nextUser = await (await newcomer.fetch(kioskApi)).json();
+			const nextCsrf = (await (await newcomer.fetch('/api/csrf')).json()).token;
+			const nextSale = {
+				...requestBody,
+				expectedUserId: nextUser.userId,
+				sale: { ...requestBody.sale, id: 'sale-new-release' }
+			};
 			const submitNext = () =>
-				newcomer.fetch('/operasional?/sale', {
+				newcomer.fetch(kioskApi, {
 					method: 'POST',
-					body: new URLSearchParams(nextSale)
+					headers: { 'content-type': 'application/json', 'x-csrf-token': nextCsrf },
+					body: JSON.stringify(nextSale)
 				});
 			const response = await submitNext();
 			assert.equal(response.status, 200);
 			const nextReceipt = await response.json();
-			assert.equal(nextReceipt.type, 'success');
-			assert.match(nextReceipt.data, /sale-new-release/);
+			assert.equal(nextReceipt.receiptId, 'sale-new-release');
 			saleCount++;
 			await updateFixture(branch, { scriptPath: rolling.script });
 			await updateFixture('gateway', { scriptPath: rolling.script });
 			assert.equal((await controlStatus()).shift.id, shiftId);
-			assert.equal((await (await submitNext()).json()).data, nextReceipt.data);
+			assert.deepEqual(await (await submitNext()).json(), nextReceipt);
 			await verifyAssets(criticalAssets);
 			db = await runtime.getD1Database(dbBinding(branch), branch);
 			bucket = await runtime.getR2Bucket('STORAGE', 'storage');

@@ -12,7 +12,6 @@ import {
 	STAGING_DATABASES
 } from './staging.mjs';
 
-import stagingPages from '../staging/staging-gateway-pages.mjs';
 import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { deployBranchStagingPages } from './deploy-branch-staging-pages.mjs';
 import { buildBranchProductionCandidateConfigs } from './branch-production-candidate-config.mjs';
@@ -27,31 +26,6 @@ import {
 	mergeVerifiedImmutableAssets,
 	waitForPublicPagesAssets
 } from './pages-release-assets.mjs';
-
-test('staging Pages keeps the retired cashier route unavailable without a redirect', async () => {
-	const env = {
-		STAGING_DISABLE_LEGACY_POS: 'yes',
-		STAGING_GATEWAY: { fetch: () => new Response(null, { status: 200 }) }
-	};
-	for (const [path, method] of [
-		['/operasional', 'GET'],
-		['/operasional/', 'GET'],
-		['/%6fperasional', 'GET'],
-		['/operasional/__data.json', 'GET'],
-		['/operasional?/sale', 'POST']
-	]) {
-		const response = await stagingPages.fetch(
-			new Request('https://staging.example' + path, { method }),
-			env
-		);
-		assert.equal(response.status, 404);
-		assert.equal(response.headers.has('location'), false);
-	}
-	assert.equal(
-		(await stagingPages.fetch(new Request('https://staging.example/pos'), env)).status,
-		200
-	);
-});
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const production = ['wrangler.jsonc', 'wrangler.pages.jsonc', 'wrangler.realtime.jsonc'].map(read);
@@ -579,7 +553,6 @@ await test('branch staging gateway has no data bindings and backends are account
 		configs.gateway.vars.BRANCH_STAGING_ALIAS_ORIGIN,
 		'https://zpos-gateway-staging.samarinda.workers.dev'
 	);
-	assert.equal(configs.pages.vars.STAGING_DISABLE_LEGACY_POS, 'yes');
 	assert.deepEqual(configs.pages.services, [
 		{ binding: 'STAGING_GATEWAY', service: 'zpos-gateway-staging', entrypoint: 'StagingGateway' }
 	]);

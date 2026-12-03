@@ -51,8 +51,10 @@ Akun kasir masuk ke `/pos`; pemilik tetap masuk ke Beranda dan membuka `/pos` me
 PIN tetap mengikuti kebijakan cabang. Saat D1 sehat, kasir tetap memiliki sesi web biasa
 untuk navigasi dan Laporan sesuai izin; sesi kasir terpisah hanya dipakai untuk shift dan
 penjualan. Login melalui jalur cadangan saat kuota D1 habis tidak memberikan akses web.
-Tab lama di `/operasional` tetap memakai koordinator yang sama. Jangan mengalihkan
-penjualan ke penulis D1 lama.
+Sebelum rilis yang menghapus `/operasional`, pastikan ketiga cabang sudah memakai `/pos`,
+semua tab lama ditutup setelah pembayaran dipastikan, dan tidak ada transaksi yang menunggu
+konfirmasi di perangkat. Setelah rilis, GET dan POST `/operasional` mengembalikan 404 tanpa
+pengalihan. Jangan mengalihkan penjualan ke penulis D1 lama.
 
 Perangkat kasir harus bisa mencapai layanan kasir untuk menerima pembayaran. Jika respons
 terputus, buka **Periksa pembayaran** dan ulangi pembayaran yang sama; jangan buat penjualan
@@ -448,7 +450,8 @@ ON ringkasan_penjualan_harian(cabang_id, tanggal_penjualan);
    refresh menolak artefak yang kehilangan aset rujukan backend dan membaca kembali
    hash aset publik sesudah deploy. Gunakan waktu sepi untuk pasangan deploy ini.
 5. Catat versi backend/Pages sebelum dan sesudah rilis. Uji login browser dan pastikan
-   halaman `/operasional` termuat tanpa `404` aset atau error JavaScript di tiga cabang.
+   `/pos` termuat tanpa aset hilang atau error JavaScript di tiga cabang. Pastikan GET
+   dan POST `/operasional` mengembalikan 404 tanpa pengalihan.
 
 Gunakan artefak CI utuh dengan inventori config dan migrasi terverifikasi, bukan build
 parsial dari laptop. SHA deploy harus tetap HEAD ref yang dipilih. Jika harus rollback

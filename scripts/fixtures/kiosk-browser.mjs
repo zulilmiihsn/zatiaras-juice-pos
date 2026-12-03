@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -183,6 +183,17 @@ export async function exerciseKioskBrowser({
 			await loginFromBrowser(page, origin, { branch, username, password });
 			await expect(page).toHaveURL(/\/pos$/);
 			await expect(page.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
+			const catalogRequests = [];
+			const captureCatalog = (request) => {
+				const path = new URL(request.url()).pathname;
+				if (['/api/produk', '/api/kategori', '/api/tambahan'].includes(path))
+					catalogRequests.push(path);
+			};
+			page.on('request', captureCatalog);
+			await page.evaluate(() => window.dispatchEvent(new Event('online')));
+			await page.waitForLoadState('networkidle');
+			page.off('request', captureCatalog);
+			expect(catalogRequests, 'POS must not prefetch the web catalog on reconnect').toEqual([]);
 			const report = () =>
 				page.getByRole('navigation', { name: 'Navigasi utama' }).getByRole('link', {
 					name: 'Laporan',
@@ -206,84 +217,108 @@ export async function exerciseKioskBrowser({
 				await report().click();
 				await expect(page).toHaveURL(/\/laporan$/);
 			}
-			// Keep exercising the form URL loaded by older cashier tabs during a rollout.
-			await page.goto(origin + '/operasional');
+			const retired = await page.request.get(origin + '/operasional', { maxRedirects: 0 });
+			expect(retired.status()).toBe(404);
+			expect(retired.headers().location).toBeUndefined();
 		};
-		const pages = await Promise.all(
-			[0, 1].map(async () => {
-				const context = await browser.newContext({ serviceWorkers: 'block' });
-				await context.addInitScript(() => {
-					window.print = () => document.body.setAttribute('data-print-called', 'true');
-					// Run the optional layout work in this test rather than relying on browser idle timing.
-					window.requestIdleCallback = (run) =>
-						window.setTimeout(() => run({ didTimeout: true, timeRemaining: () => 0 }), 0);
-				});
-				const page = await context.newPage();
-				const catalogRequests = [];
-				page.on('request', (request) => {
-					const path = new URL(request.url()).pathname;
-					if (['/api/produk', '/api/kategori', '/api/tambahan'].includes(path))
-						catalogRequests.push(path);
-				});
-				await login(page);
-				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
-				await page.evaluate(() => window.dispatchEvent(new Event('online')));
-				await page.waitForLoadState('networkidle');
-				expect(catalogRequests, 'Login and scoped kiosk must not request the web catalog').toEqual(
-					[]
+		const cashierPage = async () => {
+			const context = await browser.newContext({ serviceWorkers: 'block' });
+			await context.addInitScript(() => {
+				localStorage.setItem(
+					'pos_printer_config',
+					JSON.stringify({ method: 'bluetooth', printMode: 'text' })
 				);
-				const cookie = (await context.cookies()).find(
-					({ name }) => name === `zatiaras_kiosk_${branch}`
-				);
-				expect(cookie?.httpOnly).toBe(true);
-				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
-				await page.getByRole('button', { name: 'Keluar', exact: true }).click();
-				await expect(page).toHaveURL(/\/login$/);
-				return page;
-			})
-		);
+				const server = {
+					connected: true,
+					async connect() {
+						return this;
+					},
+					async getPrimaryService() {
+						return {
+							getCharacteristics: async () => [
+								{
+									properties: { writeWithoutResponse: true },
+									writeValueWithoutResponse: async (bytes) => {
+										if (bytes.byteLength > 0) document.body.dataset.printCalled = 'true';
+									}
+								}
+							]
+						};
+					}
+				};
+				Object.defineProperty(navigator, 'bluetooth', {
+					value: { requestDevice: async () => ({ name: 'Printer uji', gatt: server }) }
+				});
+				// Run the optional layout work rather than relying on browser idle timing.
+				window.requestIdleCallback = (run) =>
+					window.setTimeout(() => run({ didTimeout: true, timeRemaining: () => 0 }), 0);
+			});
+			return context.newPage();
+		};
+		const pages = await Promise.all([cashierPage(), cashierPage()]);
+		for (const page of pages) {
+			await login(page);
+			const { token } = await (await page.request.get(origin + '/api/csrf')).json();
+			const logout = await page.request.post(origin + '/api/logout', {
+				headers: { origin, 'x-csrf-token': token }
+			});
+			expect(logout.ok()).toBe(true);
+			await page.evaluate(() => localStorage.removeItem('zatiaras_session'));
+		}
+
+		// The same enrolled devices must be able to log back in without D1.
 		outage = true;
 		await Promise.all(pages.map(login));
-		await pages[0].getByLabel(/Modal awal/).fill('100000');
-		await pages[0].getByLabel('PIN toko').fill('9876');
-		const opened = pages[0].waitForResponse(
-			(response) =>
-				response.request().method() === 'POST' &&
-				new URL(response.url()).pathname === '/operasional'
-		);
-		expect(
-			await pages[0]
-				.locator('form')
-				.first()
-				.evaluate((form) => ({ valid: form.checkValidity(), action: form.action }))
-		).toEqual({ valid: true, action: origin + '/operasional?/open' });
-		await pages[0].getByRole('button', { name: 'Buka Toko', exact: true }).click();
-		const openResponse = await opened;
-		expect(
-			openResponse.ok(),
-			`Open status ${openResponse.status()} ${errors.map((error) => String(error)).join('; ')}`
-		).toBe(true);
-		await expect(pages[0].getByText(/Kios sudah buka/)).toBeVisible();
-		await pages[1].reload();
+		for (const page of pages) {
+			const cookie = (await page.context().cookies()).find(
+				({ name }) => name === `zatiaras_kiosk_${branch}`
+			);
+			expect(cookie?.httpOnly).toBe(true);
+		}
+		const shiftId = randomUUID();
+		// Prepare the shift through the same scoped API. The POS UI has no inline shift form.
+		const changeShift = async (page, action) => {
+			const cashier = await (await page.request.get(origin + '/api/pos/kiosk')).json();
+			const { token } = await (await page.request.get(origin + '/api/csrf')).json();
+			const response = await page.request.patch(origin + '/api/pos/kiosk', {
+				headers: { origin, 'x-csrf-token': token },
+				data: {
+					action,
+					id: shiftId,
+					expectedBranch: branch,
+					expectedUserId: cashier.userId,
+					pin: '9876',
+					...(action === 'open' ? { openingCash: 100000 } : { confirm: true })
+				}
+			});
+			expect(response.ok(), `Shift ${action}: ${await response.text()}`).toBe(true);
+		};
+		await changeShift(pages[0], 'open');
+		const opened = await (await pages[1].request.get(origin + '/api/pos/kiosk?shift=1')).json();
+		expect(opened.shift).toMatchObject({ state: 'open', id: shiftId });
 		const orderNumbers = await Promise.all(
 			pages.map(async (page) => {
-				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
-				await page.getByLabel('Produk 1').selectOption('juice');
-				await page.getByLabel(/Uang diterima/).fill('12000');
-				await page.getByRole('button', { name: 'Catat Pembayaran' }).click();
-				const receipt = page.getByRole('region', { name: 'Struk kios' });
-				await expect(receipt).toContainText('Kembalian: Rp2.000');
-				await expect(page.locator('main[data-hydrated="true"]')).toBeVisible();
+				await page.reload();
+				await page.getByRole('button', { name: /(?:Pilih|Tambah) Jus/ }).click();
+				await page.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
+				await page.getByRole('button', { name: /^Bayar Rp/ }).click();
+				await page.getByLabel('Nama Pelanggan').fill('Pembeli uji');
+				await page.getByRole('button', { name: 'Tunai', exact: true }).click();
+				await page.getByRole('button', { name: 'Konfirmasi & Proses Transaksi' }).click();
+				await page.getByPlaceholder('0', { exact: true }).fill('12000');
+				await page.getByRole('button', { name: 'Selesai', exact: true }).click();
+				const receipt = page.getByRole('dialog', { name: 'Transaksi Berhasil' });
+				await expect(receipt).toContainText('Rp 2.000');
 				await receipt.getByRole('button', { name: 'Cetak Struk' }).click();
 				await expect(page.locator('body')).toHaveAttribute('data-print-called', 'true');
-				return (await receipt.getByText(/Nomor pesanan:/).textContent()).trim();
+				await expect(
+					page.getByText('Perintah cetak terkirim. Periksa hasil pada printer.')
+				).toBeVisible();
+				return (await receipt.locator('[aria-label^="Nomor pesanan "]').textContent()).trim();
 			})
 		);
 		expect(new Set(orderNumbers).size).toBe(2);
-		await pages[1].getByRole('checkbox', { name: /menutup shift/ }).check();
-		await pages[1].getByLabel('PIN toko').fill('9876');
-		await pages[1].getByRole('button', { name: 'Tutup Toko', exact: true }).click();
-		await expect(pages[1].getByText(/Shift ditutup/)).toBeVisible();
+		await changeShift(pages[1], 'close');
 		expect(errors).toEqual([]);
 	} finally {
 		try {
@@ -361,7 +396,7 @@ export async function exerciseBranchOrigin({ backends, password, username, setQu
 				await cold.addCookies([
 					{ name: 'fixture_route', value: 'balikpapan.invalid', url: origin }
 				]);
-				expect((await cold.request.get(origin + '/operasional')).status()).toBe(401);
+				expect((await cold.request.get(origin + '/api/pos/kiosk')).status()).toBe(401);
 			} finally {
 				await cold.close();
 			}

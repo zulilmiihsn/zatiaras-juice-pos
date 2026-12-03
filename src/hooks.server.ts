@@ -39,8 +39,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 			(event.request.method === 'POST' && event.url.pathname === '/api/veriflogin');
 		// POS requests validate the cashier capability on the coordinator, not on D1.
 		const cashierOnly =
-			['/api/pos/kiosk', '/operasional'].includes(event.url.pathname) &&
-			getCashierScope(event.cookies) !== null;
+			event.url.pathname === '/api/pos/kiosk' && getCashierScope(event.cookies) !== null;
 		event.locals.authSession =
 			entry || cashierOnly ? null : await getAuthSession(event.platform, sessionId);
 	} catch (error) {

@@ -99,7 +99,6 @@ export function buildBranchStagingConfigs({
 		pages_build_output_dir: 'public',
 		compatibility_date: frontend.compatibility_date,
 		compatibility_flags: frontend.compatibility_flags,
-		vars: { STAGING_DISABLE_LEGACY_POS: 'yes' },
 		services: [{ binding: 'STAGING_GATEWAY', service: frontend.name, entrypoint: 'StagingGateway' }]
 	};
 	let storage;
