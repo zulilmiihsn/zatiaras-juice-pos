@@ -36,8 +36,7 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	// The kiosk page validates its own scoped session; it is not a general web session.
-	const standaloneRoutes = ['/login', '/offline', '/unauthorized', '/operasional'];
+	const standaloneRoutes = ['/login', '/offline', '/unauthorized'];
 	const posOwnsAuth = (path: string) => path === '/pos' || path === '/pos/bayar';
 	const layoutSt = createLayoutState(
 		() => !standaloneRoutes.includes(page.url.pathname) && isStaffRole(userRole.value)
@@ -71,7 +70,7 @@
 
 	// Turunan, bukan state yang disinkronkan lewat $effect: render SSR sudah benar sejak awal,
 	// jadi halaman tanpa nav tidak sempat tampil bergeser selebar sidebar sebelum hidrasi.
-	const noNavRoutes = ['/login', '/unauthorized', '/pos/bayar', '/offline', '/operasional'];
+	const noNavRoutes = ['/login', '/unauthorized', '/pos/bayar', '/offline'];
 	const showNav = $derived(
 		!(
 			noNavRoutes.includes(page.url.pathname) ||

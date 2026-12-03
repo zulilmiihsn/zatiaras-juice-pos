@@ -207,7 +207,7 @@ export async function updateSesiTokoRow(
 	} | null;
 	if (!current?.id) throw new DomainError(404, 'Sesi tidak ditemukan');
 	if (current.kiosk_managed === 1)
-		throw new DomainError(409, 'Tutup shift ini dari mode operasional kios.');
+		throw new DomainError(409, 'Tutup shift ini dari halaman Kasir.');
 	const waktuBukaMs = Date.parse(String(current.waktu_buka ?? ''));
 	if (!Number.isFinite(waktuBukaMs) || waktuTutupMs < waktuBukaMs) {
 		throw new DomainError(400, 'Waktu tutup tidak boleh mendahului waktu buka');

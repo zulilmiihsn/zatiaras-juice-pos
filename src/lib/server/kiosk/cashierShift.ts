@@ -10,8 +10,7 @@ export async function changeCashierShift(
 	platform: App.Platform | undefined,
 	cookies: Pick<Cookies, 'get'>,
 	scope: Scope,
-	body: unknown,
-	legacy = false
+	body: unknown
 ) {
 	if (!body || typeof body !== 'object' || Array.isArray(body))
 		throw new DomainError(400, 'Periksa data shift.');
@@ -19,18 +18,13 @@ export async function changeCashierShift(
 		string,
 		unknown
 	>;
-	const unscopedLegacy = legacy && expectedBranch == null && expectedUserId == null;
-	let actor: string | undefined;
-	if (!unscopedLegacy) {
-		if (
-			expectedBranch !== scope.branch ||
-			typeof expectedUserId !== 'string' ||
-			!expectedUserId ||
-			expectedUserId.length > 128
-		)
-			throw new DomainError(409, 'Identitas kasir sudah berubah.');
-		actor = expectedUserId;
-	}
+	if (
+		expectedBranch !== scope.branch ||
+		typeof expectedUserId !== 'string' ||
+		!expectedUserId ||
+		expectedUserId.length > 128
+	)
+		throw new DomainError(409, 'Identitas kasir sudah berubah.');
 	if (action !== 'open' && action !== 'close')
 		throw new DomainError(400, 'Aksi shift tidak valid.');
 	if (typeof id !== 'string' || !shiftId.test(id))
@@ -39,10 +33,10 @@ export async function changeCashierShift(
 	if (action === 'open') {
 		if (typeof openingCash !== 'number' || !Number.isSafeInteger(openingCash) || openingCash < 0)
 			throw new DomainError(400, 'Periksa nominal modal awal.');
-		result = await openKioskShift(platform, cookies, scope, id, openingCash, pin, actor);
+		result = await openKioskShift(platform, cookies, scope, id, openingCash, pin, expectedUserId);
 	} else {
 		if (confirm !== true) throw new DomainError(400, 'Konfirmasi penutupan shift diperlukan.');
-		result = await closeKioskShift(platform, cookies, scope, id, pin, actor);
+		result = await closeKioskShift(platform, cookies, scope, id, pin, expectedUserId);
 	}
 	if (!result || result.ok === false) throw new DomainError(401, 'Sesi kasir telah berubah.');
 	if (result.status === 'policy-blocked')

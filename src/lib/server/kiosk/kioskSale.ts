@@ -79,7 +79,7 @@ export async function acceptKioskSale(
 	cookies: Pick<Cookies, 'get'>,
 	session: NonNullable<ReturnType<typeof parseKioskSession>>,
 	body: unknown,
-	expectedUserId?: string
+	expectedUserId: string
 ) {
 	const sale = parseKioskSale(body);
 	const unconfirmed = () =>

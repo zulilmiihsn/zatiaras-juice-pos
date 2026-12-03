@@ -46,11 +46,9 @@ backup D1 penuh di Cloudflare dan pemulihan koordinator produksi belum tersertif
 
 Sesi perangkat kasir masuk ke `/pos` dan memakai koordinator cabang untuk buka/tutup shift
 serta penjualan. Gunakan status **Toko buka/tutup** di layar kasir untuk mengubah shift.
-PIN tetap mengikuti kebijakan cabang. Membuka `/operasional` kini mengarah ke `/pos`.
-Layar lama tidak merender katalog atau formulir lagi. Kiriman dari tab lama yang masih
-terbuka tetap dapat diproses dan menampilkan struk. Jika status pembayaran belum pasti,
-muat ulang respons POST dan konfirmasi kirim ulang formulir yang sama bila diminta browser.
-Jangan hapus penerima form lama sebelum tab lama tidak dipakai. Jangan mengalihkan penjualan
+PIN tetap mengikuti kebijakan cabang. Layar dan aksi form kasir lama tidak disajikan lagi.
+Sebelum merilis penghapusan ini, pastikan tidak ada tab kasir yang masih memakai layar
+lama atau menyimpan pembayaran yang belum terkonfirmasi. Jangan mengalihkan penjualan
 ke penulis D1 lama.
 
 Perangkat kasir harus bisa mencapai layanan kasir untuk menerima pembayaran. Jika respons
@@ -447,7 +445,7 @@ ON ringkasan_penjualan_harian(cabang_id, tanggal_penjualan);
    refresh menolak artefak yang kehilangan aset rujukan backend dan membaca kembali
    hash aset publik sesudah deploy. Gunakan waktu sepi untuk pasangan deploy ini.
 5. Catat versi backend/Pages sebelum dan sesudah rilis. Uji login browser dan pastikan
-   halaman `/operasional` termuat tanpa `404` aset atau error JavaScript di tiga cabang.
+   halaman `/pos` termuat tanpa `404` aset atau error JavaScript di tiga cabang.
 
 Gunakan artefak CI utuh dengan inventori config dan migrasi terverifikasi, bukan build
 parsial dari laptop. SHA deploy harus tetap HEAD ref yang dipilih. Jika harus rollback

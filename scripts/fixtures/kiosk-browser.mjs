@@ -183,8 +183,7 @@ export async function exerciseKioskBrowser({
 			await loginFromBrowser(page, origin, { branch, username, password });
 			await expect(page).toHaveURL(/\/pos$/);
 			await expect(page.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
-			await page.goto(origin + '/operasional');
-			await expect(page).toHaveURL(origin + '/pos');
+			expect((await page.request.get(origin + '/operasional')).status()).toBe(404);
 		};
 		const pages = await Promise.all(
 			[0, 1].map(async () => {
@@ -359,7 +358,7 @@ export async function exerciseBranchOrigin({ backends, password, username, setQu
 				await cold.addCookies([
 					{ name: 'fixture_route', value: 'balikpapan.invalid', url: origin }
 				]);
-				expect((await cold.request.get(origin + '/operasional')).status()).toBe(401);
+				expect((await cold.request.get(origin + '/api/pos/kiosk')).status()).toBe(401);
 			} finally {
 				await cold.close();
 			}

@@ -588,16 +588,15 @@ try {
 		assert.equal(statusResponse.headers.get('cache-control'), 'no-store');
 		assert.deepEqual(await statusResponse.json(), { shift: 'closed', pending: 0, paused: false });
 		assert.match(browser.cookies.get('__Host-zatiaras_branch'), new RegExp(`^${branch}\\.`));
-		const status = await browser.fetch('/operasional');
-		if (status.status === 303) {
-			assert.equal(status.headers.get('location'), '/pos');
-		} else {
-			// The in-process Miniflare service binding can return the followed response.
-			assert.equal(status.status, 200);
-			assert.equal(await status.text(), await (await browser.fetch('/pos')).text());
+		if (!rolling) {
+			const retired = await browser.fetch('/operasional');
+			assert.equal(retired.status, 404);
+			const oldForm = await browser.fetch('/operasional?/sale', {
+				method: 'POST',
+				body: new URLSearchParams({ id: 'obsolete' })
+			});
+			assert.equal(oldForm.status, 404);
 		}
-		const action = (name, values) =>
-			browser.fetch(`/operasional?/${name}`, { method: 'POST', body: new URLSearchParams(values) });
 		const shiftId = 'shift-fixture';
 		const control = '/api/sesi-toko?control=1';
 		const controlStatus = async () => {
@@ -706,32 +705,6 @@ try {
 		assert.equal(probe.headers.get('x-zpos-live-refresh-ready'), 'yes');
 		assert.equal(probe.headers.get('x-zpos-coordinator-shift'), 'open');
 		assert.equal((await controlStatus()).shift.id, shiftId);
-		const saleValues = {
-			id: 'sale-fixture',
-			shiftId,
-			productId: 'juice',
-			qty: '1',
-			unitPrice: '10000',
-			portion: 'reguler',
-			payment: 'tunai',
-			cash: '10000'
-		};
-		const sale = await action('sale', saleValues);
-		assert.equal(sale.status, 200, `${branch}: penjualan`);
-		const actionResult = await sale.json();
-		assert.equal(actionResult.type, 'success');
-		assert.match(actionResult.data, /receiptId/);
-		assert.match(actionResult.data, /sale-fixture/);
-		const nativeRetry = await browser.fetch('/operasional?/sale', {
-			method: 'POST',
-			headers: { accept: 'text/html' },
-			body: new URLSearchParams(saleValues)
-		});
-		assert.equal(nativeRetry.status, 200);
-		const nativeReceipt = await nativeRetry.text();
-		assert.match(nativeReceipt, /Struk kios/);
-		assert.match(nativeReceipt, /sale-fixture/);
-		assert.doesNotMatch(nativeReceipt, /<form\b|Mode operasional kios/);
 		const kioskApi = '/api/pos/kiosk';
 		assert.equal((await owner.fetch(kioskApi)).status, 401);
 		const kiosk = await browser.fetch(kioskApi);
@@ -743,7 +716,7 @@ try {
 			expectedBranch: branch,
 			expectedUserId: userId,
 			sale: {
-				id: saleValues.id,
+				id: 'sale-fixture',
 				shiftId,
 				payment: 'tunai',
 				cash: 10000,
@@ -751,21 +724,27 @@ try {
 			}
 		};
 		const cashierToken = (await (await browser.fetch('/api/csrf')).json()).token;
-		const cashierPost = (body, csrf = cashierToken) =>
-			browser.fetch(kioskApi, {
+		const submitSale = (client, body, csrf) =>
+			client.fetch(kioskApi, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
 				body: JSON.stringify(body)
 			});
+		const cashierPost = (body, csrf = cashierToken) => submitSale(browser, body, csrf);
 		assert.equal((await cashierPost(requestBody, '')).status, 403);
 		assert.equal((await cashierPost({ ...requestBody, expectedBranch: other })).status, 409);
 		assert.equal(
 			(await cashierPost({ ...requestBody, expectedUserId: 'not-the-cashier' })).status,
 			401
 		);
+		const sale = await cashierPost(requestBody);
+		assert.equal(sale.status, 200, `${branch}: penjualan`);
+		const actionResult = await sale.json();
+		assert.equal(actionResult.receiptId, requestBody.sale.id);
+		assert.equal(actionResult.receipt.total_amount, 10000);
 		const retry = await cashierPost(requestBody);
 		assert.equal(retry.status, 200);
-		assert.equal((await retry.json()).receiptId, saleValues.id);
+		assert.deepEqual(await retry.json(), actionResult);
 		assert.equal(
 			(await cashierPost({ ...requestBody, sale: { ...requestBody.sale, cash: 11000 } })).status,
 			409
@@ -829,7 +808,8 @@ try {
 			await verifyAssets(criticalAssets);
 			await updateFixture(branch, { scriptPath, assets: common.assets });
 			assert.equal((await controlStatus()).shift.id, shiftId);
-			assert.equal((await (await action('sale', saleValues)).json()).data, actionResult.data);
+			assert.equal((await browser.fetch('/operasional')).status, 404);
+			assert.deepEqual(await (await cashierPost(requestBody)).json(), actionResult);
 			await updateFixture('gateway', { scriptPath });
 			const newcomer = browserCaller();
 			const nextToken = (await (await newcomer.fetch('/api/csrf')).json()).token;
@@ -846,22 +826,23 @@ try {
 			await nextLogin.body?.cancel();
 			const newEntrypoints = immutablePageAssets(await (await newcomer.fetch('/pos')).text());
 			assert.ok(newEntrypoints.includes(candidatePath));
-			const nextSale = { ...saleValues, id: 'sale-new-release' };
-			const submitNext = () =>
-				newcomer.fetch('/operasional?/sale', {
-					method: 'POST',
-					body: new URLSearchParams(nextSale)
-				});
+			const newcomerToken = (await (await newcomer.fetch('/api/csrf')).json()).token;
+			const newcomerId = (await (await newcomer.fetch(kioskApi)).json()).userId;
+			const nextSale = {
+				...requestBody,
+				expectedUserId: newcomerId,
+				sale: { ...requestBody.sale, id: 'sale-new-release' }
+			};
+			const submitNext = () => submitSale(newcomer, nextSale, newcomerToken);
 			const response = await submitNext();
 			assert.equal(response.status, 200);
 			const nextReceipt = await response.json();
-			assert.equal(nextReceipt.type, 'success');
-			assert.match(nextReceipt.data, /sale-new-release/);
+			assert.equal(nextReceipt.receiptId, nextSale.sale.id);
 			saleCount++;
 			await updateFixture(branch, { scriptPath: rolling.script });
 			await updateFixture('gateway', { scriptPath: rolling.script });
 			assert.equal((await controlStatus()).shift.id, shiftId);
-			assert.equal((await (await submitNext()).json()).data, nextReceipt.data);
+			assert.deepEqual(await (await submitNext()).json(), nextReceipt);
 			await verifyAssets(criticalAssets);
 			db = await runtime.getD1Database(dbBinding(branch), branch);
 			bucket = await runtime.getR2Bucket('STORAGE', 'storage');

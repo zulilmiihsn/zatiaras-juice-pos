@@ -161,31 +161,43 @@ async function smoke({ pagesOrigin, pagesKey } = {}) {
 	const session = await login(call, 'samarinda', id, password);
 	assert.equal(session.status, 200, 'Login Samarinda gagal; Berau tidak diubah');
 	assert.equal((await session.json()).scope, 'operasional');
-	const action = async (name, fields, expected) => {
-		const result = await call(`/operasional?/${name}`, {
-			method: 'POST',
-			body: new URLSearchParams(fields)
+	const api = '/api/pos/kiosk';
+	const { userId } = await (await call(api)).json();
+	assert.equal(userId, id);
+	const { token } = await (await call('/api/csrf')).json();
+	const scope = { expectedBranch: 'samarinda', expectedUserId: userId };
+	const action = async (method, body) => {
+		const result = await call(api, {
+			method,
+			headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+			body: JSON.stringify({ ...scope, ...body })
 		});
-		assert.equal(result.status, 200, `Aksi ${name} gagal`);
-		assert.ok((await result.text()).includes(expected), `Aksi ${name} tidak terkonfirmasi`);
+		assert.equal(result.status, 200, `Aksi ${method} gagal`);
+		return result.json();
 	};
 	const transact = async () => {
-		await action('open', { id, openingCash: '100000' }, 'Pembukaan shift terkonfirmasi');
+		await action('PATCH', { action: 'open', id, openingCash: 100000 });
 		try {
 			const sale = {
 				id: `${id}-sale`,
 				shiftId: id,
-				productId: product.id,
-				qty: '1',
-				unitPrice: String(product.harga),
-				portion: 'reguler',
 				payment: 'tunai',
-				cash: String(product.harga)
+				cash: product.harga,
+				lines: [
+					{
+						productId: product.id,
+						qty: 1,
+						unitPrice: product.harga,
+						portion: 'reguler',
+						addOnIds: []
+					}
+				]
 			};
-			await action('sale', sale, 'receiptId');
-			await action('sale', sale, 'receiptId');
+			const recorded = await action('POST', { sale });
+			assert.equal(recorded.receiptId, sale.id);
+			assert.deepEqual(await action('POST', { sale }), recorded);
 		} finally {
-			await action('close', { id, confirm: 'yes' }, 'Shift ditutup');
+			await action('PATCH', { action: 'close', id, confirm: true });
 		}
 	};
 	if (pagesOrigin) await transact();

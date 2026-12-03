@@ -209,7 +209,7 @@ test('mode jeda menutup akses ketiga cabang sebelum menyentuh backend', async ()
 		assert.equal(response.headers.has('set-cookie'), false);
 	}
 	assert.equal(
-		(await handle(new Request(`${origin}/operasional?/sale`, { method: 'POST' }))).status,
+		(await handle(new Request(`${origin}/api/pos/kiosk`, { method: 'POST' }))).status,
 		503
 	);
 	assert.equal((await handle(new Request(`${origin}/login`))).status, 503);
@@ -229,7 +229,7 @@ test('satu origin mengikat rute pada sesi dan mempertahankan cookie, path, serta
 	);
 	const cookie = cookies.map((c) => c.split(';')[0]).join('; ');
 	const follow = await handle(
-		new Request(`${origin}//other.test/operasional?/sale`, {
+		new Request(`${origin}//other.test/api/pos/kiosk`, {
 			method: 'POST',
 			headers: { cookie },
 			body: 'form-data'
@@ -237,13 +237,13 @@ test('satu origin mengikat rute pada sesi dan mempertahankan cookie, path, serta
 	);
 	assert.deepEqual(await follow.json(), {
 		branch: 'berau',
-		url: `${origin}//other.test/operasional?/sale`,
+		url: `${origin}//other.test/api/pos/kiosk`,
 		body: 'form-data'
 	});
 	assert.equal(
 		(
 			await handle(
-				new Request(`${origin}/operasional`, {
+				new Request(`${origin}/api/pos/kiosk`, {
 					headers: { cookie: cookie.replace('fixture-berau', 'fixture-samarinda') }
 				})
 			)
@@ -253,7 +253,7 @@ test('satu origin mengikat rute pada sesi dan mempertahankan cookie, path, serta
 	assert.equal(
 		(
 			await handle(
-				new Request(`${origin}/operasional`, {
+				new Request(`${origin}/api/pos/kiosk`, {
 					headers: { cookie: cookie.replace('branch=berau.', 'branch=balikpapan.') }
 				})
 			)

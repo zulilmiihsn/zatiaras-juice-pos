@@ -196,7 +196,7 @@ export async function submitKioskSale(
 	fields: {
 		id: string;
 		shiftId: string;
-		expectedUserId?: string;
+		expectedUserId: string;
 		customerName?: string;
 		lines: Array<{
 			productId: string;
@@ -222,7 +222,7 @@ export async function openKioskShift(
 	id: string,
 	openingCash: number,
 	pin: unknown,
-	expectedUserId?: string
+	expectedUserId: string
 ) {
 	return requestDevice(platform, session.branch, cookies, 'shift-open', {
 		sid: session.sid,
@@ -238,7 +238,7 @@ export async function closeKioskShift(
 	session: NonNullable<ReturnType<typeof parseKioskSession>>,
 	id: string,
 	pin: unknown,
-	expectedUserId?: string
+	expectedUserId: string
 ) {
 	return requestDevice(platform, session.branch, cookies, 'shift-close', {
 		sid: session.sid,
