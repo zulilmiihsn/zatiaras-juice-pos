@@ -16,7 +16,7 @@ import { deployWorkerVersion, uploadWorkerVersion, wrangler } from './deploy-bra
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
 import { rolloutWorkerVersions, soleWorkerVersion } from './rolling-worker-versions.mjs';
 import { prepareRollingBaseline } from './production-rolling-evidence.mjs';
-import { MANIFEST_PATH, readManifest } from './preflight-release.mjs';
+import { assertReleaseMigrationLedger, MANIFEST_PATH, readManifest } from './preflight-release.mjs';
 import {
 	applicationEntrypoint,
 	immutableAssetHash,
@@ -271,14 +271,21 @@ try {
 		);
 	}
 	if (refreshLive) {
+		const artifact = readManifest();
+		assert.equal(artifact.commit_sha, process.env.RELEASE_COMMIT_SHA);
 		for (const branch of branches) {
 			const [state] = await cloud(
 				branch,
 				`d1/database/${destinations[branch].id}/query`,
-				'SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1'
+				'SELECT name FROM d1_migrations ORDER BY id'
 			);
 			assert.ok(state.success);
-			assert.equal(state.results?.[0]?.name, '0053_drop_duplicate_daily_sales_index.sql');
+			assertReleaseMigrationLedger(
+				artifact,
+				state.results?.map((row) => row.name),
+				branch
+			);
+			console.log(`${branch}: ledger cocok dengan artefak rilis (${state.results.at(-1).name})`);
 		}
 	}
 	await snapshotBuiltAssets(resolve('.svelte-kit/cloudflare'), publicAssets);

@@ -20,6 +20,7 @@ import { rolloutWorkerVersions, soleWorkerVersion } from './rolling-worker-versi
 import { exerciseRollingPages } from './test-fixtures/rolling-pages-staging.mjs';
 import { assertRollingReleaseEvidence } from './production-rolling-evidence.mjs';
 import { wrangler } from './deploy-branch-worker-cli.mjs';
+import { assertReleaseMigrationLedger, sha256Hex } from './preflight-release.mjs';
 import {
 	immutableAssetHash,
 	immutablePageAssets,
@@ -44,6 +45,27 @@ test('Deploy stays within the GitHub manual dispatch input limit', () => {
 	assert.ok(
 		fields.length > 0 && fields.length <= 25,
 		`GitHub dispatch tidak menerima ${fields.length} input`
+	);
+});
+
+test('production refresh requires the complete ordered migration ledger from its artifact', () => {
+	const file = 'drizzle/meta/manifest.json';
+	const manifest = read(file);
+	const artifact = { migration_checksums: { [file]: sha256Hex(manifest) } };
+	const expected = Object.keys(JSON.parse(manifest)).sort();
+	assert.doesNotThrow(() => assertReleaseMigrationLedger(artifact, expected, 'berau'));
+	for (const wrong of [
+		expected.slice(0, -1),
+		expected.slice(1),
+		expected.toReversed(),
+		[...expected, '9999_future.sql']
+	])
+		assert.throws(
+			() => assertReleaseMigrationLedger(artifact, wrong, 'berau'),
+			/ledger D1 tidak cocok/
+		);
+	assert.throws(() =>
+		assertReleaseMigrationLedger({ migration_checksums: { [file]: 'wrong' } }, expected, 'berau')
 	);
 });
 
