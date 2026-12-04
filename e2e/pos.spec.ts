@@ -402,8 +402,14 @@ test('scoped cashier POS retries the exact payment after reloading', async ({ pa
 	await page.getByPlaceholder('0', { exact: true }).fill('12000');
 	await page.getByRole('button', { name: 'Selesai', exact: true }).click();
 	await expect.poll(() => attempts).toBe(1);
+	const paymentStatus = page
+		.getByRole('status')
+		.filter({ hasText: 'Pembayaran belum terkonfirmasi' });
 	await expect(
-		page.getByText('Status pembayaran belum terkonfirmasi. Jangan buat transaksi baru.')
+		paymentStatus.getByText('Pembayaran belum terkonfirmasi', { exact: true })
+	).toBeVisible();
+	await expect(
+		paymentStatus.getByText('Jangan buat transaksi baru untuk pembayaran ini.')
 	).toBeVisible();
 	await page.reload();
 	await expect(page.getByRole('button', { name: 'Ulangi pembayaran yang sama' })).toBeVisible();
