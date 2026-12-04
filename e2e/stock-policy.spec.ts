@@ -188,10 +188,23 @@ test.describe('Stock Monitoring Toggle', () => {
 		expect(finalizations).toBe(1);
 	});
 
-	test('checkout setting warns that server still checks stock', async ({ page }) => {
+	test('checkout setting stays readable on a narrow screen and explains the server check', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 320, height: 740 });
 		await mockOwnerSession(page);
 		await mockStockPolicy(page, { mode: 'tracked', revision: 0 });
 		await gotoHydrated(page, '/pengaturan/pemilik/stok', 'text=Monitoring Stok');
+		const title = page.getByRole('heading', { name: 'Cek Stok Sebelum Bayar' });
+		const off = page.getByRole('switch', { name: 'Aktifkan cek stok sebelum bayar' });
+		await expect(title).toBeVisible();
+		await expect(off).toHaveAccessibleDescription(
+			/server tetap menolak transaksi bila stok tidak cukup/i
+		);
+		const [headingBox, switchBox] = await Promise.all([title.boundingBox(), off.boundingBox()]);
+		expect(headingBox && switchBox && headingBox.x + headingBox.width < switchBox.x).toBeTruthy();
+		expect(switchBox && switchBox.x + switchBox.width <= 320).toBeTruthy();
+		await expect(page.getByText(/Cek awal (aktif|mati)/)).toHaveCount(0);
 		await expect(
 			page.getByText(/server tetap menolak transaksi bila stok tidak cukup/i)
 		).toBeVisible();
