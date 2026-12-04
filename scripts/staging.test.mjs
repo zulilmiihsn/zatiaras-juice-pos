@@ -81,7 +81,7 @@ test('development is a staging source but never authorizes production actions or
 		});
 	for (const overrides of [
 		{},
-		{ GITHUB_REF: legacy, RELEASE_DRY_RUN: 'false' },
+		{ GITHUB_REF: legacy },
 		{
 			GITHUB_REF: legacy,
 			RELEASE_SOURCE_REF: 'release/branch-account-staging',
@@ -94,6 +94,10 @@ test('development is a staging source but never authorizes production actions or
 	}
 	for (const overrides of [
 		{ RELEASE_DRY_RUN: 'false' },
+		{ RELEASE_DRY_RUN: 'false', GITHUB_REF: legacy },
+		{ RELEASE_DRY_RUN: 'false', RELEASE_SOURCE_REF: 'main', GITHUB_REF: legacy },
+		{ RELEASE_DRY_RUN: 'false', RELEASE_SOURCE_REF: 'release/unreviewed', GITHUB_REF: legacy },
+		{ RELEASE_DRY_RUN: 'other' },
 		{ GITHUB_REF: 'refs/heads/main' },
 		{ RELEASE_TARGET: 'production' },
 		{ GITHUB_REF: legacy, BRANCH_PRODUCTION_CANDIDATE: 'refresh' },
@@ -111,8 +115,8 @@ test('development staging artifacts require successful CI on the development bra
 	const { command } = deployGuard('Verify Successful CI Run');
 	const sha = 'a'.repeat(40);
 	const gh =
-		'gh() { printf "%s\\tsuccess\\t.github/workflows/ci.yml\\t%s\\n" "$RELEASE_COMMIT_SHA" "$CI_BRANCH"; }';
-	const runGuard = (ciBranch, sourceBranch) =>
+		'gh() { printf "%s\\tsuccess\\t.github/workflows/ci.yml\\t%s\\t%s\\t%s\\n" "$RELEASE_COMMIT_SHA" "$CI_BRANCH" "$CI_EVENT" "$CI_REPO"; }';
+	const runGuard = (ciBranch, sourceBranch, ciEvent = 'push', ciRepo = 'owner/repo') =>
 		spawnSync('bash', ['-euc', `${gh}\n${command}`], {
 			env: {
 				...process.env,
@@ -120,14 +124,18 @@ test('development staging artifacts require successful CI on the development bra
 				RELEASE_COMMIT_SHA: sha,
 				RELEASE_CI_RUN_ID: '1234',
 				GITHUB_REPOSITORY: 'owner/repo',
-				CI_BRANCH: ciBranch
+				CI_BRANCH: ciBranch,
+				CI_REPO: ciRepo,
+				CI_EVENT: ciEvent
 			},
 			encoding: 'utf8',
 			timeout: 5000
 		});
 	assert.equal(runGuard('development', 'development').status, 0);
 	assert.equal(runGuard('main', 'development').status, 1);
-	assert.equal(runGuard('release/other', 'release/branch-account-staging').status, 0);
+	assert.equal(runGuard('release/other', 'release/branch-account-staging').status, 1);
+	assert.equal(runGuard('development', 'development', 'pull_request').status, 1);
+	assert.equal(runGuard('development', 'development', 'push', 'other/repo').status, 1);
 });
 
 test('production refresh requires the complete ordered migration ledger from its artifact', () => {

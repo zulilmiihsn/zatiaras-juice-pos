@@ -44,11 +44,17 @@ baca-saja, dispatch **Deploy** dengan `--ref development`, `target=branch-accoun
 Job deploy harus tetap dilewati. Jangan masukkan mode produksi, backup, restore, atau
 latihan rolling dengan sumber ini.
 
-Deploy staging standar menggunakan artefak tersebut masih harus dipicu dari
-`release/branch-account-staging` setelah workflow yang mendukung handoff ini tersedia di
-sana, bersama kebijakan environment yang sudah ada. Jangan menambah branch `development`
-ke izin environment produksi hanya untuk menjalankan staging. Pensiunkan branch pengirim
-lama setelah penggantinya memiliki batas izin, bukti staging, dan prosedur rollback.
+Artefak `development` hanya untuk dry-run selama environment rilis masih memiliki hak
+tulis produksi. Dispatch dari branch resmi pun tidak boleh mengeksekusi kode development
+dengan token tersebut. Deploy sebenarnya tetap memakai CI push dan workflow dari
+`release/branch-account-staging`, baik untuk staging lama maupun operasi produksi.
+CI harus berasal dari repo, branch, dan SHA yang sama; build ulang lokal tidak diterima.
+
+Sebelum mengizinkan deploy langsung dari development, sediakan environment yang hanya
+mewarisi kredensial staging. Periksa scope efektif Cloudflare (termasuk Workers dan Pages):
+bila token masih dapat menulis ke seluruh akun yang juga berisi produksi, nama secret
+yang berbeda bukan isolasi. Jangan memperluas izin environment lama. Uji promosi artefak
+yang sama dan rollback sebelum memensiunkan branch pengirim lama.
 
 Pilihan workflow satu akun `production` dan `staging`, package command deploy/setup
 legacy, serta restore/migrasi/rollback/wipe remote berbasis binding legacy ditolak pada

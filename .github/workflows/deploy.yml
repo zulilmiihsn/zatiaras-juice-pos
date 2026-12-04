@@ -194,7 +194,10 @@ jobs:
             branch_modes=$((branch_modes + 1))
           fi
           if (( branch_modes > 1 )); then exit 1; fi
-          if (( branch_modes == 1 )); then
+          [[ "$RELEASE_DRY_RUN" == true || "$RELEASE_DRY_RUN" == false ]] || exit 1
+          # This environment still holds account-wide production capabilities. Only its trusted ref
+          # may supply executable code to a job that receives those credentials.
+          if (( branch_modes == 1 )) || [[ "$RELEASE_DRY_RUN" == false ]]; then
             [[ "$RELEASE_TARGET" == branch-account-staging && "$RELEASE_SOURCE_REF" == release/branch-account-staging && "$GITHUB_REF" == refs/heads/release/branch-account-staging ]] || exit 1
           fi
           [[ "$RELEASE_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]] || (echo "Invalid release SHA" && exit 1)
@@ -208,7 +211,7 @@ jobs:
             development)
               # Stage artifacts are not eligible for production or privileged branch operations.
               (( branch_modes == 0 )) || { echo "development hanya untuk deploy staging standar"; exit 1; }
-              [[ "$GITHUB_REF" == refs/heads/release/branch-account-staging || ( "$GITHUB_REF" == refs/heads/development && "$RELEASE_DRY_RUN" == true ) ]] || exit 1
+              [[ "$GITHUB_REF" == refs/heads/release/branch-account-staging || "$GITHUB_REF" == refs/heads/development ]] || exit 1
               ;;
             main|release/?*) ;;
             *) echo "Release ref must be development, main or release/*"; exit 1 ;;
@@ -233,14 +236,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ci_metadata="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_CI_RUN_ID" --jq '[.head_sha, .conclusion, .path, .head_branch] | @tsv')"
-          IFS=$'\t' read -r ci_sha ci_conclusion ci_path ci_branch <<< "$ci_metadata"
+          ci_metadata="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_CI_RUN_ID" --jq '[.head_sha, .conclusion, .path, .head_branch, .event, .head_repository.full_name] | @tsv')"
+          IFS=$'\t' read -r ci_sha ci_conclusion ci_path ci_branch ci_event ci_repo <<< "$ci_metadata"
           test "$ci_sha" = "$RELEASE_COMMIT_SHA" || (echo "CI SHA mismatch" && exit 1)
           test "$ci_conclusion" = "success" || (echo "CI run must be successful" && exit 1)
           test "$ci_path" = ".github/workflows/ci.yml" || (echo "Artifact must come from CI workflow" && exit 1)
-          if [[ "$RELEASE_SOURCE_REF" == development ]]; then
-            [[ "$ci_branch" == development ]] || { echo "Artefak stage harus berasal dari CI development"; exit 1; }
-          fi
+          [[ "$ci_branch" == "$RELEASE_SOURCE_REF" && "$ci_event" == push && "$ci_repo" == "$GITHUB_REPOSITORY" ]] || { echo "Sumber artefak CI tidak cocok dengan repository dan branch rilis"; exit 1; }
 
       - name: Download Release Artifact
         uses: actions/download-artifact@v5
