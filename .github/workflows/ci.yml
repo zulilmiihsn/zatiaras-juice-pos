@@ -575,15 +575,15 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      # Preview and development runs test the bundle but are not deployable refs.
+      # Development artifacts can be verified for staging; publishing one does not deploy it.
       - name: Record Release Manifest
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development' || startsWith(github.ref, 'refs/heads/release/'))
         env:
           RELEASE_COMMIT_SHA: ${{ github.sha }}
         run: pnpm deploy:manifest
 
       - name: Upload Release Artifact
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development' || startsWith(github.ref, 'refs/heads/release/'))
         uses: actions/upload-artifact@v5
         with:
           name: release-${{ github.sha }}

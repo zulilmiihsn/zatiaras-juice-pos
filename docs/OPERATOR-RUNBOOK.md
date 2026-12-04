@@ -36,6 +36,20 @@ Mode ini tidak menjalankan migrasi, cutover, atau restore. Baseline tanpa tag SH
 Worker dan probe readiness tetap harus diperbarui sekali melalui jalur shift tertutup.
 Perhatikan batas retensi aset dan rollback di [ADR 0008](adr/0008-rilis-saat-shift-aktif.md).
 
+### Sumber artefak development untuk staging
+
+CI pada push `development` menerbitkan artefak staging berdasarkan SHA. Untuk verifikasi
+baca-saja, dispatch **Deploy** dengan `--ref development`, `target=branch-account-staging`,
+`staging_ref=development`, `dry_run=true`, serta SHA dan ID CI dari **branch development**.
+Job deploy harus tetap dilewati. Jangan masukkan mode produksi, backup, restore, atau
+latihan rolling dengan sumber ini.
+
+Deploy staging standar menggunakan artefak tersebut masih harus dipicu dari
+`release/branch-account-staging` setelah workflow yang mendukung handoff ini tersedia di
+sana, bersama kebijakan environment yang sudah ada. Jangan menambah branch `development`
+ke izin environment produksi hanya untuk menjalankan staging. Pensiunkan branch pengirim
+lama setelah penggantinya memiliki batas izin, bukti staging, dan prosedur rollback.
+
 Pilihan workflow satu akun `production` dan `staging`, package command deploy/setup
 legacy, serta restore/migrasi/rollback/wipe remote berbasis binding legacy ditolak pada
 branch rilis ini. Jangan memanggil Wrangler secara langsung untuk melewati pengaman.

@@ -48,6 +48,88 @@ test('Deploy stays within the GitHub manual dispatch input limit', () => {
 	);
 });
 
+function deployGuard(step) {
+	const workflow = read('.github/workflows/deploy.yml').replace(/\r\n/g, '\n');
+	const block = workflow.split(`      - name: ${step}\n`)[1]?.split('\n      - name: ')[0];
+	const command = block?.split('        run: |\n')[1];
+	assert.ok(command, `Shell gate workflow tidak ditemukan: ${step}`);
+	return { block, command: command.replace(/^ {10}/gm, '') };
+}
+
+test('development is a staging source but never authorizes production actions or a live dispatch', () => {
+	const { block, command } = deployGuard('Validate Release Inputs');
+	const legacy = 'refs/heads/release/branch-account-staging';
+	const development = 'refs/heads/development';
+	const current = {
+		...Object.fromEntries(
+			[...block.matchAll(/^ {10}(BRANCH_[A-Z0-9_]+): /gm)].map(([, name]) => [name, 'false'])
+		),
+		BRANCH_PUBLIC_OPEN_ACK: '',
+		BRANCH_ACTIVATION_ACK: '',
+		RELEASE_TARGET: 'branch-account-staging',
+		RELEASE_SOURCE_REF: 'development',
+		RELEASE_COMMIT_SHA: 'a'.repeat(40),
+		RELEASE_CI_RUN_ID: '1234',
+		RELEASE_DRY_RUN: 'true',
+		GITHUB_REF: development
+	};
+	const runGuard = (overrides) =>
+		spawnSync('bash', ['-euc', command], {
+			env: { ...process.env, ...current, ...overrides },
+			encoding: 'utf8',
+			timeout: 5000
+		});
+	for (const overrides of [
+		{},
+		{ GITHUB_REF: legacy, RELEASE_DRY_RUN: 'false' },
+		{
+			GITHUB_REF: legacy,
+			RELEASE_SOURCE_REF: 'release/branch-account-staging',
+			BRANCH_PRODUCTION_CANDIDATE: 'refresh',
+			RELEASE_DRY_RUN: 'false'
+		}
+	]) {
+		const result = runGuard(overrides);
+		assert.equal(result.status, 0, result.stderr ?? result.error?.message);
+	}
+	for (const overrides of [
+		{ RELEASE_DRY_RUN: 'false' },
+		{ GITHUB_REF: 'refs/heads/main' },
+		{ RELEASE_TARGET: 'production' },
+		{ GITHUB_REF: legacy, BRANCH_PRODUCTION_CANDIDATE: 'refresh' },
+		{ GITHUB_REF: legacy, BRANCH_PRODUCTION_PAGES_PAUSED: 'refresh' },
+		{ GITHUB_REF: legacy, BRANCH_BACKUP_READINESS: 'true' },
+		{ GITHUB_REF: legacy, BRANCH_ROUTE_DRILL: 'rolling:4567' },
+		{ RELEASE_SOURCE_REF: 'development/test' }
+	]) {
+		const result = runGuard(overrides);
+		assert.equal(result.status, 1, JSON.stringify(overrides));
+	}
+});
+
+test('development staging artifacts require successful CI on the development branch', () => {
+	const { command } = deployGuard('Verify Successful CI Run');
+	const sha = 'a'.repeat(40);
+	const gh =
+		'gh() { printf "%s\\tsuccess\\t.github/workflows/ci.yml\\t%s\\n" "$RELEASE_COMMIT_SHA" "$CI_BRANCH"; }';
+	const runGuard = (ciBranch, sourceBranch) =>
+		spawnSync('bash', ['-euc', `${gh}\n${command}`], {
+			env: {
+				...process.env,
+				RELEASE_SOURCE_REF: sourceBranch,
+				RELEASE_COMMIT_SHA: sha,
+				RELEASE_CI_RUN_ID: '1234',
+				GITHUB_REPOSITORY: 'owner/repo',
+				CI_BRANCH: ciBranch
+			},
+			encoding: 'utf8',
+			timeout: 5000
+		});
+	assert.equal(runGuard('development', 'development').status, 0);
+	assert.equal(runGuard('main', 'development').status, 1);
+	assert.equal(runGuard('release/other', 'release/branch-account-staging').status, 0);
+});
+
 test('production refresh requires the complete ordered migration ledger from its artifact', () => {
 	const file = 'drizzle/meta/manifest.json';
 	const manifest = read(file);

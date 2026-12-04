@@ -25,7 +25,7 @@ export const MANIFEST_PATH = 'build-artifacts.json';
 export const MANIFEST_SCHEMA = 2;
 export const CONFIG_FILES = ['wrangler.jsonc', 'wrangler.pages.jsonc', 'wrangler.realtime.jsonc'];
 export const MIGRATION_FILES = ['drizzle/meta/manifest.json', 'drizzle/meta/_journal.json'];
-export const ALLOWED_BRANCHES = ['main'];
+export const ALLOWED_BRANCHES = ['main', 'development'];
 export const ALLOWED_BRANCH_PREFIXES = ['release/'];
 
 export function run(cmd) {
