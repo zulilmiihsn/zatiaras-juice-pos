@@ -208,6 +208,18 @@ export class ShiftFixture {
 				return Response.json({ saleError: error.status });
 			}
 		}
+		if (actionName === 'owner') {
+			const hub = new RealtimeDurableObject(
+				this.ctx as unknown as ConstructorParameters<typeof RealtimeDurableObject>[0],
+				{ ...this.env, KIOSK_PRODUCTION_PILOT: branch }
+			);
+			return hub.fetch(
+				new Request(
+					'https://cashier.internal/' + new URL(req.url).pathname.split('/').slice(2).join('/'),
+					req
+				)
+			);
+		}
 		const action = new URL(req.url).pathname.split('/device/')[1];
 		if (action) {
 			const hub = new RealtimeDurableObject(

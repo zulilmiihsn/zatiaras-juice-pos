@@ -56,6 +56,16 @@ branch rilis ini. Jangan memanggil Wrangler secara langsung untuk melewati penga
 Backup manual tetap boleh; uji pemulihan penuh tersedia di Workerd lokal. Pemulihan
 backup D1 penuh di Cloudflare dan pemulihan koordinator produksi belum tersertifikasi.
 
+### Arsip dan shift terkoordinasi
+
+Tutup shift dan tunggu proyeksi cabang selesai sebelum mengarsipkan. Setiap bagian arsip
+memegang reservasi pada koordinator yang juga memproses buka shift. Jika buka shift menang,
+arsip tidak boleh lanjut; jika arsip menang, tunggu bagian itu selesai. Bila Worker terputus,
+koordinator baru melepas reservasi setelah klaim D1 sudah terminal atau berhasil dibatalkan
+setelah lease habis. Jangan menghapus job atau membuka shift langsung di D1. Status Antrean
+yang tidak dapat dibaca bukan berarti nol. Saat mempromosikan atau rollback perubahan ini,
+pastikan tidak ada job arsip aktif dan tidak ada operator yang memulai arsip selama pergantian versi.
+
 ### Kasir di `/pos`
 
 Akun kasir masuk ke `/pos`; pemilik tetap masuk ke Beranda dan membuka `/pos` melalui menu

@@ -435,6 +435,58 @@ try {
 					status: 'already-initialized'
 				});
 			}
+			if (index === 0) {
+				const id = crypto.randomUUID();
+				await db
+					.prepare(
+						`INSERT INTO archive_jobs(id,cabang_id,before_year,cutoff,status,owner_token,lease_expires_at,created_at,updated_at)
+					VALUES(?,?,2025,'2025-01-01','uploading',?,?,'2025-01-01','2025-01-01')`
+					)
+					.bind(id, branch, crypto.randomUUID(), Date.now() + 600000)
+					.run();
+				const archive = (action) =>
+					backends.get(branch).bridge('/owner/archive-job', { branch, input: { id, action } });
+				const open = () =>
+					post(branch, 'owner/shift-open', {
+						branch,
+						actorId: 'owner',
+						id: 'archive-race',
+						pin: '9876',
+						openingCash: 0
+					});
+				assert.equal((await archive('reserve')).status, 200);
+				assert.equal((await open()).status, 'archiving');
+				// Neither an early release nor a lost owner's response can un-fence an active D1 batch.
+				assert.equal((await archive('release')).status, 200);
+				assert.equal((await open()).status, 'archiving');
+				await db
+					.prepare('UPDATE archive_jobs SET lease_expires_at=0 WHERE cabang_id=? AND id=?')
+					.bind(branch, id)
+					.run();
+				assert.equal((await open()).status, 'opened');
+				assert.equal(
+					await db
+						.prepare('SELECT status FROM archive_jobs WHERE cabang_id=? AND id=?')
+						.bind(branch, id)
+						.first('status'),
+					'orphan'
+				);
+				// Shift opening has not reached D1: the coordinator must still deny a reservation.
+				assert.equal((await archive('reserve')).status, 409);
+				assert.equal(
+					(
+						await post(branch, 'owner/shift-close', {
+							branch,
+							actorId: 'owner',
+							id: 'archive-race',
+							pin: '9876'
+						})
+					).status,
+					'closed'
+				);
+				assert.equal((await archive('reserve')).status, 409);
+				await post(branch, 'project', null);
+			}
 			await post(branch, 'quota', quota);
 			if (index === 0 && (branchOrigin || process.argv.includes('--browser')))
 				await db

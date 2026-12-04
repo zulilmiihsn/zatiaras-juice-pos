@@ -6,7 +6,7 @@ import { loadStockPolicy, type StockPolicyActor } from '$lib/server/stock/stockP
 import { roundFourDecimals } from '$lib/utils/ingredientCost';
 import { isOwnerRole } from '$lib/utils/roles';
 import { DomainError } from '$lib/server/domainError';
-import { hasStockFence } from './branchStockPolicy';
+import { hasKioskFence } from '../kiosk/kioskFence';
 import { requestKioskStockReconciliation } from '../kiosk/kioskStockReconciliationClient';
 
 type StockReconciliationStatus = 'draft' | 'ready' | 'applied' | 'cancelled';
@@ -635,7 +635,7 @@ export async function finalizeBranchStockReconciliation(
 ): Promise<StockReconciliationJob> {
 	const db = getRawDb(platform, branch);
 	const actor = actorFromSession(session);
-	const coordinated = await hasStockFence(db, branch);
+	const coordinated = await hasKioskFence(db, branch);
 	const job = coordinated
 		? await requestKioskStockReconciliation(platform, branch, {
 				jobId,

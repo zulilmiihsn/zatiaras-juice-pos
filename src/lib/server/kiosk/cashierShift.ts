@@ -44,6 +44,8 @@ export async function changeCashierShift(
 			403,
 			`PIN ${action === 'open' ? 'buka' : 'tutup'} toko belum terverifikasi. Periksa PIN atau coba lagi nanti.`
 		);
+	if (result.status === 'archiving')
+		throw new DomainError(409, 'Arsip cabang sedang berjalan. Tunggu sebelum membuka toko.');
 	if (result.status === 'reconciling')
 		throw new DomainError(
 			409,

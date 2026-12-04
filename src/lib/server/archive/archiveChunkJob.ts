@@ -52,6 +52,7 @@ export interface ArchiveChunkContext {
 	cutoffWita: Date;
 	start?: string;
 	range?: { from: string; through: string };
+	coordinate?: (action: 'reserve' | 'release', jobId: string) => Promise<void>;
 }
 
 export type ArchiveChunkOutcome =
@@ -78,8 +79,7 @@ async function assertArchivePreconditions(
 	const activeSessionPre = (await rawDb
 		.prepare(`SELECT id FROM sesi_toko WHERE cabang_id = ? AND is_active = 1 LIMIT 1`)
 		.bind(branch)
-		.first()
-		.catch(() => null)) as { id?: string } | null;
+		.first()) as { id?: string } | null;
 	if (activeSessionPre?.id) {
 		throw new ArchiveUseCaseError(
 			409,
@@ -95,8 +95,9 @@ async function assertArchivePreconditions(
 			 WHERE cabang_id = ? AND sumber = 'pos' AND preparation_state = 'pending' AND ${start ? 'julianday(waktu) < julianday(?) AND julianday(waktu) >= julianday(?)' : 'waktu < ?'}`
 		)
 		.bind(branch, cutoff, ...(start ? [start] : []))
-		.first()
-		.catch(() => null)) as { cnt?: number } | null;
+		.first()) as { cnt?: number } | null;
+	if (!Number.isSafeInteger(pendingOrdersPre?.cnt))
+		throw new ArchiveUseCaseError(503, 'Status Antrean belum dapat diperiksa.');
 	if (pendingOrdersPre && Number(pendingOrdersPre.cnt) > 0) {
 		throw new ArchiveUseCaseError(
 			409,
@@ -233,6 +234,7 @@ function buildFinalizeStatements(
 				`UPDATE archive_jobs SET status = 'finalizing', owner_token = ?, updated_at = ?
 				 WHERE id = ? AND owner_token = ? AND status IN ('claimed','uploading')
 				 AND lease_expires_at > ?
+				 AND EXISTS (SELECT 1 FROM kiosk_shift_cutover WHERE cabang_id = ?) = ?
 				 AND NOT EXISTS (SELECT 1 FROM sesi_toko WHERE cabang_id = ? AND is_active = 1)
 				 AND NOT EXISTS (SELECT 1 FROM buku_kas
 					WHERE cabang_id = ? AND sumber = 'pos' AND preparation_state = 'pending' AND ${ctx.start ? 'julianday(waktu) < julianday(?) AND julianday(waktu) >= julianday(?)' : 'waktu < ?'})
@@ -250,6 +252,8 @@ function buildFinalizeStatements(
 				archiveJobId,
 				jobOwner,
 				nowMs,
+				branch,
+				ctx.coordinate ? 1 : 0,
 				branch,
 				branch,
 				cutoff,
@@ -428,6 +432,7 @@ export async function runArchiveChunkJob(
 	let jobOwner = job.owner_token;
 
 	try {
+		await ctx.coordinate?.('reserve', archiveJobId);
 		// Tandai uploading (gagal ownership = worker lama, batalkan).
 		if (!(await setJobStatus(rawDb, archiveJobId, jobOwner, 'uploading'))) {
 			throw new ArchiveUseCaseError(409, 'Klaim arsip kedaluwarsa. Coba lagi.');
@@ -490,5 +495,8 @@ export async function runArchiveChunkJob(
 	} catch (err) {
 		await markJobFailed(rawDb, archiveJobId, jobOwner, err);
 		throw err;
+	} finally {
+		// The coordinator checks D1 before unlocking. A lost response is recoverable on the next open.
+		await ctx.coordinate?.('release', archiveJobId).catch(() => undefined);
 	}
 }

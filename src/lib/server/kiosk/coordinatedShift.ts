@@ -3,6 +3,7 @@ import {
 	KIOSK_RECONCILIATION_PENDING,
 	type ProjectionTransaction
 } from './kioskProjectionQueue';
+import { KIOSK_ARCHIVE_JOB } from './kioskArchiveGuard';
 import { normalizeMoney } from '$lib/utils/money';
 
 export interface OpenShift {
@@ -100,6 +101,7 @@ export async function openCoordinatedShift(
 	const active = await tx.get<OpenShift | null>('shift:active');
 	if (active === undefined) return { status: 'uninitialized' } as const;
 	if (active && active.openingCash !== input.openingCash) return { status: 'conflict' } as const;
+	if (!active && (await tx.get(KIOSK_ARCHIVE_JOB))) return { status: 'archiving' } as const;
 	if (!active && (await tx.get(KIOSK_RECONCILIATION_PENDING)))
 		return { status: 'reconciling' } as const;
 	const shift = active ?? { ...input, openingCash: normalizeMoney(input.openingCash) };

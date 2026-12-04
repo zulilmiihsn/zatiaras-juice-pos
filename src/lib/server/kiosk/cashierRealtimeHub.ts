@@ -25,6 +25,12 @@ import { readKioskInventorySeed } from './kioskInventory';
 import { readKioskOrderHandoff, seedKioskOrderHandoff } from './kioskOrderHandoff';
 import { drainKioskProjection } from './kioskD1Projection';
 import { armKioskProjection, readKioskProjectionStatus } from './kioskProjectionQueue';
+import {
+	KIOSK_ARCHIVE_JOB,
+	OWNER_ARCHIVE_JOB,
+	clearTerminalArchiveJob,
+	reserveArchiveJob
+} from './kioskArchiveGuard';
 import { isD1DailyLimit } from '../d1DailyLimit';
 import { DomainError } from '../domainError';
 import { isPemilikRole } from '$lib/utils/roles';
@@ -110,7 +116,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 	private async changeShift(
 		action: 'open' | 'close',
 		actorId: string,
-		body: { id?: unknown; openingCash?: unknown; pin?: unknown }
+		body: { id?: unknown; openingCash?: unknown; pin?: unknown; branch?: unknown }
 	) {
 		const { id, openingCash } = body;
 		if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) return { status: 'invalid' } as const;
@@ -127,6 +133,18 @@ export class RealtimeDurableObject extends RealtimeHub {
 					? 'uninitialized'
 					: 'policy-blocked';
 			return { status };
+		}
+		if (action === 'open') {
+			const held = await this.state.storage.get<string>(KIOSK_ARCHIVE_JOB);
+			if (held) {
+				const branch = branchContext(normalizeBranch(body.branch));
+				await clearTerminalArchiveJob(
+					this.state.storage,
+					getD1Database(this.env, branch),
+					branch,
+					held
+				);
+			}
 		}
 		return this.state.storage.transaction(async (tx) => {
 			const policy = await tx.get('shift:open-policy');
@@ -236,6 +254,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 			});
 		}
 		if (
+			url.pathname === OWNER_ARCHIVE_JOB ||
 			url.pathname === OWNER_KIOSK_STOCK_POLICY ||
 			url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION ||
 			url.pathname === OWNER_KIOSK_PURCHASE
@@ -249,6 +268,25 @@ export class RealtimeDurableObject extends RealtimeHub {
 
 			// The branch-scoped owner route constructs this input; no browser credentials reach the binding.
 			const input = body.input;
+			if (url.pathname === OWNER_ARCHIVE_JOB) {
+				if (
+					typeof input?.id !== 'string' ||
+					!/^[a-f0-9-]{36}$/.test(input.id) ||
+					(input.action !== 'reserve' && input.action !== 'release')
+				)
+					return new Response(null, { status: 400 });
+				const db = getD1Database(this.env, branch);
+				try {
+					if (input.action === 'reserve')
+						await reserveArchiveJob(this.state.storage, db, branch, input.id);
+					else await clearTerminalArchiveJob(this.state.storage, db, branch, input.id);
+					return Response.json({ ok: true });
+				} catch (cause) {
+					if (cause instanceof DomainError)
+						return Response.json({ message: cause.message }, { status: cause.status });
+					return Response.json({ message: 'Status arsip belum dapat diperiksa.' }, { status: 503 });
+				}
+			}
 			if (url.pathname === OWNER_KIOSK_PURCHASE) {
 				if (
 					!input ||

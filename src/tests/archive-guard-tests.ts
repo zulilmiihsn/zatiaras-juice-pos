@@ -22,7 +22,7 @@ const storage = {
 			: null;
 	}
 };
-async function archive(year = 2026) {
+async function archive(year = 2026, hub?: unknown) {
 	return POST({
 		request: new Request('https://test.invalid/api/archive', {
 			method: 'POST',
@@ -31,7 +31,7 @@ async function archive(year = 2026) {
 		locals: {
 			authSession: { id: 's', userId: 'u', username: 'owner', role: 'pemilik', branch: 'samarinda' }
 		},
-		platform: { env: { DB_SAMARINDA_GROUP: db, STORAGE: storage } }
+		platform: { env: { DB_SAMARINDA_GROUP: db, STORAGE: storage, REALTIME_HUB: hub } }
 	} as unknown as Parameters<typeof POST>[0]);
 }
 async function reset(count: number) {
@@ -78,6 +78,52 @@ async function totals() {
 	};
 }
 try {
+	await reset(1);
+	await db.prepare("INSERT INTO kiosk_shift_cutover(cabang_id) VALUES ('samarinda')").run();
+	await assert.rejects(archive(), (error: { status?: number }) => error.status === 503);
+	assert.deepEqual(await totals(), { rows: 1, amount: 0, active: 0 });
+	assert.equal(objects.size, 0);
+	const events: string[] = [];
+	const hub = {
+		idFromName: (name: string) => {
+			assert.equal(name, 'cashier:samarinda');
+			return name;
+		},
+		get: () => ({
+			fetch: async (request: Request) => {
+				const { branch, input } = (await request.json()) as {
+					branch: string;
+					input: { action: string; id: string };
+				};
+				assert.equal(new URL(request.url).pathname, '/owner/archive-job');
+				assert.equal(branch, 'samarinda');
+				events.push(input.action);
+				assert.equal(
+					await db
+						.prepare('SELECT status FROM archive_jobs WHERE cabang_id=? AND id=?')
+						.bind(branch, input.id)
+						.first('status'),
+					input.action === 'reserve' ? 'claimed' : 'completed'
+				);
+				return Response.json({ ok: true });
+			}
+		})
+	};
+	onUpload = async () => {
+		events.push('upload');
+	};
+	await archive(2026, hub);
+	assert.deepEqual(events, ['reserve', 'upload', 'release']);
+	assert.deepEqual(await totals(), { rows: 0, amount: 1000, active: 0 });
+	await db.prepare("DELETE FROM kiosk_shift_cutover WHERE cabang_id = 'samarinda'").run();
+	await reset(1);
+	onUpload = async () => {
+		await db.prepare("INSERT INTO kiosk_shift_cutover(cabang_id) VALUES ('samarinda')").run();
+	};
+	await assert.rejects(archive(), (error: { status?: number }) => error.status === 409);
+	assert.deepEqual(await totals(), { rows: 1, amount: 0, active: 0 });
+	await db.prepare("DELETE FROM kiosk_shift_cutover WHERE cabang_id = 'samarinda'").run();
+
 	await reset(1);
 	conflict = true;
 	await assert.rejects(

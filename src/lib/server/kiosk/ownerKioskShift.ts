@@ -6,21 +6,15 @@ import { consumeRateLimit } from '../rateLimit';
 import { DomainError } from '../domainError';
 import type { StoreShiftControl } from '$lib/types/store';
 
+import { hasKioskFence as isFenced } from './kioskFence';
 import { decodeKioskShift, isNonNegativeInteger, shiftIdPattern } from './kioskShiftStatus';
+const hasKioskFence = (platform: App.Platform | undefined, branch: BranchContext) =>
+	isFenced(getRawDb(platform, branch), branch);
 const unavailable = () =>
 	new DomainError(
 		503,
 		'Koordinator shift belum dapat mengonfirmasi hasil. Muat ulang status sebelum mencoba lagi.'
 	);
-
-async function hasKioskFence(platform: App.Platform | undefined, branch: BranchContext) {
-	return Boolean(
-		await getRawDb(platform, branch)
-			.prepare('SELECT 1 FROM kiosk_shift_cutover WHERE cabang_id = ? LIMIT 1')
-			.bind(branch)
-			.first()
-	);
-}
 
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -143,6 +137,8 @@ export async function changeOwnerKioskShift(
 			403,
 			'Izin shift belum terverifikasi. Periksa PIN toko atau muat ulang status.'
 		);
+	if (status === 'archiving')
+		throw new DomainError(409, 'Arsip cabang sedang berjalan. Tunggu sebelum membuka toko.');
 	if (status === 'reconciling')
 		throw new DomainError(
 			409,

@@ -12,6 +12,9 @@
 
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '../branchResolver';
+import { hasKioskFence } from '../kiosk/kioskFence';
+import { requestKioskOwner } from '../kiosk/kioskOwnerClient';
+import { OWNER_ARCHIVE_JOB } from '../kiosk/kioskArchiveGuard';
 import { getRawDb } from '../dataApiHelpers';
 import { countEligibleRows, cutoffForYear, getCompletedJobForYear } from './archiveService';
 import { ArchiveUseCaseError } from './archiveSnapshot';
@@ -100,10 +103,14 @@ async function previewArchiveCounts(
 				 WHERE cabang_id = ? AND sumber = 'pos' AND preparation_state = 'pending' AND ${timeBound}`
 			)
 			.bind(...bounds)
-			.first()
-			.catch(() => null) as Promise<{ count?: number } | null>
+			.first<{ count: number }>()
+			.catch(() => {
+				throw new ArchiveUseCaseError(503, 'Status Antrean belum dapat diperiksa.');
+			})
 	]);
 
+	if (!pendingOrders || !Number.isSafeInteger(pendingOrders.count))
+		throw new ArchiveUseCaseError(503, 'Status Antrean belum dapat diperiksa.');
 	return {
 		counts: {
 			buku_kas: bukuKasStats?.total_rows || 0,
@@ -115,7 +122,7 @@ async function previewArchiveCounts(
 			total_in: bukuKasStats?.total_in || 0,
 			total_out: bukuKasStats?.total_out || 0
 		},
-		pending_orders: Number(pendingOrders?.count ?? 0)
+		pending_orders: pendingOrders.count
 	};
 }
 
@@ -351,7 +358,12 @@ export async function runArchive(
 	bucket: ArchiveBucket | undefined,
 	branch: BranchContext,
 	year: number,
-	options?: { chunkHeaders?: number; maxChunks?: number; range?: ArchiveDateRange }
+	options?: {
+		chunkHeaders?: number;
+		maxChunks?: number;
+		range?: ArchiveDateRange;
+		coordinate?: ArchiveChunkContext['coordinate'];
+	}
 ): Promise<ArchiveResult> {
 	validateArchiveYear(year);
 	const bounds = options?.range ? rangeBounds(options.range) : cutoffForYear(year);
@@ -403,7 +415,17 @@ export async function runArchive(
 
 	const { chunkHeaders, maxChunks } = resolveChunkLimits(options);
 	const { parts, exhausted, interrupted } = await runChunks(
-		{ rawDb, bucket, branch, year, cutoff, cutoffWita, start, range: options?.range },
+		{
+			rawDb,
+			bucket,
+			branch,
+			year,
+			cutoff,
+			cutoffWita,
+			start,
+			range: options?.range,
+			coordinate: options?.coordinate
+		},
 		chunkHeaders,
 		maxChunks
 	);
@@ -468,14 +490,31 @@ export function previewArchiveRangeForBranch(
 	return previewArchiveRange(getRawDb(platform, branch), branch, from, through);
 }
 
-export function runArchiveForBranch(
+export async function runArchiveForBranch(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
 	year: number,
 	range?: ArchiveDateRange
 ) {
 	const bucket = platform?.env?.STORAGE as ArchiveBucket | undefined;
-	return runArchive(getRawDb(platform, branch), bucket, branch, year, { range });
+	const db = getRawDb(platform, branch);
+	const coordinate: ArchiveChunkContext['coordinate'] = (await hasKioskFence(db, branch))
+		? async (action, id) => {
+				const result = await requestKioskOwner<{ ok?: boolean }>(
+					platform,
+					branch,
+					OWNER_ARCHIVE_JOB,
+					{ action, id },
+					'Status arsip koordinator cabang belum dapat diperiksa.'
+				);
+				if (result?.ok !== true)
+					throw new ArchiveUseCaseError(
+						503,
+						'Status arsip koordinator cabang belum dapat diperiksa.'
+					);
+			}
+		: undefined;
+	return runArchive(db, bucket, branch, year, { range, coordinate });
 }
 
 interface ArchiveDownload {

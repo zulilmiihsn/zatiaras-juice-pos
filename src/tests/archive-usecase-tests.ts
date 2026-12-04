@@ -177,6 +177,14 @@ try {
 			})
 		);
 	const before = await inventory();
+	// Simulate a shard that cannot answer the pending-orders query (other totals still work).
+	await db
+		.prepare('ALTER TABLE buku_kas RENAME COLUMN preparation_state TO unavailable_state')
+		.run();
+	await assert.rejects(previewArchive(db, branchContext('samarinda'), 2026), /Antrean/);
+	await db
+		.prepare('ALTER TABLE buku_kas RENAME COLUMN unavailable_state TO preparation_state')
+		.run();
 	const { previewArchiveRange } = await import('../lib/server/archive/archiveUseCase');
 	const range = await previewArchiveRange(
 		db,

@@ -1,7 +1,7 @@
 import type { BranchContext } from '../branchResolver';
 import type { StockPolicyActor } from '../stock/stockPolicy';
 import type { StockReconciliationJob } from '../stock/stockReconciliation';
-import { requestKioskStockOwner } from './kioskStockPolicy';
+import { requestKioskOwner } from './kioskOwnerClient';
 
 export const OWNER_KIOSK_STOCK_RECONCILIATION = '/owner/stock-reconciliation';
 
@@ -17,10 +17,11 @@ export function requestKioskStockReconciliation(
 	branch: BranchContext,
 	input: KioskStockReconciliationRequest
 ) {
-	return requestKioskStockOwner<StockReconciliationJob>(
+	return requestKioskOwner<StockReconciliationJob>(
 		platform,
 		branch,
 		OWNER_KIOSK_STOCK_RECONCILIATION,
-		input
+		input,
+		'Koordinator belum dapat mengonfirmasi kebijakan stok. Muat ulang status sebelum mencoba lagi.'
 	);
 }
