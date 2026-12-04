@@ -1,3 +1,4 @@
+import { KIOSK_MAX_LINES, KIOSK_MAX_QUANTITY, KIOSK_MAX_ADD_ONS } from '$lib/utils/kioskSaleInput';
 import { formatDateYmdWita } from '$lib/utils/dateTime';
 import type { BranchContext } from '../branchResolver';
 import { resolveCheckoutQuote } from './quoteResolution';
@@ -31,7 +32,7 @@ function parseSale(raw: unknown): SaleInput {
 		data.cash < 0 ||
 		!Array.isArray(data.items) ||
 		!data.items.length ||
-		data.items.length > 20
+		data.items.length > KIOSK_MAX_LINES
 	)
 		throw new CheckoutDomainError(400, 'Data penjualan tidak valid');
 	const items = data.items.map((item) => {
@@ -45,7 +46,7 @@ function parseSale(raw: unknown): SaleInput {
 			item.product_price_token.length > 8192 ||
 			!Number.isInteger(item.jumlah) ||
 			item.jumlah < 1 ||
-			item.jumlah > 99
+			item.jumlah > KIOSK_MAX_QUANTITY
 		)
 			throw new CheckoutDomainError(400, 'Item penjualan tidak valid');
 		const ids = item.add_on_ids ?? [];
@@ -53,7 +54,7 @@ function parseSale(raw: unknown): SaleInput {
 		if (
 			!Array.isArray(ids) ||
 			!Array.isArray(tokens) ||
-			ids.length > 10 ||
+			ids.length > KIOSK_MAX_ADD_ONS ||
 			tokens.length !== ids.length ||
 			new Set(ids).size !== ids.length ||
 			ids.some((id) => typeof id !== 'string' || !id || id.length > 128) ||

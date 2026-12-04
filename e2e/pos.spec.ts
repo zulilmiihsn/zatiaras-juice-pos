@@ -329,7 +329,7 @@ test('scoped cashier POS retries the exact payment after reloading', async ({ pa
 	let firstBody = '';
 	let attempts = 0;
 	await page.setViewportSize({ width: 420, height: 800 });
-	await page.route('**/api/pos/kiosk', async (route) => {
+	await page.context().route('**/api/pos/kiosk', async (route) => {
 		const request = route.request();
 		if (request.method() === 'GET')
 			return route.fulfill({
@@ -396,6 +396,12 @@ test('scoped cashier POS retries the exact payment after reloading', async ({ pa
 	await page.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
 	await page.getByRole('button', { name: /^Buka keranjang pesanan/ }).click();
 	await page.getByRole('button', { name: /^Lanjut ke Pembayaran/ }).click();
+	const otherTab = await page.context().newPage();
+	await otherTab.goto('/pos/bayar');
+	await otherTab.getByLabel('Nama Pelanggan').fill('Pelanggan Uji');
+	await otherTab.getByRole('button', { name: 'Tunai', exact: true }).click();
+	await otherTab.getByRole('button', { name: 'Konfirmasi & Proses Transaksi' }).click();
+	await otherTab.getByPlaceholder('0', { exact: true }).fill('12000');
 	await page.getByLabel('Nama Pelanggan').fill('Pelanggan Uji');
 	await page.getByRole('button', { name: 'Tunai', exact: true }).click();
 	await page.getByRole('button', { name: 'Konfirmasi & Proses Transaksi' }).click();
@@ -417,6 +423,9 @@ test('scoped cashier POS retries the exact payment after reloading', async ({ pa
 	await page.getByRole('link', { name: 'Periksa pembayaran' }).click();
 	await page.getByRole('button', { name: 'Ulangi pembayaran yang sama' }).click();
 	await expect(page.getByText('Transaksi Berhasil!', { exact: true })).toBeVisible();
+	await otherTab.getByRole('button', { name: 'Selesai', exact: true }).click();
+	await expect(otherTab.getByText(/Keranjang berubah di tab lain/)).toBeVisible();
+	await otherTab.close();
 	expect(attempts).toBe(2);
 	expect(JSON.parse(firstBody)).toMatchObject({
 		expectedBranch: 'samarinda',
@@ -424,6 +433,84 @@ test('scoped cashier POS retries the exact payment after reloading', async ({ pa
 		sale: { shiftId: 'shift-fixture', cash: 12000 }
 	});
 });
+
+// Exercise the payment service with real browser storage and Web Locks, without an actual charge.
+for (const scenario of ['replaced-cart', 'oversized-offline', 'valid-offline'] as const) {
+	test(`managed payment protects ${scenario}`, async ({ page }) => {
+		await page.goto('/login');
+		await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 60000 });
+		let submitted = 0;
+		await page.route('**/api/pos/kiosk', (route) => {
+			submitted++;
+			return route.fulfill({ status: 409, json: { message: 'Unexpected checkout request' } });
+		});
+		const result = await page.evaluate(async (scenario) => {
+			const modules = [
+				'/src/lib/stores/posCart.svelte.ts',
+				'/src/lib/services/kioskPosPayment.ts',
+				'/src/lib/services/kioskSaleOutbox.ts'
+			];
+			const [{ createPosCart }, { payKiosk }, { readKioskSales }] = await Promise.all(
+				modules.map((url) => import(/* @vite-ignore */ url))
+			);
+			const scope = {
+				userId: 'fixture',
+				branch: 'berau',
+				shiftStatus: { state: 'open', id: 'shift' }
+			};
+			const key = 'pos_kiosk_cart:' + JSON.stringify(['berau', 'fixture', 'shift']);
+			const editor = createPosCart(key);
+			const line = { product: { id: 'juice', harga: 1000 }, jumlah: 1, addOns: [] };
+			const size = scenario === 'replaced-cart' ? 1 : scenario === 'valid-offline' ? 20 : 21;
+			editor.items = Array.from({ length: size }, (_, i) => ({
+				...line,
+				catatan: String(i)
+			}));
+			const checkout = createPosCart(key);
+			const viewed = [...checkout.items];
+			if (scenario === 'replaced-cart') {
+				editor.clearCart();
+				editor.items = viewed;
+			}
+			let message = '';
+			try {
+				const submit = () =>
+					payKiosk(scope, viewed, 'tunai', 25000, 'Uji', () => checkout.clearCart(), {
+						offline: scenario !== 'replaced-cart',
+						retryOnly: false,
+						canQueue: () => true,
+						cartRevision: checkout.revision
+					});
+				await submit();
+				if (scenario === 'valid-offline') {
+					checkout.items = viewed;
+					await submit();
+				}
+			} catch (error) {
+				message = error instanceof Error ? error.message : String(error);
+			}
+			return {
+				message,
+				lines: createPosCart(key).items.length,
+				queued: (await readKioskSales(scope)).length,
+				pending: localStorage.getItem('pos_kiosk_pending:' + JSON.stringify(['berau', 'fixture']))
+			};
+		}, scenario);
+		if (scenario === 'valid-offline') {
+			expect(result.message).toBe('');
+			expect(result.lines).toBe(0);
+			expect(result.queued).toBe(2);
+		} else {
+			expect(result.message).toMatch(
+				scenario === 'replaced-cart' ? /Keranjang berubah/ : /20 baris/
+			);
+			expect(result.lines).toBe(scenario === 'replaced-cart' ? 1 : 21);
+			expect(result.queued).toBe(0);
+		}
+		expect(result.pending).toBeNull();
+		expect(submitted).toBe(0);
+	});
+}
 
 test('lost checkout response preserves the committed sale and replays the same intent once', async ({
 	page

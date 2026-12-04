@@ -1,6 +1,7 @@
 import { roundMoney } from '$lib/utils/money';
 import type { CartItem } from '$lib/types/cart';
-import { hasScopedCart, matchesStoredCart } from '$lib/stores/posCart.svelte';
+import { parseKioskSale, parseKioskSaleLines } from '$lib/utils/kioskSaleInput';
+import { hasScopedCart, matchesStoredCart, storedCartRevision } from '$lib/stores/posCart.svelte';
 import { kioskPosCartKey, type KioskPosSession } from './kioskPosSession';
 import {
 	deliverKioskSale,
@@ -9,7 +10,27 @@ import {
 	type KioskSaleScope
 } from './kioskSaleOutbox';
 
-type PendingPayment = KioskSaleIntent & { queuedAt?: number };
+type PendingPayment = KioskSaleIntent & { queuedAt?: number; cartRevision?: string };
+
+function cartLines(cart: CartItem[]) {
+	return cart.map((item) => ({
+		productId: String(item.product.id),
+		qty: item.jumlah,
+		unitPrice: roundMoney(
+			(item.porsi === 'jumbo' ? (item.product.harga_jumbo ?? 0) : item.product.harga) +
+				item.addOns.reduce((sum, extra) => sum + extra.harga, 0)
+		),
+		portion: item.porsi ?? 'reguler',
+		addOnIds: item.addOns.map((extra) => String(extra.id)),
+		gula: item.gula,
+		es: item.es,
+		catatan: item.catatan
+	}));
+}
+
+export function kioskPaymentLines(cart: CartItem[]) {
+	return parseKioskSaleLines(cartLines(cart));
+}
 
 function pendingKey(session: KioskSaleScope) {
 	return 'pos_kiosk_pending:' + JSON.stringify([session.branch, session.userId]);
@@ -31,12 +52,21 @@ export async function payKiosk(
 	cash: number,
 	customerName: string,
 	clearCart: () => void,
-	options: { retryOnly: boolean; offline: boolean; canQueue: () => boolean }
+	options: {
+		retryOnly: boolean;
+		offline: boolean;
+		canQueue: () => boolean;
+		cartRevision: string | null;
+	}
 ) {
 	const key = pendingKey(session);
 	const submit = async () => {
 		let pending = readPendingKioskPayment(session);
 		const isRetry = pending !== null;
+		if (isRetry && !options.retryOnly)
+			throw new Error(
+				'Ada pembayaran belum terkonfirmasi. Periksa pembayaran sebelum melanjutkan.'
+			);
 		if (!pending) {
 			if (options.retryOnly) throw new Error('Tidak ada pembayaran yang perlu dikirim ulang.');
 			if (session.shiftStatus.state !== 'open') throw new Error('Toko belum buka.');
@@ -44,10 +74,11 @@ export async function payKiosk(
 			if (offline && (payment !== 'tunai' || !options.canQueue()))
 				throw new Error('Sambungkan internet untuk menyiapkan pembayaran tunai di HP ini.');
 			if (
-				offline &&
+				!options.cartRevision ||
 				!matchesStoredCart(
 					kioskPosCartKey(session.branch, session.userId, session.shiftStatus.id),
-					cart
+					cart,
+					options.cartRevision
 				)
 			)
 				throw new Error(
@@ -60,24 +91,14 @@ export async function payKiosk(
 				cash: roundMoney(cash),
 				customerName: customerName.trim(),
 				qrisConfirmed: payment === 'qris',
-				lines: cart.map((item) => ({
-					productId: String(item.product.id),
-					qty: item.jumlah,
-					unitPrice: roundMoney(
-						(item.porsi === 'jumbo' ? (item.product.harga_jumbo ?? 0) : item.product.harga) +
-							item.addOns.reduce((sum, extra) => sum + extra.harga, 0)
-					),
-					portion: item.porsi ?? 'reguler',
-					addOnIds: item.addOns.map((extra) => String(extra.id)),
-					gula: item.gula,
-					es: item.es,
-					catatan: item.catatan
-				})),
+				lines: kioskPaymentLines(cart),
+				cartRevision: options.cartRevision,
 				...(offline ? { queuedAt: Date.now() } : {})
 			};
+			parseKioskSale(pending);
 			const total = totalOf(pending);
 			if (
-				!Number.isFinite(total) ||
+				!Number.isSafeInteger(total) ||
 				total <= 0 ||
 				(payment === 'tunai' && !(pending.cash >= total))
 			)
@@ -85,17 +106,26 @@ export async function payKiosk(
 			// The same ID survives a crash between writing the outbox and clearing the cart.
 			localStorage.setItem(key, JSON.stringify(pending));
 		}
-		const { queuedAt, ...sale } = pending;
+		const { queuedAt, cartRevision, ...sale } = pending;
 		const complete = () => {
 			if (session.shiftStatus.state === 'open' && session.shiftStatus.id === sale.shiftId) {
-				clearCart();
-				if (
-					queuedAt !== undefined &&
-					hasScopedCart(kioskPosCartKey(session.branch, session.userId, sale.shiftId))
-				)
-					throw new Error(
-						'Penjualan tersimpan, tetapi keranjang belum bisa dibersihkan. Simpan pembayaran yang sama.'
-					);
+				const cartKey = kioskPosCartKey(session.branch, session.userId, sale.shiftId);
+				// Older pending records have no revision; only clear a matching original cart.
+				const ownsCart =
+					cartRevision !== undefined
+						? storedCartRevision(cartKey) === cartRevision
+						: matchesStoredCart(cartKey, cart, options.cartRevision) &&
+							JSON.stringify(cartLines(cart)) === JSON.stringify(sale.lines);
+				if (ownsCart) {
+					clearCart();
+					if (
+						storedCartRevision(cartKey) === (cartRevision ?? options.cartRevision) &&
+						hasScopedCart(cartKey)
+					)
+						throw new Error(
+							'Penjualan tersimpan, tetapi keranjang belum bisa dibersihkan. Ulangi pembayaran yang sama.'
+						);
+				}
 			}
 			localStorage.removeItem(key);
 		};

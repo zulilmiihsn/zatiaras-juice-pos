@@ -43,7 +43,11 @@ import type { CartItem } from '$lib/types/cart';
 import type { NotifModalType } from '$lib/types';
 
 import { getKioskPos } from '$lib/services/kioskPosSession';
-import { payKiosk, readPendingKioskPayment } from '$lib/services/kioskPosPayment';
+import {
+	kioskPaymentLines,
+	payKiosk,
+	readPendingKioskPayment
+} from '$lib/services/kioskPosPayment';
 
 export function createBayarState() {
 	const kiosk = getKioskPos();
@@ -270,6 +274,12 @@ export function createBayarState() {
 				);
 				return;
 			}
+			try {
+				kioskPaymentLines(cart);
+			} catch (error) {
+				notify(ErrorHandler.extractErrorMessage(error), 'error');
+				return;
+			}
 			if (paymentMethod === 'tunai') {
 				showCashModal = true;
 				cashReceived = '';
@@ -415,7 +425,12 @@ export function createBayarState() {
 				Number(cashReceived),
 				customerName,
 				clearCartStorage,
-				{ retryOnly, offline: coordinatedOffline, canQueue: kiosk.queueReady }
+				{
+					retryOnly,
+					offline: coordinatedOffline,
+					canQueue: kiosk.queueReady,
+					cartRevision: cartStore.revision
+				}
 			);
 			transactionQueuedOffline = result.queued;
 			committedReceipt = result.queued ? null : result.receipt;

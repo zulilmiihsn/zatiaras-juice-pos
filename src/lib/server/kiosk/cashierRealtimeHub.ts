@@ -1,3 +1,4 @@
+import { KIOSK_MAX_LINES, KIOSK_MAX_QUANTITY, KIOSK_MAX_ADD_ONS } from '$lib/utils/kioskSaleInput';
 import {
 	closeCoordinatedShift,
 	openCoordinatedShift,
@@ -422,7 +423,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 				const now = Date.now();
 				try {
 					const selection: unknown[] = Array.isArray(body.lines) ? body.lines : [body];
-					if (!selection.length || selection.length > 20)
+					if (!selection.length || selection.length > KIOSK_MAX_LINES)
 						throw new CheckoutDomainError(400, 'Jumlah baris pesanan tidak valid');
 					const replay = await replayCoordinatedDeviceSale(
 						this.state.storage,
@@ -454,7 +455,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 							typeof line?.qty !== 'number' ||
 							!Number.isInteger(line.qty) ||
 							line.qty < 1 ||
-							line.qty > 99
+							line.qty > KIOSK_MAX_QUANTITY
 						)
 							throw new CheckoutDomainError(409, 'Produk atau harga kios belum tersedia.');
 						const portion = line.portion ?? 'reguler';
@@ -462,7 +463,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 						if (
 							(portion !== 'reguler' && portion !== 'jumbo') ||
 							!Array.isArray(ids) ||
-							ids.length > 10 ||
+							ids.length > KIOSK_MAX_ADD_ONS ||
 							new Set(ids).size !== ids.length
 						)
 							throw new CheckoutDomainError(400, 'Pilihan produk tidak valid');

@@ -9,23 +9,30 @@ interface StoredCartEnvelope {
 	branch: string;
 	items: CartItem[];
 	updated_at: string;
+	revision?: string;
 }
 
-function loadCartFromStorage(scopedKey?: string): CartItem[] {
-	if (!browser) return [];
+type CartSnapshot = { items: CartItem[]; revision: string | null };
+const emptyCart = (): CartSnapshot => ({ items: [], revision: null });
+
+function readCart(key: string): CartSnapshot {
+	const saved = localStorage.getItem(key);
+	if (!saved) return emptyCart();
+	const parsed = JSON.parse(saved);
+	if (Array.isArray(parsed)) return { items: parsed, revision: 'legacy' };
+	if (Array.isArray(parsed?.items)) {
+		return { items: parsed.items, revision: parsed.revision ?? parsed.updated_at ?? 'legacy' };
+	}
+	throw new Error('Keranjang tersimpan tidak valid.');
+}
+
+function loadCartFromStorage(scopedKey?: string): CartSnapshot {
+	if (!browser) return emptyCart();
 	try {
 		const branch = localStorage.getItem('selectedBranch')?.toLowerCase() || 'samarinda';
 		const key = scopedKey ?? `pos_cart_${branch}`;
-		const saved = localStorage.getItem(key);
-		if (saved) {
-			const parsed = JSON.parse(saved);
-			if (Array.isArray(parsed)) return parsed;
-			if (parsed && typeof parsed === 'object' && Array.isArray(parsed.items)) {
-				return parsed.items;
-			}
-		}
-
-		if (scopedKey) return [];
+		const snapshot = readCart(key);
+		if (scopedKey || snapshot.revision !== null) return snapshot;
 		// Migrasi otomatis dari key warisan global pos_cart
 		const legacy = localStorage.getItem('pos_cart');
 		if (legacy) {
@@ -41,28 +48,38 @@ function loadCartFromStorage(scopedKey?: string): CartItem[] {
 					})
 				);
 				localStorage.removeItem('pos_cart');
-				return parsedLegacy;
+				return readCart(key);
 			}
 		}
 	} catch (error) {
 		// Local cart is best-effort when storage is blocked/corrupt; start empty and keep POS usable.
 		console.warn('[pos-cart] Could not restore local cart', error);
 	}
-	return [];
+	return emptyCart();
 }
 
 export function hasScopedCart(scopedKey: string): boolean {
-	return loadCartFromStorage(scopedKey).length > 0;
+	return readCart(scopedKey).items.length > 0;
 }
 
-export function matchesStoredCart(scopedKey: string, items: CartItem[]) {
+export function matchesStoredCart(scopedKey: string, items: CartItem[], revision: string | null) {
+	const saved = readCart(scopedKey);
 	return (
-		items.length > 0 && JSON.stringify(loadCartFromStorage(scopedKey)) === JSON.stringify(items)
+		revision !== null &&
+		saved.revision === revision &&
+		items.length > 0 &&
+		JSON.stringify(saved.items) === JSON.stringify(items)
 	);
 }
 
+export function storedCartRevision(scopedKey: string) {
+	return readCart(scopedKey).revision;
+}
+
 export function createPosCart(scopedKey?: string) {
-	let cart = $state<CartItem[]>(loadCartFromStorage(scopedKey));
+	const initial = loadCartFromStorage(scopedKey);
+	let cart = $state<CartItem[]>(initial.items);
+	let revision = initial.revision;
 
 	function saveToStorage(items: CartItem[]) {
 		if (!browser) return;
@@ -75,9 +92,12 @@ export function createPosCart(scopedKey?: string) {
 				items,
 				updated_at: new Date().toISOString()
 			};
+			if (scopedKey) envelope.revision = crypto.randomUUID();
 			localStorage.setItem(key, JSON.stringify(envelope));
+			revision = envelope.revision ?? envelope.updated_at;
 		} catch {
-			// Abaikan jika kuota penyimpanan penuh
+			// Do not authorize checkout against a previous revision after a failed save.
+			revision = null;
 		}
 	}
 
@@ -178,7 +198,9 @@ export function createPosCart(scopedKey?: string) {
 
 	function reloadFromStorage(): void {
 		if (!browser) return;
-		cart = loadCartFromStorage(scopedKey);
+		const saved = loadCartFromStorage(scopedKey);
+		cart = saved.items;
+		revision = saved.revision;
 	}
 
 	function updateItemQuantity(index: number, quantity: number): void {
@@ -197,6 +219,9 @@ export function createPosCart(scopedKey?: string) {
 		set items(val: CartItem[]) {
 			cart = val;
 			saveToStorage(cart);
+		},
+		get revision() {
+			return revision;
 		},
 		get cartTotal() {
 			return cartTotal;
