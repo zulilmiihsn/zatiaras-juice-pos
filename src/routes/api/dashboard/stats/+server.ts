@@ -13,12 +13,17 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
-	await requirePageAccessForBranch(platform, branch, locals.authSession!, 'beranda');
+	const session = locals.authSession!;
+	const access = await requirePageAccessForBranch(platform, branch, session, 'beranda');
 	const start = url.searchParams.get('start');
 	const end = url.searchParams.get('end');
 	if (!start || !end) throw kitError(400, 'start dan end diperlukan');
 	try {
-		return json(await getDashboardStatsForBranch(platform, branch, start, end));
+		const data = await getDashboardStatsForBranch(platform, branch, start, end);
+		const headers = new Headers({ 'Cache-Control': 'private, no-store' });
+		if (access.offlineSummary)
+			headers.set('X-Zpos-Offline-Summary', encodeURIComponent(session.userId));
+		return json(data, { headers });
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}

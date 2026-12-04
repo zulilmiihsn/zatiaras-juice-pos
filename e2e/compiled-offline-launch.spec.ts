@@ -31,12 +31,18 @@ test('compiled offline launch precaches cashier shells before visiting them', as
 	await context.setOffline(true);
 	const reopened = await context.newPage();
 	const response = await reopened.goto('/', { waitUntil: 'commit' });
-	expect(new URL(response!.url()).pathname).toBe('/pos');
+	expect(new URL(response!.url()).pathname).toBe('/offline');
 	expect(response!.fromServiceWorker()).toBe(true);
-	// Menyimpan tampilan tidak memberikan sesi pada perangkat yang belum login.
-	await expect(reopened).toHaveURL(/\/login\?reason=offline_session_expired/);
+	// Menyimpan tampilan tidak memberikan sesi atau ringkasan pada perangkat yang belum login.
+	await expect(
+		reopened.getByRole('heading', { name: 'Data belum tersedia offline' })
+	).toBeVisible();
 	await reopened.goto('/laporan', { waitUntil: 'commit' });
-	await expect(reopened.getByRole('heading', { name: 'Koneksi terputus' })).toBeVisible();
+	await expect(
+		reopened.getByRole('heading', { name: 'Data belum tersedia offline' })
+	).toBeVisible();
+	await reopened.getByRole('link', { name: 'Buka Kasir' }).click();
+	await expect(reopened).toHaveURL(/\/login\?reason=offline_session_expired/);
 });
 
 test('compiled offline launch records cash and syncs after reopening from the app entry', async ({
@@ -66,7 +72,13 @@ test('compiled offline launch records cash and syncs after reopening from the ap
 	const reopened = await context.newPage();
 	await page.close();
 	await context.setOffline(true);
+	await reopened.goto('/laporan');
+	await expect(
+		reopened.getByRole('heading', { name: 'Data belum tersedia offline' })
+	).toBeVisible();
 	await reopened.goto('/');
+	await expect(reopened).toHaveURL(/\/offline\?view=beranda$/);
+	await reopened.getByRole('link', { name: 'Buka Kasir' }).click();
 	await expect(reopened).toHaveURL(/\/pos$/);
 	await menu(reopened).click();
 	await reopened.getByRole('button', { name: 'Jumbo Rp 10.000', exact: true }).click();
@@ -220,7 +232,16 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 		await tab.getByRole('button', { name: /(?:Pilih|Tambah) Jus Offline Uji/ }).click();
 		await tab.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
 	};
-	// Only Beranda has been visited after login. Keep it as the only open page at reconnect.
+	const hasCopy = (view: 'beranda' | 'laporan') =>
+		page.evaluate(
+			(view) => Boolean(localStorage.getItem(`zatiaras_offline_summary_v1:${view}`)),
+			view
+		);
+	await expect.poll(() => hasCopy('beranda')).toBe(true);
+	await page.goto('/laporan');
+	await expect.poll(() => hasCopy('laporan')).toBe(true);
+	await page.goto('/');
+	// Keep Beranda open at reconnect; the first POS visit is still offline.
 	disconnected = true;
 	await context.setOffline(true);
 	const reopened = await context.newPage();
@@ -280,6 +301,19 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	};
 	await cash(reopened, 'Uji Pembayaran Tunai', true);
 	await reopened.close();
+	const summaryTab = await context.newPage();
+	for (const [path, view] of [
+		['/', 'Beranda'],
+		['/laporan', 'Laporan']
+	] as const) {
+		const result = await summaryTab.goto(path);
+		expect(result?.fromServiceWorker()).toBe(true);
+		const summary = summaryTab.getByRole('main', { name: `${view} offline` });
+		await expect(summary.getByRole('heading', { name: 'Data terakhir saat online' })).toBeVisible();
+		await expect(summary.getByText('Tunai tersimpan di HP ini')).toBeVisible();
+		await expect(summary.getByText('Perkiraan sementara · bukan laporan resmi')).toBeVisible();
+	}
+	await summaryTab.close();
 	const finalTab = await context.newPage();
 	await finalTab.setViewportSize({ width: 390, height: 844 });
 	await finalTab.goto('/pos');
@@ -305,6 +339,16 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	await context.setOffline(false);
 	await expect.poll(() => attempts.length, { timeout: 45_000 }).toBe(3);
 	await expect(page).toHaveURL(/\/$/);
+	disconnected = true;
+	await context.setOffline(true);
+	const report = await context.newPage();
+	await report.goto('/laporan');
+	await expect(report.getByText('1 transaksi perlu diperiksa di Kasir.')).toBeVisible();
+	await expect(report.getByText('Tunai tersimpan di HP ini')).toHaveCount(0);
+	await expect(report.getByText('Perkiraan sementara · bukan laporan resmi')).toHaveCount(0);
+	await report.close();
+	disconnected = false;
+	await context.setOffline(false);
 	await page.goto('/pos');
 	await expect(page.getByText('1 transaksi perlu diperiksa')).toBeVisible();
 	await page.getByText('Lihat alasan').click();

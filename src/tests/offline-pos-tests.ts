@@ -24,6 +24,13 @@ import {
 } from '../lib/utils/posCheckout';
 import type { CartItem } from '../lib/types/cart';
 import type { KioskPosSession } from '../lib/services/kioskPosSession';
+import type { KioskPendingSale } from '../lib/services/kioskSaleOutbox';
+import {
+	captureOfflineSummary,
+	readOfflineSummary,
+	readOfflineSummaryScope,
+	summarizePendingCash
+} from '../lib/services/offlineSummary';
 import {
 	readKioskOfflineSession,
 	rememberKioskOfflineSession
@@ -106,6 +113,89 @@ assert.equal(
 	null,
 	'logout invalidates the snapshot even if browser storage still holds it'
 );
+
+{
+	const summaryDevice = new MemoryStorage();
+	const originalNow = Date.now;
+	const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+	Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: summaryDevice });
+	Date.now = () => now;
+	try {
+		clearOfflineSessionSnapshot(summaryDevice);
+		summaryDevice.setItem('selectedBranch', 'samarinda');
+		persistOfflineSessionSnapshot(
+			{ id: 'cashier-test', branch: 'samarinda', role: 'kasir' },
+			now + 3_600_000,
+			summaryDevice
+		);
+		const scope = readOfflineSummaryScope();
+		assert.ok(scope);
+		const totals = { startDate: '2026-06-19', endDate: '2026-06-19', income: 50000 };
+		assert.equal(captureOfflineSummary('laporan', scope, new Response('{}')), undefined);
+		assert.equal(readOfflineSummary('laporan', scope), null);
+		const granted = new Response('{}', { headers: { 'X-Zpos-Offline-Summary': scope.userId } });
+		captureOfflineSummary('laporan', scope, granted)?.(totals);
+		const summary = readOfflineSummary('laporan', scope);
+		assert.ok(summary);
+		assert.equal(summary.income, 50000);
+		assert.equal(readOfflineSummary('beranda', scope), null);
+		assert.equal(readOfflineSummary('laporan', { ...scope, branch: 'berau' }), null);
+		assert.equal(readOfflineSummary('laporan', { ...scope, userId: 'other-user' }), null);
+		assert.equal(readOfflineSummary('laporan', scope, now + 30 * 60_000), null);
+
+		const localSale: KioskPendingSale = {
+			sale: {
+				id: 'local-test',
+				shiftId: 'shift-test',
+				payment: 'tunai',
+				cash: 12000,
+				customerName: 'Uji',
+				qrisConfirmed: false,
+				lines: [{ productId: 'juice', qty: 2, unitPrice: 5000, portion: 'reguler', addOnIds: [] }]
+			},
+			queuedAt: now + 1,
+			review: null,
+			attempts: 0,
+			retryAt: 0
+		};
+		assert.deepEqual(
+			summarizePendingCash(
+				[
+					localSale,
+					localSale,
+					{
+						...localSale,
+						sale: { ...localSale.sale, id: 'rejected-test' },
+						review: 'Shift berubah'
+					}
+				],
+				summary,
+				'shift-test'
+			),
+			{ count: 1, amount: 10000, reviewCount: 1, estimate: 60000 }
+		);
+		assert.equal(summarizePendingCash([localSale], summary, 'different-shift').count, 0);
+		assert.equal(
+			summarizePendingCash([{ ...localSale, queuedAt: now + 86_400_000 }], summary).count,
+			0
+		);
+		assert.equal(summarizePendingCash([{ ...localSale, queuedAt: now }], summary).estimate, null);
+		assert.equal(summarizePendingCash([{ ...localSale, attempts: 1 }], summary).estimate, null);
+		assert.equal(summarizePendingCash([], summary).estimate, null);
+
+		captureOfflineSummary('laporan', scope, new Response('{}', { status: 403 }));
+		assert.equal(readOfflineSummary('laporan', scope), null);
+		const late = captureOfflineSummary('laporan', scope, granted);
+		clearOfflineSessionSnapshot(summaryDevice);
+		late?.(totals);
+		assert.equal(readOfflineSummaryScope(), null);
+		assert.equal(readOfflineSummary('laporan', scope), null);
+	} finally {
+		Date.now = originalNow;
+		if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+		else Reflect.deleteProperty(globalThis, 'localStorage');
+	}
+}
 
 const normalized = normalizePendingTransaction(
 	{

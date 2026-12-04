@@ -20,7 +20,13 @@ declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<PrecacheEn
 // Private API responses never enter runtime caches, even when the URL looks like an image.
 registerRoute(({ url }) => /^\/api(?:\/|$)/.test(url.pathname), new NetworkOnly());
 const buildAssets = self.__WB_MANIFEST;
-precacheAndRoute(buildAssets);
+precacheAndRoute(buildAssets, {
+	urlManipulation: ({ url }) => {
+		if (url.pathname !== '/offline') return [];
+		url.search = '';
+		return [url];
+	}
+});
 cleanupOutdatedCaches();
 
 async function hasOfflinePosShell() {
@@ -46,8 +52,11 @@ registerRoute(
 		try {
 			return await fetch(request);
 		} catch {
-			if (url.pathname === '/') return Response.redirect(new URL('/pos', url.origin).href);
-			return Response.redirect(new URL('/offline', url.origin).href);
+			const fallback = new URL('/offline', url.origin);
+			if (url.pathname === '/') fallback.searchParams.set('view', 'beranda');
+			else if (url.pathname === '/laporan' || url.pathname === '/laporan/')
+				fallback.searchParams.set('view', 'laporan');
+			return Response.redirect(fallback.href);
 		}
 	}
 );

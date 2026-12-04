@@ -34,6 +34,7 @@
 	import OrderNotificationBanner from '$lib/components/shared/OrderNotificationBanner.svelte';
 	import { orderNotifications } from '$lib/stores/orderNotificationState.svelte';
 	import { startKioskContinuity } from '$lib/services/kioskOfflineReadiness';
+	import OfflineSummaryView from '$lib/components/shared/OfflineSummaryView.svelte';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -163,6 +164,15 @@
 	// PIN terkirim dua kali setelah muat penuh. Yang menentukan hanya identitas dan path.
 	const pinIdentity = $derived(pinAccessIdentity());
 	const pagePath = $derived(page.url.pathname);
+	const offlineSummaryView = $derived(
+		layoutSt.isOffline
+			? pagePath === '/'
+				? 'beranda'
+				: pagePath === '/laporan'
+					? 'laporan'
+					: null
+			: null
+	);
 
 	$effect(() => {
 		if (!browser) return;
@@ -359,15 +369,23 @@
 	onDismiss={hideToast}
 />
 
+{#snippet content()}
+	{#if offlineSummaryView}
+		{#key offlineSummaryView}<OfflineSummaryView view={offlineSummaryView} />{/key}
+	{:else}
+		{@render children()}
+	{/if}
+{/snippet}
+
 {#if showNav}
 	<div class="page-transition bg-canvas flex min-h-dvh flex-col">
 		<!-- Tanpa overflow-y-auto: container ini tidak pernah overflow
 			(min-h induk tak terbatas) sehingga ia menjadi scroll container mati yang
 			mematahkan position:sticky turunan (sticky mengacu padanya, bukan viewport). -->
 		<div class="min-h-0 flex-1 pl-(--app-nav-width)">
-			{@render children()}
+			{@render content()}
 		</div>
-		{#if showPinModal}
+		{#if showPinModal && !offlineSummaryView}
 			<PinModal
 				show={showPinModal}
 				title={pinAccess.request ? 'Verifikasi Aksi' : 'Akses Terkunci'}
@@ -385,9 +403,9 @@
 {:else}
 	<div class="page-transition bg-canvas flex min-h-dvh flex-col">
 		<div class="min-h-0 flex-1">
-			{@render children()}
+			{@render content()}
 		</div>
-		{#if showPinModal}
+		{#if showPinModal && !offlineSummaryView}
 			<PinModal
 				show={showPinModal}
 				title={pinAccess.request ? 'Verifikasi Aksi' : 'Akses Terkunci'}

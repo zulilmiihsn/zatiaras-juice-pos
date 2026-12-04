@@ -339,7 +339,13 @@ async function seedPengaturan(
 				(error: unknown) => (error as { status?: number }).status === expected
 			);
 		}
-		for (const page of PROTECTED_PAGES) await requirePageAccess(db, await reload(), page);
+		for (const page of PROTECTED_PAGES)
+			assert.deepEqual(await requirePageAccess(db, await reload(), page), {
+				offlineSummary: false
+			});
+		assert.deepEqual(await requirePageAccess(db, { ...session, role: 'pemilik' }, 'laporan'), {
+			offlineSummary: true
+		});
 		assert.equal((await getAuthSession(platform, other.id))?.unlockExpiresAt, 0);
 		await assert.rejects(
 			requirePageAccess(db, other, 'laporan'),

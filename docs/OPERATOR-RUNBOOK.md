@@ -94,6 +94,22 @@ Antrean di menu pemilik hanya menghitung transaksi yang sudah diterima koordinat
 antrean HP. Jika D1 belum tersedia, transaksi yang sudah diterima koordinator tetap sah dan
 laporan menunggu sinkronisasi.
 
+### Beranda dan Laporan saat offline
+
+Kedua halaman menampilkan salinan ringkasan terakhir yang berhasil dimuat saat online,
+beserta waktu pengambilan dan periodenya. Di Laporan, hanya periode terakhir yang tersimpan;
+ubah filter saat online. Salinan hanya berlaku untuk akun, cabang, dan sesi yang sama,
+maksimal 30 menit untuk kasir dan 24 jam untuk pemilik, tanpa melebihi masa berlaku sesi.
+Halaman yang dikunci PIN tidak menyimpan salinan untuk kasir, walaupun sudah dibuka sementara.
+Jika salinan tidak tersedia, halaman menjelaskannya tanpa menampilkan saldo nol.
+
+Tunai yang masih antre di HP ini ditampilkan terpisah. Beranda hanya menghitung shift yang
+terakhir dikonfirmasi terbuka dan tanggal salinannya; Laporan memakai periode salinan.
+Perkiraan gabungan hanya tersedia bila semua transaksi yang dihitung dibuat setelah salinan
+diambil dan belum pernah dicoba kirim. Transaksi yang perlu diperiksa tidak menambah
+perkiraan. Transaksi yang sudah dikonfirmasi keluar dari hitungan lokal; muat data terbaru
+untuk melihat hasil proyeksi server. Tidak ada penghitungan ulang pajak atau laba saat offline.
+
 ## 1. Backup tiga D1 aktif
 
 Simpan inventaris tepercaya di luar repo dan workspace. Schema JSON
