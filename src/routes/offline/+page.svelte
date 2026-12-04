@@ -1,10 +1,14 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { onMount } from 'svelte';
 	import OfflineSummaryView from '$lib/components/shared/OfflineSummaryView.svelte';
-	let view = $state<string | null>(null);
-	$effect(() => {
-		view = page.url.searchParams.get('view');
+
+	// The prerendered shell has no query string; read it only after hydration.
+	let mounted = $state(false);
+	onMount(() => {
+		mounted = true;
 	});
+	const view = $derived(mounted ? page.url.searchParams.get('view') : null);
 </script>
 
 {#if view === 'beranda' || view === 'laporan'}

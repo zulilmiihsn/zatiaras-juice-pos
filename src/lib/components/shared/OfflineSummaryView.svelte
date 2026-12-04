@@ -3,6 +3,7 @@
 	import WifiOff from '@lucide/svelte/icons/wifi-off';
 	import Clock3 from '@lucide/svelte/icons/clock-3';
 	import { readKioskOfflineSession } from '$lib/auth/kioskOfflineSession';
+	import { isKasirRole } from '$lib/utils/roles';
 	import { readKioskSales } from '$lib/services/kioskSaleOutbox';
 	import {
 		readOfflineSummary,
@@ -41,7 +42,7 @@
 		const request = ++generation;
 		online = navigator.onLine;
 		const scope = readOfflineSummaryScope();
-		const denied = scope?.role === 'kasir' && lockedForCashier;
+		const denied = isKasirRole(scope?.role) && lockedForCashier;
 		const saved = scope && !denied ? readOfflineSummary(view, scope) : null;
 		if (
 			snapshot?.scope.revision !== saved?.scope.revision ||
@@ -123,7 +124,7 @@
 
 	{#if loading}
 		<p role="status" class="text-sm text-slate-600">Memeriksa data terakhir…</p>
-	{:else if snapshot && !(snapshot.scope.role === 'kasir' && lockedForCashier)}
+	{:else if snapshot && !(isKasirRole(snapshot.scope.role) && lockedForCashier)}
 		<section
 			aria-label="Data terakhir saat online"
 			class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm"
