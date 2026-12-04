@@ -39,21 +39,21 @@ UI (src/routes, src/lib/components)
   (dijaga `test:tenant-scope`).
 - Kode domain tidak mengimpor route, store Svelte, atau global browser.
 
-| Area                  | Lokasi                                                                                                                                          |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Checkout POS          | `src/lib/server/checkout/` (`checkoutUseCase.ts`, loader, statement builder)                                                                    |
-| Auth, error, sesi     | `src/hooks.server.ts`, `src/lib/server/{apiAuth,domainError,sessionStore,pageAccess}.ts`                                                        |
-| Resource & Katalog    | `src/lib/server/resourceRouteHelpers.ts`, `src/lib/server/services/catalogService.ts`                                                           |
-| Ledger dan stok       | `src/lib/server/services/`, `src/lib/server/stock/` (`purchaseUseCase`, `stockReconciliation`, `stockPolicy`, `stockOfflineReview`)             |
-| Antrean & Web Orders  | `src/lib/server/orderQueue/`, `src/lib/server/orderNotifications/`, `src/lib/server/webOrders/` (`/api/antrean/web/**`, `/api/public/menu`)     |
-| Kiosk multi-perangkat | `src/lib/server/kiosk/` (`cashierRealtimeHub.ts`, `coordinatedShift.ts`, `kioskD1Projection.ts`), `/api/perangkat-kasir`, `/operasional`        |
-| Arsip/restore         | `src/lib/server/archive/` (`archiveUseCase.ts`, `archiveSnapshot.ts`, `archiveService.ts`, `archiveChunkJob.ts`), `scripts/restore-archive.mjs` |
-| Laporan dan pajak     | `src/lib/server/reportQueries.ts`, `src/lib/tax/engine.ts`, `src/lib/services/taxService.ts`, `src/lib/services/reportPdfTables.ts`             |
-| AI                    | `src/lib/server/aiGateway.ts`, `src/lib/server/ai/`                                                                                             |
-| UI & State bersama    | `src/lib/stores/toastState.svelte.ts`, `src/lib/services/sessionService.ts`, `RiwayatPageView.svelte`, `BahanFormDialog.svelte`                 |
-| Offline               | `src/sw.ts`, `src/lib/services/offlineSync.ts`, `src/lib/utils/offlineQueue.ts`                                                                 |
-| Realtime              | `src/lib/server/realtimeWorker.js`, `realtimeDurableObject.js`, `src/lib/realtime/`                                                             |
-| Skema                 | `src/lib/database/schema.ts` + `src/lib/database/schema/`, migrasi SQL di `drizzle/`                                                            |
+| Area                  | Lokasi                                                                                                                                             |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Checkout POS          | `src/lib/server/checkout/` (`checkoutUseCase.ts`, loader, statement builder)                                                                       |
+| Auth, error, sesi     | `src/hooks.server.ts`, `src/lib/server/{apiAuth,domainError,sessionStore,pageAccess}.ts`                                                           |
+| Resource & Katalog    | `src/lib/server/resourceRouteHelpers.ts`, `src/lib/server/services/catalogService.ts`                                                              |
+| Ledger dan stok       | `src/lib/server/purchaseUseCase.ts`, `src/lib/server/stock/` (`stockReconciliation`, `stockPolicy`, `stockOfflineReview`)                          |
+| Antrean & Web Orders  | `src/lib/server/orderQueue/`, `src/lib/server/orderNotifications/`, `src/lib/server/webOrders/` (`/api/antrean/web/**`, `/api/public/menu`)        |
+| Kiosk multi-perangkat | `src/lib/server/kiosk/` (`cashierRealtimeHub.ts`, `coordinatedShift.ts`, `kioskD1Projection.ts`), `/api/perangkat-kasir`, `/api/pos/kiosk`, `/pos` |
+| Arsip/restore         | `src/lib/server/archive/` (`archiveUseCase.ts`, `archiveSnapshot.ts`, `archiveService.ts`, `archiveChunkJob.ts`), `scripts/restore-archive.mjs`    |
+| Laporan dan pajak     | `src/lib/server/reportQueries.ts`, `src/lib/tax/engine.ts`, `src/lib/services/taxService.ts`, `src/lib/services/reportPdfTables.ts`                |
+| AI                    | `src/lib/server/aiGateway.ts`, `src/lib/server/ai/`                                                                                                |
+| UI & State bersama    | `src/lib/stores/toastState.svelte.ts`, `src/lib/services/sessionService.ts`, `RiwayatPageView.svelte`, `BahanFormDialog.svelte`                    |
+| Offline               | `src/sw.ts`, `src/lib/services/offlineSync.ts`, `src/lib/utils/offlineQueue.ts`                                                                    |
+| Realtime              | `src/lib/server/realtimeWorker.js`, `realtimeDurableObject.js`, `src/lib/realtime/`                                                                |
+| Skema                 | `src/lib/database/schema.ts` + `src/lib/database/schema/`, migrasi SQL di `drizzle/`                                                               |
 
 ### 2.1 Kosakata kanonik tambahan/add-on
 
@@ -266,10 +266,14 @@ ke situs pesanan secara best-effort.
 
 Ringkasan keputusan di [ADR 0005](docs/adr/0005-operasional-multi-perangkat.md). Modul di
 `src/lib/server/kiosk/` (`cashierRealtimeHub.ts`, `coordinatedShift.ts`, `kioskD1Projection.ts`,
-`kioskCatalog.ts`, `kioskInventory.ts`) memungkinkan pendaftaran perangkat kasir
-(`/api/perangkat-kasir`, `/operasional`) dan pencatatan shift/penjualan terkoordinasi pada
-Durable Object saat D1 harian habis, lalu memproyeksikan jurnal kembali ke D1 via cron
-`scheduledKioskProjection.ts`.
+`kioskCatalog.ts`, `kioskInventory.ts`) menangani pendaftaran perangkat (`/api/perangkat-kasir`)
+dan shift/penjualan cabang terkoordinasi. Kasir dan pemilik memakai `/pos` dan
+`/api/pos/kiosk`; buka/tutup shift tetap di Beranda. Koordinator mencatat penjualan
+lebih dulu; antrean proyeksi memperbarui D1 secara berurutan.
+
+Untuk pembayaran baru, `kioskPosPayment.ts` memeriksa revisi keranjang di dalam Web Lock.
+Retry mengirim intent lama, bukan membangun ulang dari keranjang terbaru. Aturan bentuk
+pesanan bersama ada di `kioskSaleInput.ts`; harga, stok, dan izin kasir tetap keputusan server.
 
 ## 4. Konvensi kode
 

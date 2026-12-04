@@ -72,6 +72,27 @@ setelah lease habis. Jangan menghapus job atau membuka shift langsung di D1. Sta
 yang tidak dapat dibaca bukan berarti nol. Saat mempromosikan atau rollback perubahan ini,
 pastikan tidak ada job arsip aktif dan tidak ada operator yang memulai arsip selama pergantian versi.
 
+### Uji penerimaan kasir sebelum promosi
+
+Gunakan **staging**, akun uji, dan catat SHA/ID artefak, cabang, perangkat, browser, serta
+saldo awal. Jangan membuat transaksi uji di produksi. Untuk perubahan kasir, cocokkan:
+
+1. Di HP A yang sudah siap, putus jaringan dan simpan pembayaran tunai. Tutup browser,
+   buka kembali; keranjang baru tidak boleh berisi penjualan lama. QRIS harus tetap perlu internet.
+2. Jual produk yang sama di perangkat B saat online. Sambungkan A dan tetap di Beranda.
+   Periksa satu struk resmi per pembayaran yang diterima, total kas, stok, dan laporan.
+   Jika stok tidak cukup, A harus menampilkan **Perlu diperiksa**, bukan struk resmi.
+3. Dengan dua tab pada perangkat yang sama, biarkan kedua tab melihat keranjang yang sama.
+   Setelah pembayaran pertama, konfirmasi tab lama tidak boleh membuat penjualan kedua.
+   Pesanan baru dengan isi identik tetap sah. Catat nomor struk dan selisih sebelum/sesudah.
+4. Ulangi logout, ganti akun/cabang, dan buka halaman laporan yang dikunci PIN saat
+   offline. Data lama tidak boleh muncul atau tersinkron sebagai akun baru. Periksa antrean
+   tiap HP; status kosong di server tidak membuktikan semua HP sudah mengirim.
+5. Pada HP toko dengan katalog representatif, ukur waktu buka Kasir, cari produk, dan
+   konfirmasi tunai; catat ukuran katalog, jumlah antrean serta waktu, bukan sekadar “cepat”.
+   Coba ukuran layar kecil, pembesaran teks, navigasi fokus dan ruang simpan terbatas.
+   Kasir harus bisa membedakan status dari teks dan tahu tindakan berikutnya tanpa melihat warna.
+
 ### Kasir di `/pos`
 
 Akun kasir masuk ke `/pos`; pemilik tetap masuk ke Beranda dan membuka `/pos` melalui menu

@@ -204,25 +204,25 @@ UI -> store/service -> route HTTP (auth + parse + respons)
 
 ## 3. Peta modul (mulai dari sini, bukan grep buta)
 
-| Area         | File                                                                                                                            | Isi                                                                   |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| POS          | `src/lib/server/checkout/`                                                                                                      | loader, financials, fingerprint, statement builder, `checkoutUseCase` |
-| Arsip        | `src/lib/server/archive/` (`archiveService.ts`, `archiveUseCase.ts`, `archiveSnapshot.ts`, `archiveChunkJob.ts`)                | klaim/lease/guard + orkestrasi + kontrak snapshot                     |
-| Stok         | `src/lib/server/stock/` (`purchaseUseCase.ts`, `stockPolicy.ts`, `stockReconciliation.ts`, `stockOfflineReview.ts`)             | kebijakan stok, kulakan atomik, rekonsiliasi, review offline          |
-| Kiosk        | `src/lib/server/kiosk/` (`cashierRealtimeHub.ts`, `coordinatedShift.ts`, `kioskD1Projection.ts`), `/operasional`                | shift/penjualan multi-perangkat DO + proyeksi D1 (ADR 0005)           |
-| Web Orders   | `src/lib/server/webOrders/`, `/api/antrean/web/**`, `/api/public/menu`, `webOrderService.ts`                                    | sinkron pesanan web pelanggan ke Antrean                              |
-| Katalog      | `src/lib/server/services/catalogService.ts`, `resourceRouteHelpers.ts`                                                          | query & validasi produk/kategori/tambahan (route tanpa SQL)           |
-| Error domain | `src/lib/server/domainError.ts`                                                                                                 | basis `DomainError` terpadu + pemetaan HTTP di boundary route         |
-| AI           | `src/lib/server/ai/`                                                                                                            | gateway, use case, prompts, reportData                                |
-| Pajak        | `src/lib/tax/engine.ts`, `src/lib/services/taxService.ts`                                                                       | PP 55/2022, YTD 500jt                                                 |
-| Laporan      | `src/lib/server/reportQueries.ts`                                                                                               | agregasi + paritas arsip                                              |
-| Tenant       | `src/lib/server/branchResolver.ts`, `apiAuth.ts`                                                                                | `BranchContext`, session scope                                        |
-| Akses        | `src/lib/server/pageAccess.ts`                                                                                                  | kunci PIN halaman kasir, juga untuk endpoint data                     |
-| Kesehatan    | `src/lib/server/dataHealth.ts`                                                                                                  | detector orphan/stok negatif                                          |
-| UI/State     | `src/lib/stores/toastState.svelte.ts`, `src/lib/services/sessionService.ts`, `RiwayatPageView.svelte`, `BahanFormDialog.svelte` | root toast, sesi bersama, Riwayat & dialog bahan terpadu              |
-| Offline      | `src/lib/services/offlineSync.ts`, `src/lib/utils/offlineQueue.ts`                                                              | replay idempoten                                                      |
-| Uang         | `src/lib/utils/money.ts` (reexport `currency.ts`), `checkout/utils.ts`                                                          | `normalizeMoney`, `roundMoney`                                        |
-| Skema DB     | `src/lib/database/schema.ts` + `src/lib/database/schema/`                                                                       | skema Drizzle per domain + migrasi `drizzle/`                         |
+| Area         | File                                                                                                                               | Isi                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| POS          | `src/lib/server/checkout/`                                                                                                         | loader, financials, fingerprint, statement builder, `checkoutUseCase` |
+| Arsip        | `src/lib/server/archive/` (`archiveService.ts`, `archiveUseCase.ts`, `archiveSnapshot.ts`, `archiveChunkJob.ts`)                   | klaim/lease/guard + orkestrasi + kontrak snapshot                     |
+| Stok         | `src/lib/server/purchaseUseCase.ts`, `src/lib/server/stock/` (`stockPolicy.ts`, `stockReconciliation.ts`, `stockOfflineReview.ts`) | kebijakan stok, kulakan atomik, rekonsiliasi, review offline          |
+| Kiosk        | `src/lib/server/kiosk/` (`cashierRealtimeHub.ts`, `coordinatedShift.ts`, `kioskD1Projection.ts`), `/pos`                           | shift/penjualan multi-perangkat DO + proyeksi D1 (ADR 0005)           |
+| Web Orders   | `src/lib/server/webOrders/`, `/api/antrean/web/**`, `/api/public/menu`, `webOrderService.ts`                                       | sinkron pesanan web pelanggan ke Antrean                              |
+| Katalog      | `src/lib/server/services/catalogService.ts`, `resourceRouteHelpers.ts`                                                             | query & validasi produk/kategori/tambahan (route tanpa SQL)           |
+| Error domain | `src/lib/server/domainError.ts`                                                                                                    | basis `DomainError` terpadu + pemetaan HTTP di boundary route         |
+| AI           | `src/lib/server/ai/`                                                                                                               | gateway, use case, prompts, reportData                                |
+| Pajak        | `src/lib/tax/engine.ts`, `src/lib/services/taxService.ts`                                                                          | PP 55/2022, YTD 500jt                                                 |
+| Laporan      | `src/lib/server/reportQueries.ts`                                                                                                  | agregasi + paritas arsip                                              |
+| Tenant       | `src/lib/server/branchResolver.ts`, `apiAuth.ts`                                                                                   | `BranchContext`, session scope                                        |
+| Akses        | `src/lib/server/pageAccess.ts`                                                                                                     | kunci PIN halaman kasir, juga untuk endpoint data                     |
+| Kesehatan    | `src/lib/server/dataHealth.ts`                                                                                                     | detector orphan/stok negatif                                          |
+| UI/State     | `src/lib/stores/toastState.svelte.ts`, `src/lib/services/sessionService.ts`, `RiwayatPageView.svelte`, `BahanFormDialog.svelte`    | root toast, sesi bersama, Riwayat & dialog bahan terpadu              |
+| Offline      | `src/lib/services/offlineSync.ts`, `src/lib/utils/offlineQueue.ts`                                                                 | replay idempoten                                                      |
+| Uang         | `src/lib/utils/money.ts` (reexport `currency.ts`), `checkout/utils.ts`                                                             | `normalizeMoney`, `roundMoney`                                        |
+| Skema DB     | `src/lib/database/schema.ts` + `src/lib/database/schema/`                                                                          | skema Drizzle per domain + migrasi `drizzle/`                         |
 
 Kosakata kanonik add-on: DB/API memakai `tambahan` (`produk.ekstra_ids` dipertahankan untuk
 kompatibilitas skema), TypeScript POS memakai `addOn`, UI memakai `Tambahan`/`Ekstra` (hindari
