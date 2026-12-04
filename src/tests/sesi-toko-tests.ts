@@ -1,20 +1,23 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/d1';
+import bcrypt from 'bcryptjs';
 import { insertSesiTokoRows } from '../lib/server/services/sesiTokoService';
 import {
+	GET as getSession,
 	PATCH as closeSessionPatch,
-	POST as openSessionPost
+	POST as openSessionPost,
+	PUT as resetShiftPinPut
 } from '../routes/api/sesi-toko/+server';
 import { createTestD1 } from './helpers/testD1';
 
 import { branchContext } from '../lib/server/branchResolver';
 import { formatDateYmdWita } from '../lib/utils/dateTime';
-import { readKioskOrderHandoff } from '../lib/server/kioskOrderHandoff';
+import { readKioskOrderHandoff } from '../lib/server/kiosk/kioskOrderHandoff';
 import { allocateNomorHarian } from '../lib/server/checkout/nomorHarian';
-import { projectKioskEvent } from '../lib/server/kioskD1Projection';
+import { projectKioskEvent } from '../lib/server/kiosk/kioskD1Projection';
 import { signPosPricingToken } from '../lib/server/posPricingToken';
-import { openCoordinatedShift } from '../lib/server/coordinatedShift';
+import { openCoordinatedShift } from '../lib/server/kiosk/coordinatedShift';
 
 // Identitas akun sama, tetapi dua HP mengirim ID operasi berbeda.
 const memory = new Map<string, unknown>();
@@ -541,4 +544,149 @@ try {
 		.bind(siblingBranchId)
 		.run();
 	await close();
+}
+
+// Dashboard pemilik reads and changes a fenced shift via the same authority as the kiosk.
+{
+	const { db, close } = await createTestD1();
+	const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
+	let unavailable = false;
+	let resetBudgetAllowed = true;
+	const active = {
+		state: 'open',
+		id: 'kiosk-active',
+		openingCash: 12000,
+		salesSummary: { cashSales: 5000, nonCashSales: 7000, expectedCash: 17000, saleCount: 2 }
+	};
+	const env = {
+		DB_BERAU_GROUP: db,
+		REALTIME_HUB: {
+			idFromName: (name: string) => name,
+			get: (name: unknown) => ({
+				fetch: async (request: Request) => {
+					const path = new URL(request.url).pathname;
+					if (path === '/rate-limit') {
+						assert.equal(name, 'berau');
+						assert.equal(
+							((await request.json()) as { identifier: string }).identifier,
+							`shift-pin-reset:user:${session.userId}`
+						);
+						return Response.json({ allowed: resetBudgetAllowed });
+					}
+					assert.equal(name, 'cashier:berau');
+					const body = (await request.json()) as Record<string, unknown>;
+					calls.push({ path, body });
+					if (unavailable) return new Response(null, { status: 503 });
+					if (path === '/owner/shift-status')
+						return Response.json({ shift: active, pinRequired: true });
+					if (path === '/owner/shift-pin-reset') return Response.json({ status: 'reset' });
+					if (body.pin !== '9876') return Response.json({ status: 'policy-blocked' });
+					return Response.json({ status: path === '/owner/shift-open' ? 'opened' : 'closed' });
+				}
+			})
+		}
+	};
+	const event = (method: string, body?: object, role = 'pemilik', branch?: string) => {
+		const url = new URL('https://test.invalid/api/sesi-toko?control=1');
+		if (branch) url.searchParams.set('branch', branch);
+		return {
+			url,
+			request: new Request(url, { method, body: body && JSON.stringify(body) }),
+			locals: { authSession: { ...session, role } },
+			platform: { env }
+		} as unknown as Parameters<typeof getSession>[0];
+	};
+	try {
+		assert.deepEqual(await (await getSession(event('GET'))).json(), { source: 'd1' });
+		assert.equal(calls.length, 0);
+		await db.prepare("INSERT INTO kiosk_shift_cutover(cabang_id) VALUES ('berau')").run();
+		assert.deepEqual(await (await getSession(event('GET'))).json(), {
+			source: 'kiosk',
+			shift: active,
+			pinRequired: true
+		});
+		await assert.rejects(async () => getSession(event('GET', undefined, 'pemilik', 'samarinda')), {
+			status: 403
+		});
+		await assert.rejects(
+			async () => closeSessionPatch(event('PATCH', { id: 'kiosk-active' }, 'kasir')),
+			{ status: 403 }
+		);
+		await assert.rejects(
+			async () => closeSessionPatch(event('PATCH', { id: 'kiosk-active', pin: '0000' })),
+			{ status: 403 }
+		);
+		assert.equal(
+			(
+				await closeSessionPatch(
+					event('PATCH', { id: 'kiosk-active', pin: '9876', userId: 'forged' })
+				)
+			).status,
+			200
+		);
+		assert.deepEqual(calls.at(-1), {
+			path: '/owner/shift-close',
+			body: { branch: 'berau', actorId: session.userId, id: 'kiosk-active', pin: '9876' }
+		});
+		assert.equal(
+			(await openSessionPost(event('POST', { id: 'new-shift', openingCash: 12000, pin: '9876' })))
+				.status,
+			200
+		);
+		assert.deepEqual(calls.at(-1), {
+			path: '/owner/shift-open',
+			body: {
+				branch: 'berau',
+				actorId: session.userId,
+				id: 'new-shift',
+				openingCash: 12000,
+				pin: '9876'
+			}
+		});
+		const password = 'Owner-fixture-password';
+		await db
+			.prepare('INSERT INTO profil(id,cabang_id,username,password,role) VALUES(?,?,?,?,?)')
+			.bind(session.userId, 'berau', session.username, await bcrypt.hash(password, 4), 'pemilik')
+			.run();
+		const countBeforeReset = calls.length;
+		const resetBody = { password, newPin: '6825', actorId: 'forged' };
+		await assert.rejects(async () => resetShiftPinPut(event('PUT', resetBody, 'kasir')), {
+			status: 403
+		});
+		await assert.rejects(
+			async () => resetShiftPinPut(event('PUT', resetBody, 'pemilik', 'samarinda')),
+			{
+				status: 403
+			}
+		);
+		await assert.rejects(
+			async () => resetShiftPinPut(event('PUT', { ...resetBody, password: 'wrong-password' })),
+			{ status: 403 }
+		);
+		await assert.rejects(
+			async () => resetShiftPinPut(event('PUT', { ...resetBody, newPin: '1111' })),
+			{
+				status: 400
+			}
+		);
+		resetBudgetAllowed = false;
+		await assert.rejects(async () => resetShiftPinPut(event('PUT', resetBody)), { status: 429 });
+		assert.equal(calls.length, countBeforeReset);
+		resetBudgetAllowed = true;
+		assert.deepEqual(await (await resetShiftPinPut(event('PUT', resetBody))).json(), { ok: true });
+		assert.deepEqual(calls.at(-1), {
+			path: '/owner/shift-pin-reset',
+			body: { branch: 'berau', actorId: session.userId, newPin: '6825' }
+		});
+		unavailable = true;
+		await assert.rejects(async () => resetShiftPinPut(event('PUT', resetBody)), { status: 503 });
+		await assert.rejects(async () => getSession(event('GET')), { status: 503 });
+		await assert.rejects(
+			async () => openSessionPost(event('POST', { id: 'new-shift', openingCash: 12000 })),
+			{ status: 503 }
+		);
+		assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM sesi_toko').first('n'), 0);
+	} finally {
+		await close();
+	}
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
-	import { onDestroy, onMount } from 'svelte';
+	import { onMount } from 'svelte';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import Volume2 from '@lucide/svelte/icons/volume-2';
@@ -16,7 +16,6 @@
 
 	const s = createOwnerStockState();
 	onMount(s.mount);
-	onDestroy(s.destroy);
 </script>
 
 <div class="page-content bg-canvas flex min-h-dvh flex-col pb-20">
@@ -36,9 +35,7 @@
 		<div class="soft-float-card flex flex-col gap-3 p-5 md:p-6">
 			<div class="flex items-start justify-between gap-3">
 				<div class="flex items-start gap-3">
-					<div
-						class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 md:h-11 md:w-11"
-					>
+					<div class="icon-badge-pink">
 						<Boxes class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" />
 					</div>
 					<div>
@@ -127,43 +124,14 @@
 
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
 			<!-- 1. Kebijakan Checkout -->
-			<div class="soft-float-card flex flex-col justify-between p-5 md:p-6">
-				<div class="flex items-start justify-between gap-3">
-					<div class="flex items-start gap-3">
-						<div
-							class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 md:h-11 md:w-11"
-						>
-							<Boxes class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" />
-						</div>
-						<div>
-							<div class="flex items-center gap-2">
-								<span class="text-sm font-bold text-slate-900 md:text-base"
-									>Cek Stok Sebelum Bayar</span
-								>
-								{#if s.strictStockEnabled}
-									<span
-										class="rounded-full bg-rose-100 px-2 py-0.5 text-[9px] font-black text-rose-700 md:text-[10px]"
-									>
-										Cek awal aktif
-									</span>
-								{:else}
-									<span
-										class="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-bold text-slate-600 md:text-[10px]"
-									>
-										Cek awal mati
-									</span>
-								{/if}
-							</div>
-							<p class="mt-1 text-xs text-slate-500 md:text-sm">
-								{s.policyMode === 'ignored'
-									? 'Monitoring nonaktif: pemeriksaan stok tidak berlaku saat checkout.'
-									: s.strictStockEnabled
-										? 'POS memeriksa stok sebelum bayar; server tetap menolak transaksi bila stok tidak cukup.'
-										: 'Pemeriksaan awal POS dimatikan; server tetap menolak transaksi bila stok tidak cukup.'}
-							</p>
-						</div>
+			<div class="soft-float-card p-5 md:p-6">
+				<div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1">
+					<div class="icon-badge-pink row-span-2">
+						<Boxes class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" />
 					</div>
-
+					<h2 class="self-center text-sm font-bold text-slate-900 md:text-base">
+						Cek Stok Sebelum Bayar
+					</h2>
 					<button
 						type="button"
 						role="switch"
@@ -171,9 +139,10 @@
 							? 'Matikan cek stok sebelum bayar'
 							: 'Aktifkan cek stok sebelum bayar'}
 						aria-checked={s.strictStockEnabled}
+						aria-describedby="stock-check-description"
 						disabled={s.policyMode === 'ignored'}
 						onclick={s.toggleStrictStock}
-						class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none {s.strictStockEnabled
+						class="relative inline-flex h-6 w-11 cursor-pointer self-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:ring-2 focus-visible:ring-pink-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 {s.strictStockEnabled
 							? 'bg-pink-600'
 							: 'bg-slate-200'}"
 					>
@@ -183,6 +152,13 @@
 								: 'translate-x-0'}"
 						></span>
 					</button>
+					<p id="stock-check-description" class="col-span-2 text-xs text-slate-500 md:text-sm">
+						{s.policyMode === 'ignored'
+							? 'Monitoring nonaktif: pemeriksaan stok tidak berlaku saat checkout.'
+							: s.strictStockEnabled
+								? 'POS memeriksa stok sebelum bayar; server tetap menolak transaksi bila stok tidak cukup.'
+								: 'Pemeriksaan awal POS dimatikan; server tetap menolak transaksi bila stok tidak cukup.'}
+					</p>
 				</div>
 			</div>
 

@@ -11,11 +11,11 @@ interface StoredCartEnvelope {
 	updated_at: string;
 }
 
-function loadCartFromStorage(): CartItem[] {
+function loadCartFromStorage(scopedKey?: string): CartItem[] {
 	if (!browser) return [];
 	try {
 		const branch = localStorage.getItem('selectedBranch')?.toLowerCase() || 'samarinda';
-		const key = `pos_cart_${branch}`;
+		const key = scopedKey ?? `pos_cart_${branch}`;
 		const saved = localStorage.getItem(key);
 		if (saved) {
 			const parsed = JSON.parse(saved);
@@ -25,6 +25,7 @@ function loadCartFromStorage(): CartItem[] {
 			}
 		}
 
+		if (scopedKey) return [];
 		// Migrasi otomatis dari key warisan global pos_cart
 		const legacy = localStorage.getItem('pos_cart');
 		if (legacy) {
@@ -50,14 +51,24 @@ function loadCartFromStorage(): CartItem[] {
 	return [];
 }
 
-function createPosCart() {
-	let cart = $state<CartItem[]>(loadCartFromStorage());
+export function hasScopedCart(scopedKey: string): boolean {
+	return loadCartFromStorage(scopedKey).length > 0;
+}
+
+export function matchesStoredCart(scopedKey: string, items: CartItem[]) {
+	return (
+		items.length > 0 && JSON.stringify(loadCartFromStorage(scopedKey)) === JSON.stringify(items)
+	);
+}
+
+export function createPosCart(scopedKey?: string) {
+	let cart = $state<CartItem[]>(loadCartFromStorage(scopedKey));
 
 	function saveToStorage(items: CartItem[]) {
 		if (!browser) return;
 		try {
 			const branch = localStorage.getItem('selectedBranch')?.toLowerCase() || 'samarinda';
-			const key = `pos_cart_${branch}`;
+			const key = scopedKey ?? `pos_cart_${branch}`;
 			const envelope: StoredCartEnvelope = {
 				schema_version: 2,
 				branch,
@@ -167,7 +178,7 @@ function createPosCart() {
 
 	function reloadFromStorage(): void {
 		if (!browser) return;
-		cart = loadCartFromStorage();
+		cart = loadCartFromStorage(scopedKey);
 	}
 
 	function updateItemQuantity(index: number, quantity: number): void {

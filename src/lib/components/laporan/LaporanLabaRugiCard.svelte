@@ -4,7 +4,7 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 
 	let {
-		isLoadingReport,
+		isLoadingReport: _isLoadingReport,
 		summary
 	}: {
 		isLoadingReport: boolean;

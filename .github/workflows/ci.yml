@@ -10,6 +10,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   static:
     name: Static Checks
@@ -171,6 +174,9 @@ jobs:
 
       - name: Run Archive Restore Suite
         run: pnpm test:archive-restore
+
+      - name: Run Archive Retention Proof Suite
+        run: pnpm test:archive-retention
 
       - name: Run Archive Usecase Suite
         run: pnpm test:archive-usecase
@@ -335,6 +341,9 @@ jobs:
 
       - name: Run Sesi Toko Workerd Suite
         run: pnpm exec tsx src/tests/sesi-toko-tests.ts --d1
+
+      - name: Run Branch Ingress Security Suite
+        run: pnpm test:branch-ingress
 
       - name: Run Credential Username Suite
         run: pnpm test:credential-username
@@ -542,6 +551,9 @@ jobs:
 
       - name: Install Chromium for Compiled Ledger Callers
         run: pnpm exec playwright install --with-deps chromium
+
+      - name: Compiled Branch Account POS (owned local workerd)
+        run: pnpm test:branch-account-compiled
 
       - name: Kiosk browser recovery (two Chromium contexts, local D1)
         run: pnpm test:kiosk-browser

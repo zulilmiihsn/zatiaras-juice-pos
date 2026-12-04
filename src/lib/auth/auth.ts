@@ -6,11 +6,13 @@ import { isKasirRole } from '$lib/utils/roles';
 import { getApiErrorMessage, reportApiFailure } from '$lib/utils/errorHandling';
 import {
 	clearOfflineSessionSnapshot,
+	markManagedCashierSession,
 	persistOfflineSessionSnapshot,
 	readOfflineSessionSnapshot
 } from './offlineSession';
 import { clearOrderNotificationRegistration } from '$lib/services/orderNotificationService';
 import { clearCachedSessionData } from '$lib/utils/sessionCache';
+import { clearKioskOfflineSession } from './kioskOfflineSession';
 
 /**
  * Sesi klien hanya cermin snapshot lokal untuk UI/offline. Otoritas tetap cookie sesi
@@ -27,6 +29,7 @@ export const auth = {
 		clearCsrfTokenCache();
 		if (browser) {
 			clearOfflineSessionSnapshot();
+			clearKioskOfflineSession();
 			await clearCachedSessionData();
 			window.dispatchEvent(new CustomEvent('auth-session-refreshed'));
 			try {
@@ -70,7 +73,13 @@ export async function loginWithUsername(
 	if (result.scope === 'operasional') {
 		clearUserRole();
 		clearSecuritySettings();
-		if (browser) clearOfflineSessionSnapshot();
+		if (browser) {
+			clearOfflineSessionSnapshot();
+			clearKioskOfflineSession();
+			markManagedCashierSession();
+			localStorage.setItem('selectedBranch', branch);
+			window.dispatchEvent(new CustomEvent('auth-session-refreshed'));
+		}
 		return { scope: 'operasional' };
 	}
 
@@ -103,10 +112,12 @@ export async function loginWithUsername(
 	if (browser) {
 		// Only an explicit session transition invalidates concurrent validators, not a routine refresh.
 		clearOfflineSessionSnapshot();
+		clearKioskOfflineSession();
 		persistOfflineSessionSnapshot(result.user, Number(result.session?.expiresAt));
+		if (result.cashierPos === true) markManagedCashierSession();
 		localStorage.setItem('selectedBranch', branch);
 		window.dispatchEvent(new CustomEvent('auth-session-refreshed'));
 	}
 
-	return result.user;
+	return { ...result.user, cashierPos: result.cashierPos === true };
 }

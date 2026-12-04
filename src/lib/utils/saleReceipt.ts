@@ -5,6 +5,7 @@
 import type { CartItem, CartProduct } from '../types/cart.js';
 import type { ReceiptSettings } from '../types/laporan.js';
 import type { ReceiptData } from './receiptLayout.js';
+import type { ReceiptSnapshot } from './receiptSnapshot.js';
 import { buildReceiptDocumentHtml } from './receiptLayout.js';
 import { buildSaleReceiptData } from './receiptPrint.js';
 
@@ -94,7 +95,7 @@ export function buildOfflineReceipt(
 
 interface SaleReceiptPrintInput {
 	/** Struk komit; null = cetak dari keranjang yang masih terbuka. */
-	receipt: CommittedReceipt | null;
+	receipt: CommittedReceipt | ReceiptSnapshot | null;
 	cart: CartItem[];
 	/** Pengaturan struk terkini, hanya dipakai bila belum ada struk komit. */
 	settings: ReceiptSettings | null;

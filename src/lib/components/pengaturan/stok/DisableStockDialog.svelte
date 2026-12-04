@@ -28,7 +28,6 @@
 	<div class="mt-4 flex justify-end gap-2">
 		<button
 			type="button"
-			bind:this={s.cancelDisableButton}
 			disabled={s.policyToggling}
 			onclick={() => (s.showDisableConfirm = false)}
 			class="cursor-pointer rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 disabled:opacity-50"

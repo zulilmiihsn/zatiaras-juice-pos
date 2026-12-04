@@ -21,15 +21,104 @@ on:
         options:
           - production
           - staging
+          - branch-account-staging
       staging_ref:
         description: Ref staging (main atau release/*; diabaikan untuk produksi)
         required: false
         default: main
+      branch_smoke:
+        description: Uji isolasi branch-account-staging tanpa deploy ulang
+        type: boolean
+        default: false
+      branch_restore:
+        description: Uji backup dan restore branch-account-staging ke D1 sementara
+        type: boolean
+        default: false
+      branch_r2_check:
+        description: Periksa akses R2 staging (baca saja, tanpa deploy atau billing)
+        type: boolean
+        default: false
+      branch_r2_prepare:
+        description: Siapkan bucket Standard kosong untuk R2 staging di Samarinda
+        type: boolean
+        default: false
+      branch_r2_smoke:
+        description: Uji gambar dan arsip sintetis pada R2 bersama staging
+        type: boolean
+        default: false
+      branch_backup_readiness_check:
+        description: Baca status kesiapan antrean koordinator produksi tanpa mengubah kasir
+        type: boolean
+        default: false
+      branch_maintenance_check:
+        description: Verifikasi eksekusi maintenance lewat log staging (baca saja)
+        type: boolean
+        default: false
+      branch_schema_check:
+        description: Bandingkan tabel dan skema tiga D1 staging (baca saja)
+        type: boolean
+        default: false
+      branch_production_d1_prepare:
+        description: Buat hanya tiga D1 tujuan produksi kosong, tanpa deploy atau migrasi
+        type: boolean
+        default: false
+      branch_production_d1_check:
+        description: Verifikasi tiga D1 tujuan masih kosong tanpa membuat atau mengubah D1
+        type: boolean
+        default: false
+      branch_production_candidate:
+        description: 'true: cutover tertutup; refresh: Worker dengan shift tutup; rolling:<CI baseline>:<run staging>: Worker + Pages saat buka'
+        type: string
+        default: 'false'
+      branch_production_pages_paused:
+        description: 'Pages produksi: true untuk cutover tertutup, refresh untuk sinkron aset saat kasir buka'
+        type: choice
+        default: 'false'
+        options:
+          - 'false'
+          - 'true'
+          - refresh
+      branch_public_open_ack:
+        description: Isi ACTIVATION_STOCK_CUTOFF_CONFIRMED setelah ketiga aktivasi dan cutoff terverifikasi
+        type: string
+        default: ''
+      branch_activation_ack:
+        description: Isi STOCK_AND_CUTOFF_CONFIRMED hanya setelah operator mengonfirmasi stok dan cutoff POS sementara
+        type: string
+        default: ''
+      branch_production_operational_prep:
+        description: Siapkan koordinator dan katalog ketiga backend tanpa membuka atau mengaktifkan penjualan
+        type: boolean
+        default: false
+      branch_production_connect_paused:
+        description: Hubungkan backend tertutup ke D1 hasil impor dan R2, tanpa mengubah Pages
+        type: boolean
+        default: false
+      branch_production_storage_writes:
+        description: 'Relay R2: true untuk uji cutover saat kasir dijeda, harden untuk anti-timpa saat kasir buka'
+        type: choice
+        default: 'false'
+        options:
+          - 'false'
+          - 'true'
+          - harden
+      branch_production_storage_readonly:
+        description: Pasang dan verifikasi relay R2 produksi read-only tanpa mengubah URL kasir
+        type: boolean
+        default: false
+      branch_cutover_preflight:
+        description: Periksa produksi baca-saja dan jalankan smoke staging lewat Pages terisolasi
+        type: boolean
+        default: false
+      branch_route_drill:
+        description: 'true: latihan rute sintetis; rolling:<ID CI baseline>: latihan deploy dua versi di staging'
+        type: string
+        default: 'false'
 
 env:
   RELEASE_COMMIT_SHA: ${{ inputs.sha }}
   RELEASE_CI_RUN_ID: ${{ inputs.ci_run_id }}
-  RELEASE_SOURCE_REF: ${{ inputs.target == 'staging' && inputs.staging_ref || 'main' }}
+  RELEASE_SOURCE_REF: ${{ inputs.target != 'production' && inputs.staging_ref || 'main' }}
 
 jobs:
   verify:
@@ -43,11 +132,75 @@ jobs:
       - name: Validate Release Inputs
         env:
           RELEASE_TARGET: ${{ inputs.target }}
+          BRANCH_SMOKE: ${{ inputs.branch_smoke }}
+          BRANCH_RESTORE: ${{ inputs.branch_restore }}
+          BRANCH_R2_CHECK: ${{ inputs.branch_r2_check }}
+          BRANCH_R2_PREPARE: ${{ inputs.branch_r2_prepare }}
+          BRANCH_R2_SMOKE: ${{ inputs.branch_r2_smoke }}
+          BRANCH_MAINTENANCE_CHECK: ${{ inputs.branch_maintenance_check }}
+          BRANCH_BACKUP_READINESS: ${{ inputs.branch_backup_readiness_check }}
+          BRANCH_SCHEMA_CHECK: ${{ inputs.branch_schema_check }}
+          BRANCH_PRODUCTION_D1_PREPARE: ${{ inputs.branch_production_d1_prepare }}
+          BRANCH_PRODUCTION_D1_CHECK: ${{ inputs.branch_production_d1_check }}
+          BRANCH_PRODUCTION_CANDIDATE: ${{ inputs.branch_production_candidate }}
+          BRANCH_PRODUCTION_CONNECT_PAUSED: ${{ inputs.branch_production_connect_paused }}
+          BRANCH_PRODUCTION_OPERATIONAL_PREP: ${{ inputs.branch_production_operational_prep }}
+          BRANCH_ACTIVATION_ACK: ${{ inputs.branch_activation_ack }}
+          BRANCH_PUBLIC_OPEN_ACK: ${{ inputs.branch_public_open_ack }}
+          BRANCH_PRODUCTION_PAGES_PAUSED: ${{ inputs.branch_production_pages_paused }}
+          BRANCH_PRODUCTION_STORAGE_READONLY: ${{ inputs.branch_production_storage_readonly }}
+          BRANCH_PRODUCTION_STORAGE_MODE: ${{ inputs.branch_production_storage_writes }}
+          BRANCH_CUTOVER_PREFLIGHT: ${{ inputs.branch_cutover_preflight }}
+          BRANCH_ROUTE_DRILL: ${{ inputs.branch_route_drill }}
         run: |
+          branch_modes=0
+          case "$BRANCH_ROUTE_DRILL" in
+            false) ;;
+            true) branch_modes=$((branch_modes + 1)) ;;
+            rolling:*)
+              previous_ci_run="${BRANCH_ROUTE_DRILL#rolling:}"
+              [[ "$previous_ci_run" =~ ^[0-9]+$ && "$previous_ci_run" != "$RELEASE_CI_RUN_ID" ]] || exit 1
+              branch_modes=$((branch_modes + 1)) ;;
+            *) exit 1 ;;
+          esac
+          for mode in "$BRANCH_SMOKE" "$BRANCH_RESTORE" "$BRANCH_R2_CHECK" "$BRANCH_R2_PREPARE" "$BRANCH_R2_SMOKE" "$BRANCH_MAINTENANCE_CHECK" "$BRANCH_BACKUP_READINESS" "$BRANCH_SCHEMA_CHECK" "$BRANCH_PRODUCTION_D1_PREPARE" "$BRANCH_PRODUCTION_D1_CHECK" "$BRANCH_PRODUCTION_CONNECT_PAUSED" "$BRANCH_PRODUCTION_OPERATIONAL_PREP" "$BRANCH_PRODUCTION_STORAGE_READONLY" "$BRANCH_CUTOVER_PREFLIGHT"; do
+            if [[ "$mode" == true ]]; then branch_modes=$((branch_modes + 1)); fi
+          done
+          case "$BRANCH_PRODUCTION_PAGES_PAUSED" in
+            false) ;;
+            true|refresh) branch_modes=$((branch_modes + 1)) ;;
+            *) exit 1 ;;
+          esac
+          case "$BRANCH_PRODUCTION_CANDIDATE" in
+            false) ;;
+            true|refresh) branch_modes=$((branch_modes + 1)) ;;
+            rolling:*)
+              [[ "$BRANCH_PRODUCTION_CANDIDATE" =~ ^rolling:[0-9]{1,16}:[0-9]{1,16}$ ]] || exit 1
+              branch_modes=$((branch_modes + 1)) ;;
+            *) exit 1 ;;
+          esac
+          case "$BRANCH_PRODUCTION_STORAGE_MODE" in
+            false) ;;
+            true|harden) branch_modes=$((branch_modes + 1)) ;;
+            *) exit 1 ;;
+          esac
+          if [[ -n "$BRANCH_ACTIVATION_ACK" ]]; then
+            [[ "$BRANCH_ACTIVATION_ACK" == STOCK_AND_CUTOFF_CONFIRMED ]] || exit 1
+            branch_modes=$((branch_modes + 1))
+          fi
+          if [[ -n "$BRANCH_PUBLIC_OPEN_ACK" ]]; then
+            [[ "$BRANCH_PUBLIC_OPEN_ACK" == ACTIVATION_STOCK_CUTOFF_CONFIRMED ]] || exit 1
+            branch_modes=$((branch_modes + 1))
+          fi
+          if (( branch_modes > 1 )); then exit 1; fi
+          if (( branch_modes == 1 )); then
+            [[ "$RELEASE_TARGET" == branch-account-staging && "$RELEASE_SOURCE_REF" == release/branch-account-staging && "$GITHUB_REF" == refs/heads/release/branch-account-staging ]] || exit 1
+          fi
           [[ "$RELEASE_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]] || (echo "Invalid release SHA" && exit 1)
           [[ "$RELEASE_CI_RUN_ID" =~ ^[0-9]+$ ]] || (echo "Invalid CI run ID" && exit 1)
           case "$RELEASE_TARGET" in
-            production|staging) ;;
+            branch-account-staging) ;;
+            production|staging) echo "Target legacy dipensiunkan; gunakan branch-account-staging"; exit 1 ;;
             *) echo "Invalid deployment target"; exit 1 ;;
           esac
           case "$RELEASE_SOURCE_REF" in
@@ -64,6 +217,7 @@ jobs:
           # atau ref staging terpilih, lalu buktikan HEAD = SHA rilis;
           # manifest verify mengunci sisanya.
           ref: ${{ env.RELEASE_SOURCE_REF }}
+          fetch-depth: ${{ startsWith(inputs.branch_production_candidate, 'rolling:') && '0' || '1' }}
 
       - name: Assert Release SHA
         run: |
@@ -89,13 +243,47 @@ jobs:
       - name: Verify Artifact Provenance
         run: node scripts/preflight-release.mjs --verify-only
 
+      - name: Install pnpm for rolling preflight
+        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.24.0
+
+      - name: Setup pinned Node.js for rolling preflight
+        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Install frozen dependencies for bundling both Pages versions
+        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify rolling baseline and staging proof without contacting Cloudflare
+        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKEND_MODE: ${{ inputs.branch_production_candidate }}
+        run: |
+          node scripts/fetch-rolling-evidence.mjs
+
+      - name: Compare rolling release artifacts and bundle both Pages versions (read-only)
+        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        run: |
+          node scripts/preflight-release.mjs --verify-only
+          node scripts/production-rolling-evidence.mjs --verify-only
+
   deploy:
     name: Deploy to ${{ inputs.target }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ startsWith(inputs.branch_production_candidate, 'rolling:') && 35 || 15 }}
     needs: [verify]
     if: inputs.dry_run == 'false'
     environment: ${{ inputs.target }}
+    concurrency:
+      group: deploy-${{ inputs.target }}
+      cancel-in-progress: false
     permissions:
       actions: read
       contents: read
@@ -104,6 +292,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           ref: ${{ env.RELEASE_SOURCE_REF }}
+          fetch-depth: ${{ startsWith(inputs.branch_production_candidate, 'rolling:') && '0' || '1' }}
 
       - name: Assert Release SHA
         run: |
@@ -133,11 +322,204 @@ jobs:
       - name: Verify Artifact Provenance
         run: node scripts/preflight-release.mjs --verify-only
 
-      - name: Verify no active shifts before production pause
-        if: inputs.target == 'production'
+      - name: Download verified rolling baseline and required staging proof
+        if: startsWith(inputs.branch_route_drill, 'rolling:') || startsWith(inputs.branch_production_candidate, 'rolling:')
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: node scripts/assert-production-cutover-pause.mjs
+          GH_TOKEN: ${{ github.token }}
+          BRANCH_ROUTE_DRILL: ${{ inputs.branch_route_drill }}
+          BACKEND_MODE: ${{ inputs.branch_production_candidate }}
+        run: node scripts/fetch-rolling-evidence.mjs
+
+      - name: Deploy isolated branch account staging
+        if: inputs.target == 'branch-account-staging' && !inputs.branch_smoke && !inputs.branch_restore && !inputs.branch_r2_check && !inputs.branch_r2_prepare && !inputs.branch_r2_smoke && !inputs.branch_maintenance_check && !inputs.branch_backup_readiness_check && !inputs.branch_schema_check && !inputs.branch_production_d1_prepare && !inputs.branch_production_d1_check && inputs.branch_production_candidate == 'false' && !inputs.branch_production_connect_paused && !inputs.branch_production_operational_prep && inputs.branch_activation_ack == '' && inputs.branch_public_open_ack == '' && inputs.branch_production_pages_paused == 'false' && !inputs.branch_production_storage_readonly && inputs.branch_production_storage_writes == 'false' && !inputs.branch_cutover_preflight && inputs.branch_route_drill != 'true'
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_STAGING_KEY: ${{ secrets.BRANCH_STAGING_KEY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/deploy-branch-account-staging.mjs
+
+      - name: Record verified staging rolling release pair
+        if: startsWith(inputs.branch_route_drill, 'rolling:')
+        uses: actions/upload-artifact@v5
+        with:
+          name: rolling-staging-proof-${{ inputs.sha }}
+          path: ${{ runner.temp }}/zpos-rolling-staging-proof.json
+          if-no-files-found: error
+
+      - name: Smoke test isolated branch account staging
+        if: inputs.target == 'branch-account-staging' && inputs.branch_smoke
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/smoke-branch-account-staging.mjs
+
+      - name: Recover Berau staging if smoke was interrupted
+        if: always() && inputs.target == 'branch-account-staging' && inputs.branch_smoke
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/smoke-branch-account-staging.mjs --restore
+
+      - name: Drill backup and restore on temporary staging D1
+        if: inputs.target == 'branch-account-staging' && inputs.branch_restore
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/drill-branch-account-staging.mjs
+
+      - name: Check existing R2 access without changes
+        if: inputs.target == 'branch-account-staging' && inputs.branch_r2_check
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/check-branch-account-r2.mjs
+
+      - name: Prepare shared staging R2 bucket
+        if: inputs.target == 'branch-account-staging' && inputs.branch_r2_prepare
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+        run: node scripts/check-branch-account-r2.mjs --prepare
+
+      - name: Test shared R2 through live staging application
+        if: inputs.target == 'branch-account-staging' && inputs.branch_r2_smoke
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_STAGING_KEY: ${{ secrets.BRANCH_STAGING_KEY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/smoke-shared-r2-staging.mjs
+
+      - name: Verify live branch maintenance execution
+        if: inputs.target == 'branch-account-staging' && inputs.branch_maintenance_check
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/check-branch-maintenance-staging.mjs
+
+      - name: Compare live D1 staging schemas
+        if: inputs.target == 'branch-account-staging' && inputs.branch_schema_check
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/check-branch-d1-schema-staging.mjs
+
+      - name: Prepare or verify empty branch production D1 destinations (no traffic)
+        if: inputs.target == 'branch-account-staging' && (inputs.branch_production_d1_prepare || inputs.branch_production_d1_check || inputs.branch_cutover_preflight)
+        env:
+          BRANCH_PRODUCTION_D1_CHECK: ${{ inputs.branch_production_d1_check || inputs.branch_cutover_preflight }}
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: |
+          if [[ "$BRANCH_PRODUCTION_D1_CHECK" == true ]]; then
+            node scripts/prepare-branch-production-d1.mjs --check-only
+          else
+            node scripts/prepare-branch-production-d1.mjs
+          fi
+
+      - name: Drill live branch route cutover on temporary Workers
+        if: inputs.target == 'branch-account-staging' && inputs.branch_route_drill == 'true'
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+        run: node scripts/drill-branch-route-staging.mjs
+
+      - name: Deploy production backends for cutover or live refresh
+        if: inputs.target == 'branch-account-staging' && (inputs.branch_production_candidate == 'true' || inputs.branch_production_candidate == 'refresh' || inputs.branch_production_connect_paused || inputs.branch_production_operational_prep || inputs.branch_activation_ack != '' || inputs.branch_public_open_ack != '')
+        env:
+          BACKEND_MODE: ${{ inputs.branch_production_candidate }}
+          CONNECT_PAUSED: ${{ inputs.branch_production_connect_paused }}
+          PREPARE_OPERATIONAL: ${{ inputs.branch_production_operational_prep }}
+          BRANCH_ACTIVATION_ACK: ${{ inputs.branch_activation_ack }}
+          BRANCH_PUBLIC_OPEN_ACK: ${{ inputs.branch_public_open_ack }}
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_PRODUCTION_PREP_KEY: ${{ secrets.BRANCH_PRODUCTION_PREP_KEY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: |
+          args=()
+          if [[ "$BACKEND_MODE" == refresh ]]; then args+=(--refresh-live); fi
+          if [[ "$CONNECT_PAUSED" == true ]]; then args+=(--connect-paused); fi
+          if [[ "$PREPARE_OPERATIONAL" == true ]]; then args+=(--prepare-operational); fi
+          if [[ "$BRANCH_ACTIVATION_ACK" == STOCK_AND_CUTOFF_CONFIRMED ]]; then args+=(--activate-closed); fi
+          if [[ "$BRANCH_PUBLIC_OPEN_ACK" == ACTIVATION_STOCK_CUTOFF_CONFIRMED ]]; then args+=(--serve-operational); fi
+          node scripts/deploy-branch-production-candidate.mjs "${args[@]}"
+
+      - name: Roll production Workers and Pages with both client versions retained
+        if: inputs.target == 'branch-account-staging' && startsWith(inputs.branch_production_candidate, 'rolling:')
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_PRODUCTION_PREP_KEY: ${{ secrets.BRANCH_PRODUCTION_PREP_KEY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/deploy-branch-production-candidate.mjs --rolling-live
+
+      - name: Deploy the production Pages gateway after backend verification
+        if: inputs.target == 'branch-account-staging' && (inputs.branch_production_pages_paused == 'true' || inputs.branch_production_pages_paused == 'refresh' || inputs.branch_public_open_ack != '')
+        env:
+          PAGES_MODE: ${{ inputs.branch_production_pages_paused }}
+          BRANCH_PUBLIC_OPEN_ACK: ${{ inputs.branch_public_open_ack }}
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_PRODUCTION_PREP_KEY: ${{ secrets.BRANCH_PRODUCTION_PREP_KEY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: |
+          args=()
+          if [[ "$PAGES_MODE" == refresh ]]; then args+=(--refresh-assets); fi
+          if [[ "$BRANCH_PUBLIC_OPEN_ACK" == ACTIVATION_STOCK_CUTOFF_CONFIRMED ]]; then args+=(--open-public); fi
+          node scripts/deploy-production-branch-pages.mjs "${args[@]}"
+
+      - name: Check active production branch backup readiness (read-only)
+        if: inputs.target == 'branch-account-staging' && inputs.branch_backup_readiness_check
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_PRODUCTION_PREP_KEY: ${{ secrets.BRANCH_PRODUCTION_PREP_KEY }}
+        run: node scripts/check-active-branch-backup-readiness.mjs
+
+      - name: Read production source and rollback reference only
+        if: ${{ !cancelled() && inputs.target == 'branch-account-staging' && inputs.branch_cutover_preflight }}
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+        run: node scripts/check-production-cutover-preflight.mjs
+
+      - name: Deploy and verify the production R2 relay
+        if: inputs.target == 'branch-account-staging' && (inputs.branch_production_storage_readonly || inputs.branch_production_storage_writes == 'true' || inputs.branch_production_storage_writes == 'harden')
+        env:
+          STORAGE_MODE: ${{ inputs.branch_production_storage_writes }}
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_PRODUCTION_PREP_KEY: ${{ secrets.BRANCH_PRODUCTION_PREP_KEY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+        run: |
+          args=()
+          if [[ "$STORAGE_MODE" == true ]]; then args+=(--enable-writes); fi
+          if [[ "$STORAGE_MODE" == harden ]]; then args+=(--harden-live); fi
+          node scripts/deploy-production-storage.mjs "${args[@]}"
+
+      - name: Run staging smoke through an isolated Pages hostname
+        if: ${{ !cancelled() && inputs.target == 'branch-account-staging' && inputs.branch_cutover_preflight }}
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+        run: node scripts/drill-pages-gateway-preview.mjs
 
       - name: Provision Antrean VAPID secrets
         if: inputs.target == 'production'
@@ -162,25 +544,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm deploy:pages
-
-      - name: Verify production pause from public origin
-        if: inputs.target == 'production'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          if grep -q '"LEGACY_CUTOVER_STATE": "paused"' wrangler.jsonc; then
-            verified=false
-            for delay in 0 2 4 8 16; do
-              sleep "$delay"
-              if curl --silent --show-error --max-time 10 -o "$RUNNER_TEMP/legacy-pause.json" -w '%{http_code}' https://zatiaraspos.pages.dev/login | grep -qx 503 &&
-                 node -e 'if (JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).message !== "Kasir sedang dalam pemeliharaan") process.exit(1)' "$RUNNER_TEMP/legacy-pause.json"; then
-                verified=true
-                break
-              fi
-            done
-            test "$verified" = true
-            node scripts/assert-production-cutover-pause.mjs
-          fi
 
       # Staging: resource berakhiran -staging (staging/*.jsonc); push opsional bila secret ada.
       - name: Provision staging VAPID secrets

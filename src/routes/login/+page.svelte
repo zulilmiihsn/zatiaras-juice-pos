@@ -7,6 +7,7 @@
 	import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 	import type { BranchType } from '$lib/stores/selectedBranch.svelte';
 	import { isAuthenticated } from '$lib/utils/authGuard';
+	import { isKasirRole } from '$lib/utils/roles';
 	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import DialogRoot from '$lib/components/shared/DialogRoot.svelte';
@@ -82,8 +83,8 @@
 				branch,
 				new URLSearchParams(location.search).get('kiosk') === 'staging'
 			);
-			if (user?.scope === 'operasional') {
-				await goto('/operasional');
+			if (user?.scope === 'operasional' || (user?.cashierPos && isKasirRole(user.role))) {
+				await goto('/pos');
 				return;
 			}
 			showSuccessModal = true;

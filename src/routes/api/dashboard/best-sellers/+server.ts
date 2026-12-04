@@ -1,5 +1,6 @@
 import { json, error as kitError } from '@sveltejs/kit';
 import { requireSessionBranch } from '$lib/server/apiAuth';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { getBestSellersSummaryForBranch } from '$lib/server/dashboardQueries';
 import { requirePageAccessForBranch } from '$lib/server/pageAccess';
 import type { RequestHandler } from './$types';
@@ -15,5 +16,9 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const start = url.searchParams.get('start');
 	const end = url.searchParams.get('end');
 	if (!start || !end) throw kitError(400, 'start dan end diperlukan');
-	return json(await getBestSellersSummaryForBranch(platform, branch, start, end));
+	try {
+		return json(await getBestSellersSummaryForBranch(platform, branch, start, end));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

@@ -27,7 +27,9 @@ try {
 	server = await createServer({
 		mode: 'e2e',
 		logLevel: 'warn',
-		server: { host: '127.0.0.1', port: 0 }
+		// Tests never edit watched files. Avoid sending Vite HMR frames to browsers that
+		// deliberately disconnect; real application realtime uses its own endpoint.
+		server: { host: '127.0.0.1', port: 0, hmr: false }
 	});
 	// Default Node menutup socket keep-alive yang diam 5 detik. Tes yang menahan respons
 	// lebih lama membuat klien Playwright memakai ulang socket yang sedang ditutup

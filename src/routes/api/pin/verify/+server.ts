@@ -1,5 +1,5 @@
 import { error as kitError, json } from '@sveltejs/kit';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { requireAuthSession, requireSessionBranch } from '$lib/server/apiAuth';
 import { verifyPinForBranch } from '$lib/server/services/pinService';
 import { getPageUnlockExpiresAt } from '$lib/server/pageAccess';
@@ -32,10 +32,31 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 	const body = (await parseBody(request)) as { pin?: unknown; page?: unknown } | null;
 	const pin = typeof body?.pin === 'string' ? body.pin : '';
 
-	const result = await verifyPinForBranch(platform, branch, session, pin, body?.page);
+	let result;
+	try {
+		result = await verifyPinForBranch(platform, branch, session, pin, body?.page);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 	if (!result.ok) {
+		const code =
+			result.status === 503
+				? 'RATE_LIMITER_UNAVAILABLE'
+				: result.status === 429
+					? 'RATE_LIMITED'
+					: result.status === 403
+						? 'FORBIDDEN'
+						: 'VALIDATION_ERROR';
 		return json(
-			{ ok: false, message: result.message },
+			{
+				success: false,
+				ok: false,
+				code,
+				message: result.message,
+				...(result.retryAfterSeconds !== undefined
+					? { retryAfterSeconds: result.retryAfterSeconds }
+					: {})
+			},
 			{
 				status: result.status,
 				...(result.retryAfterSeconds !== undefined

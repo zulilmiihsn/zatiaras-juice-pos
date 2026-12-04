@@ -1,11 +1,12 @@
 import { formatRupiah } from '$lib/utils/currency';
 import { branchContext, normalizeBranch } from '$lib/server/branchResolver';
 import {
-	buildCanonicalFacts,
+	buildCanonicalFactsFromRows,
 	buildLaporanAggregate,
-	canonicalProductName
+	canonicalProductName,
+	loadCanonicalPeriodRows
 } from '$lib/server/reportQueries';
-import { loadStockPolicy } from '$lib/server/stockPolicy';
+import { loadStockPolicy } from '$lib/server/stock/stockPolicy';
 import type { D1Database } from '@cloudflare/workers-types';
 
 interface FormattedMonth {
@@ -161,17 +162,17 @@ export async function fetchReportDataSql(
 	startYmd: string,
 	endYmd: string
 ): Promise<ReportSqlResult> {
+	const branchId = branchContext(normalizeBranch(requestedBranch));
 	// Monitoring stok nonaktif: jangan kirim saldo basi sebagai fakta terkini ke model.
-	const policy = await loadStockPolicy(rawDb, branchContext(normalizeBranch(requestedBranch)));
+	const policy = await loadStockPolicy(rawDb, branchId);
 	const stockMonitoringPaused = policy.mode === 'ignored';
 	// Seluruh fakta finansial (ringkasan, bulanan, harian, pembayaran,
 	// produk) berasal dari sumber kanonik yang sama dengan laporan: ringkasan
 	// POS harian + produk harian (bertahan setelah arsip), buku_kas manual aktif,
 	// dan ringkasan kas arsip manual. Gagal sumber merambat sebagai error.
-	const branchId = branchContext(normalizeBranch(requestedBranch));
 	// Eksekusi semua kueri agregasi secara paralel dalam 1 batch Promise
 	const [
-		canonicalFacts,
+		canonicalRows,
 		hourRes,
 		stokKritisRes,
 		totalBahanRes,
@@ -180,12 +181,11 @@ export async function fetchReportDataSql(
 		seleraEsRes,
 		sesiSummaryRes,
 		latestSesiRes,
-		canonicalAggregate,
 		archiveCoverageRes
 	] = await Promise.all([
-		// 1. fakta harian/pembayaran/produk kanonik (aktif + arsip),
-		// pemilik aturan tunggal di reportQueries.
-		buildCanonicalFacts(rawDb, branchId, startYmd, endYmd),
+		// 1. baris kanonik periode (aktif + arsip) dibaca satu kali untuk
+		// fakta rincian dan agregat kanonik tanpa scan ganda.
+		loadCanonicalPeriodRows(rawDb, branchId, startYmd, endYmd),
 
 		// 2. Pola Jam Ramai (Top 3) — butuh detail transaksi aktif.
 		rawDb
@@ -200,7 +200,7 @@ export async function fetchReportDataSql(
 				ORDER BY jumlah DESC
 				LIMIT 3`
 			)
-			.bind(requestedBranch, startYmd, endYmd)
+			.bind(branchId, startYmd, endYmd)
 			.all() as Promise<{
 			results?: Array<{
 				jam: string;
@@ -224,7 +224,7 @@ export async function fetchReportDataSql(
 				ORDER BY (stok_saat_ini - ambang_stok) ASC
 				LIMIT 10`
 					)
-					.bind(requestedBranch)
+					.bind(branchId)
 					.all()
 					.catch(() => ({ results: [] }))) as Promise<{
 			results?: Array<{
@@ -246,7 +246,7 @@ export async function fetchReportDataSql(
 				FROM bahan
 				WHERE cabang_id = ? AND is_active = 1`
 					)
-					.bind(requestedBranch)
+					.bind(branchId)
 					.first()
 					.catch(() => null)) as Promise<{ totalItem?: number; totalAsetStok?: number } | null>,
 
@@ -267,7 +267,7 @@ export async function fetchReportDataSql(
 					END AS marginPersen
 				FROM transaksi_kasir tk
 				JOIN buku_kas bk ON tk.buku_kas_id = bk.id AND tk.cabang_id = bk.cabang_id
-				LEFT JOIN produk p ON tk.produk_id = p.id
+				LEFT JOIN produk p ON tk.produk_id = p.id AND tk.cabang_id = p.cabang_id
 				WHERE tk.cabang_id = ? AND ${BK_WITA_DATE} >= ? AND ${BK_WITA_DATE} <= ?
 				GROUP BY 1
 				HAVING omzet > 0
@@ -276,7 +276,7 @@ export async function fetchReportDataSql(
 				ORDER BY marginPersen DESC
 				LIMIT 10`
 					)
-					.bind(requestedBranch, startYmd, endYmd)
+					.bind(branchId, startYmd, endYmd)
 					.all()
 					.catch(() => ({ results: [] }))) as Promise<{
 			results?: Array<{
@@ -302,7 +302,7 @@ export async function fetchReportDataSql(
 				ORDER BY jumlah DESC
 				LIMIT 5`
 			)
-			.bind(requestedBranch, startYmd, endYmd)
+			.bind(branchId, startYmd, endYmd)
 			.all()
 			.catch(() => ({ results: [] })) as Promise<{
 			results?: Array<{
@@ -325,7 +325,7 @@ export async function fetchReportDataSql(
 				ORDER BY jumlah DESC
 				LIMIT 5`
 			)
-			.bind(requestedBranch, startYmd, endYmd)
+			.bind(branchId, startYmd, endYmd)
 			.all()
 			.catch(() => ({ results: [] })) as Promise<{
 			results?: Array<{
@@ -352,7 +352,7 @@ export async function fetchReportDataSql(
 					GROUP BY st.id
 				)`
 			)
-			.bind(requestedBranch, startYmd, endYmd)
+			.bind(branchId, startYmd, endYmd)
 			.first()
 			.catch(() => null) as Promise<{ totalSesi?: number; avgOmzetPerSesi?: number } | null>,
 
@@ -375,7 +375,7 @@ export async function fetchReportDataSql(
 				ORDER BY waktu_buka DESC
 				LIMIT 1`
 			)
-			.bind(requestedBranch, startYmd, endYmd)
+			.bind(branchId, startYmd, endYmd)
 			.first()
 			.catch(() => null) as Promise<{
 			id?: string;
@@ -384,9 +384,6 @@ export async function fetchReportDataSql(
 			kasAwal?: number;
 			isActive?: number;
 		} | null>,
-
-		// 17. agregat kanonik (aktif + arsip) sebagai otoritas inti.
-		buildLaporanAggregate(rawDb, branchId, startYmd, endYmd),
 
 		// 18. batas arsip selesai. Rincian jam/margin/selera butuh detail
 		// item yang tidak tersisa di tabel aktif setelah arsip.
@@ -401,6 +398,16 @@ export async function fetchReportDataSql(
 			// Hanya anotasi cakupan, bukan angka uang: gagal baca = tanpa catatan.
 			.catch(() => null) as Promise<{ beforeYear?: number | null } | null>
 	]);
+
+	const canonicalFacts = buildCanonicalFactsFromRows(canonicalRows);
+	// 17. agregat kanonik (aktif + arsip) memakai baris yang sudah dimuat.
+	const canonicalAggregate = await buildLaporanAggregate(
+		rawDb,
+		branchId,
+		startYmd,
+		endYmd,
+		canonicalRows
+	);
 
 	// Format stok bahan & bahan kritis
 	const stokBahan = {

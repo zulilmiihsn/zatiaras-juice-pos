@@ -8,8 +8,8 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { getD1Database, type BranchContext } from '../branchResolver';
 import { getPosPricingKeyId, signPosPricingToken } from '../posPricingToken';
-import { loadStockPolicy } from '../stockPolicy';
-import { signStockPolicyEpoch } from '../stockPolicyEpoch';
+import { loadStockPolicy } from '../stock/stockPolicy';
+import { signStockPolicyEpoch } from '../stock/stockPolicyEpoch';
 import { MS_PER_DAY } from '$lib/constants/time';
 
 const CATALOG_TOKEN_TTL_MS = MS_PER_DAY;

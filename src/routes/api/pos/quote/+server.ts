@@ -1,9 +1,8 @@
-import { error as kitError, json } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { isD1DailyLimit, dailyLimitResponse } from '$lib/server/d1DailyLimit';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { requireAnyRole, requireSessionBranch } from '$lib/server/apiAuth';
 import { buildPosQuote } from '$lib/server/checkout/quoteUseCase';
-import { CheckoutDomainError } from '$lib/server/checkout/utils';
 import type { RequestHandler } from './$types';
 
 /**
@@ -23,7 +22,6 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 		);
 	} catch (error) {
 		if (isD1DailyLimit(error)) return dailyLimitResponse();
-		if (error instanceof CheckoutDomainError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

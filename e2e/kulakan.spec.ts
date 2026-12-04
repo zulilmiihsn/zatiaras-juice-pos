@@ -1,17 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { csrfMutate, ownerUsernameForTest } from './helpers';
-
-async function login(page: Page, username: string) {
-	const password = process.env.UAT_PASSWORD;
-	if (!password) throw new Error('UAT_PASSWORD dari runner terisolasi wajib tersedia');
-	await page.goto('/login', { waitUntil: 'domcontentloaded' });
-	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
-	await page.getByLabel('Pilih Cabang').selectOption('samarinda');
-	await page.getByPlaceholder('Masukkan username').fill(username);
-	await page.getByPlaceholder('Masukkan password').fill(password);
-	await page.getByRole('button', { name: 'Masuk', exact: true }).click();
-	await expect(page).toHaveURL(/\/$/);
-}
+import { csrfMutate, loginAsOwner } from './helpers';
 
 async function api<T>(page: Page, path: string, method: string, body?: unknown): Promise<T> {
 	return page.evaluate(
@@ -30,8 +18,7 @@ async function api<T>(page: Page, path: string, method: string, body?: unknown):
 }
 
 test('Kulakan satu perintah mencatat stok, kas, dan HPP sekaligus', async ({ page }) => {
-	const username = ownerUsernameForTest(test.info().title);
-	await login(page, username);
+	await loginAsOwner(page);
 	const name = `Gula Kulakan E2E ${Date.now() % 100000}`;
 
 	// Siapkan bahan lewat API (tulis asli, bukan mock).
@@ -134,7 +121,7 @@ test('Kulakan satu perintah mencatat stok, kas, dan HPP sekaligus', async ({ pag
 });
 
 test('Kulakan lost response retries immutable intent exactly once', async ({ page }) => {
-	await login(page, ownerUsernameForTest(test.info().title));
+	await loginAsOwner(page);
 	const created = await csrfMutate(page, 'POST', '/api/bahan', {
 		payload: {
 			nama: 'Gula Lost Response',
@@ -234,7 +221,7 @@ test('Kulakan lost response retries immutable intent exactly once', async ({ pag
 test('Ledger rejects JSON coercion and invalid final batch row without mutation', async ({
 	page
 }) => {
-	await login(page, ownerUsernameForTest(test.info().title));
+	await loginAsOwner(page);
 	const validId = 'ledger-numeric-boundary-valid';
 	const row = {
 		id: validId,

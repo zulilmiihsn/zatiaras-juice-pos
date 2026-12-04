@@ -5,8 +5,8 @@ import {
 	mapReconciliationError,
 	parseFinalizeReconciliationBody,
 	requireReconciliationOwner
-} from '$lib/server/stockReconciliationApi';
-import { finalizeBranchStockReconciliation } from '$lib/server/stockReconciliation';
+} from '$lib/server/stock/stockReconciliationApi';
+import { finalizeBranchStockReconciliation } from '$lib/server/stock/stockReconciliation';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, params, platform, locals }) => {

@@ -1,41 +1,10 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
 import {
 	backgroundScrollProbe,
 	csrfPost,
-	ownerUsernameForTest,
+	loginAsOwner,
 	prepareBackgroundScrollProbe
 } from './helpers';
-
-function readUatPassword(): string {
-	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
-	const password = existsSync('.env')
-		? readFileSync('.env', 'utf8')
-				.split(/\r?\n/)
-				.find((line) => line.startsWith('UAT_PASSWORD='))
-				?.slice('UAT_PASSWORD='.length)
-				.trim()
-		: '';
-	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
-	return password;
-}
-
-async function loginAsOwner(page: Page, title: string) {
-	await page.goto('/login');
-	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
-	await page.getByLabel('Pilih Cabang').selectOption('samarinda');
-	await page.getByPlaceholder('Masukkan username').fill(ownerUsernameForTest(title));
-	await page.getByPlaceholder('Masukkan password').fill(readUatPassword());
-	const loginResponse = page.waitForResponse(
-		(response) =>
-			response.url().endsWith('/api/veriflogin') && response.request().method() === 'POST'
-	);
-	await page.getByRole('button', { name: 'Masuk', exact: true }).click();
-	const response = await loginResponse;
-	expect(response.ok()).toBe(true);
-	// Cold WebKit navigation loads the application after the login response and success overlay.
-	await page.waitForURL(/\/$/, { timeout: 60_000 });
-}
 
 async function expectBackgroundUnmoved(page: Page) {
 	const probe = await backgroundScrollProbe(page);
@@ -352,7 +321,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
 			// Keep the prescribed page offset; a locator click first scrolls this trigger into view.
 			await page
 				.getByRole('button', { name: 'Buka Asisten AI', exact: true })
-				.evaluate((node) => node.click());
+				.evaluate((node) => (node as HTMLElement).click());
 			const dialog = page.getByRole('dialog', { name: 'Asisten AI Zatiaras', exact: true });
 			await expect(dialog).toBeVisible();
 			await expect(page.locator('body')).toHaveCSS('position', 'fixed');

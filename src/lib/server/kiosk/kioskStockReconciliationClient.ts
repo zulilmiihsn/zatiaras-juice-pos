@@ -1,0 +1,26 @@
+import type { BranchContext } from '../branchResolver';
+import type { StockPolicyActor } from '../stock/stockPolicy';
+import type { StockReconciliationJob } from '../stock/stockReconciliation';
+import { requestKioskStockOwner } from './kioskStockPolicy';
+
+export const OWNER_KIOSK_STOCK_RECONCILIATION = '/owner/stock-reconciliation';
+
+export interface KioskStockReconciliationRequest {
+	jobId: string;
+	expectedPolicyRevision: number;
+	actor: StockPolicyActor;
+	now: string;
+}
+
+export function requestKioskStockReconciliation(
+	platform: App.Platform | undefined,
+	branch: BranchContext,
+	input: KioskStockReconciliationRequest
+) {
+	return requestKioskStockOwner<StockReconciliationJob>(
+		platform,
+		branch,
+		OWNER_KIOSK_STOCK_RECONCILIATION,
+		input
+	);
+}

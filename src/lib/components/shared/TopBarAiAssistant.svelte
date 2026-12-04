@@ -23,6 +23,7 @@
 </script>
 
 <button
+	type="button"
 	onclick={() => (showAiChat = true)}
 	class="h-[38px] w-[38px] cursor-pointer rounded-lg bg-white object-contain p-1.5 shadow-lg shadow-pink-500/7 transition-all duration-150 hover:shadow-xl hover:shadow-pink-500/12 active:scale-[0.98]"
 	aria-label="Buka AI Assistant"

@@ -73,7 +73,11 @@ try {
 	// 5. Dry-run or check arguments
 	const isApply = process.argv.includes('--apply');
 	const isLive = process.argv.includes('--live');
-	// Default produksi; staging memakai staging/wrangler.realtime.jsonc (D1 berakhiran -staging).
+	if (isApply && isLive)
+		throw new Error(
+			'Migrasi remote legacy dinonaktifkan; gunakan inventaris tiga D1 aktif dan runbook.'
+		);
+	// Config lama dipertahankan hanya untuk migrasi lokal.
 	const configIndex = process.argv.indexOf('--config');
 	const configPath = configIndex === -1 ? 'wrangler.pages.jsonc' : process.argv[configIndex + 1];
 	if (!configPath || configPath.startsWith('--'))

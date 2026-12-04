@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import bcrypt from 'bcryptjs';
+import { requireSessionBranch } from '../lib/server/apiAuth';
 import { attemptLogin } from '../lib/server/services/authService';
 import { createTestD1 } from './helpers/testD1';
 import test from 'node:test';
@@ -26,6 +28,27 @@ async function seedProfil(
 		)
 		.run();
 }
+
+test('branch guard tidak menyamarkan kegagalan pembacaan sesi sebagai input cabang invalid', () => {
+	const failure = new Error('Pembacaan sesi gagal');
+	const authSession: NonNullable<App.Locals['authSession']> = {
+		id: 'session-test',
+		userId: 'user-test',
+		username: 'kasir-test',
+		role: 'kasir',
+		createdAt: 0,
+		expiresAt: 1,
+		unlockedPages: [],
+		unlockExpiresAt: 0,
+		get branch(): never {
+			throw failure;
+		}
+	};
+	assert.throws(
+		() => requireSessionBranch({ authSession }),
+		(error) => error === failure
+	);
+});
 
 test('kasir mendaftarkan akunnya sendiri; verifier tidak masuk respons browser', async () => {
 	const { POST } = await import('../routes/api/perangkat-kasir/+server');
@@ -196,25 +219,20 @@ test('aktivasi pilot menolak selain pemilik Balikpapan staging dan memerlukan ko
 	}
 });
 
-test('login pusat hanya mengalihkan kasir pada cabang pilot yang telah beralih', async () => {
-	const { shouldRouteCentralLoginToKiosk } = await import('../lib/server/kioskLoginPolicy');
+test('kasir dan pemilik memakai jalur checkout cabang hanya setelah peralihan', async () => {
+	const { requiresCoordinatedCheckout } = await import('../lib/server/kiosk/kioskLoginPolicy');
 	const { db, close } = await createTestD1();
 	try {
 		const user = { role: 'kasir', branch: 'balikpapan' };
 		const platform = { env: { DB_BALIKPAPAN_GROUP: db, KIOSK_PRODUCTION_PILOT: 'balikpapan' } };
-		assert.equal(await shouldRouteCentralLoginToKiosk(platform, user), false);
+		assert.equal(await requiresCoordinatedCheckout(platform, user), false);
 		await db.prepare("INSERT INTO kiosk_shift_cutover(cabang_id) VALUES ('balikpapan')").run();
-		assert.equal(await shouldRouteCentralLoginToKiosk(platform, user), true);
+		assert.equal(await requiresCoordinatedCheckout(platform, user), true);
+		assert.equal(await requiresCoordinatedCheckout(platform, { ...user, role: 'pemilik' }), true);
+		assert.equal(await requiresCoordinatedCheckout(platform, { ...user, role: 'admin' }), false);
+		assert.equal(await requiresCoordinatedCheckout(platform, { ...user, branch: 'berau' }), false);
 		assert.equal(
-			await shouldRouteCentralLoginToKiosk(platform, { ...user, role: 'pemilik' }),
-			false
-		);
-		assert.equal(
-			await shouldRouteCentralLoginToKiosk(platform, { ...user, branch: 'berau' }),
-			false
-		);
-		assert.equal(
-			await shouldRouteCentralLoginToKiosk({ env: { DB_BALIKPAPAN_GROUP: db } }, user),
+			await requiresCoordinatedCheckout({ env: { DB_BALIKPAPAN_GROUP: db } }, user),
 			false
 		);
 		const quota = {
@@ -227,9 +245,9 @@ test('login pusat hanya mengalihkan kasir pada cabang pilot yang telah beralih',
 				} as unknown as typeof db
 			}
 		};
-		assert.equal(await shouldRouteCentralLoginToKiosk(quota, user), true);
+		assert.equal(await requiresCoordinatedCheckout(quota, user), true);
 		await db.prepare("DELETE FROM kiosk_shift_cutover WHERE cabang_id='balikpapan'").run();
-		assert.equal(await shouldRouteCentralLoginToKiosk(platform, user), false);
+		assert.equal(await requiresCoordinatedCheckout(platform, user), false);
 	} finally {
 		await close();
 	}
@@ -303,6 +321,8 @@ test('login membedakan kuota baca profil dari kesalahan DB biasa setelah rate li
 			);
 			assert.equal(result.status, expected);
 			assert.equal(result.sessionId, undefined);
+			assert.equal(result.body.success, false);
+			assert.equal(result.body.code, expected === 503 ? 'SERVICE_UNAVAILABLE' : 'SERVER_ERROR');
 			assert.equal(
 				result.headers?.['x-kiosk-login'],
 				expected === 503 ? 'd1-daily-limit' : undefined
@@ -339,7 +359,7 @@ test('kuota tulis sesi memicu mode kios hanya setelah password benar', async () 
 		assert.equal((await attempt('invalid')).headers?.['x-kiosk-login'], undefined);
 		assert.equal((await attempt(password)).headers?.['x-kiosk-login'], 'd1-daily-limit');
 		const { parseSessionBranch } = await import('../lib/server/authSessionReader');
-		const { parseKioskSession } = await import('../lib/server/kioskSession');
+		const { parseKioskSession } = await import('../lib/server/kiosk/kioskSession');
 		const sid = crypto.randomUUID();
 		const cookie = `operasional:samarinda:${sid}`;
 		assert.equal(parseSessionBranch(cookie), null);
@@ -460,5 +480,196 @@ await test('login rejects nontext credentials and malformed branch values before
 		);
 		assert.equal(result.status, 400);
 		assert.equal(result.sessionId, undefined);
+	}
+});
+
+await test('POST /api/veriflogin mengembalikan Content-Type application/json dan code SERVICE_UNAVAILABLE pada 503 D1 daily limit', async () => {
+	const envHook = registerHooks({
+		resolve(specifier, context, next) {
+			if (specifier === '$app/environment') {
+				return { url: 'data:text/javascript,export const dev=true;', shortCircuit: true };
+			}
+			return next(specifier, context);
+		}
+	});
+	try {
+		const { POST: VERIFLOGIN_POST } = await import('../routes/api/veriflogin/+server');
+		const cookieJar = {
+			get: () => undefined,
+			set: () => {},
+			delete: () => {}
+		};
+
+		const validationRes = await VERIFLOGIN_POST({
+			request: new Request('https://test.invalid/api/veriflogin', {
+				method: 'POST',
+				body: JSON.stringify({ username: '', password: '', branch: 'samarinda' })
+			}),
+			getClientAddress: () => '10.9.0.10',
+			cookies: cookieJar,
+			platform: { env: {} }
+		} as never);
+		assert.equal(validationRes.status, 400);
+		assert.match(validationRes.headers.get('Content-Type') ?? '', /^application\/json\b/i);
+		assert.deepEqual(await validationRes.json(), {
+			success: false,
+			code: 'VALIDATION_ERROR',
+			message: 'Username dan password wajib diisi'
+		});
+
+		const { db, close } = await createTestD1();
+		try {
+			await seedProfil(db, 'owner-http', 'Rahasia42', 'pemilik');
+			const okRes = await VERIFLOGIN_POST({
+				request: new Request('https://test.invalid/api/veriflogin', {
+					method: 'POST',
+					body: JSON.stringify({
+						username: 'owner-http',
+						password: 'Rahasia42',
+						branch: 'samarinda'
+					})
+				}),
+				getClientAddress: () => '10.9.0.11',
+				cookies: cookieJar,
+				platform: { env: { DB_SAMARINDA_GROUP: db } }
+			} as never);
+			assert.equal(okRes.status, 200);
+			assert.match(okRes.headers.get('Content-Type') ?? '', /^application\/json\b/i);
+			const okBody = (await okRes.json()) as { success: boolean; user?: { username: string } };
+			assert.equal(okBody.success, true);
+			assert.equal(okBody.user?.username, 'owner-http');
+
+			const quotaDb = {
+				prepare(sql: string) {
+					if (/\bfrom\s+[`"]?profil\b/i.test(sql)) {
+						throw new Error('D1_ERROR: daily read limit exceeded');
+					}
+					return db.prepare(sql);
+				},
+				batch: db.batch.bind(db)
+			};
+			const quotaRes = await VERIFLOGIN_POST({
+				request: new Request('https://test.invalid/api/veriflogin', {
+					method: 'POST',
+					body: JSON.stringify({ username: 'kasir', password: 'fixture', branch: 'samarinda' })
+				}),
+				getClientAddress: () => '10.9.0.12',
+				cookies: cookieJar,
+				platform: { env: { DB_SAMARINDA_GROUP: quotaDb } }
+			} as never);
+			assert.equal(quotaRes.status, 503);
+			assert.match(quotaRes.headers.get('Content-Type') ?? '', /^application\/json\b/i);
+			assert.equal(quotaRes.headers.get('x-kiosk-login'), 'd1-daily-limit');
+			assert.equal(quotaRes.headers.get('Cache-Control'), 'no-store');
+			assert.deepEqual(await quotaRes.json(), {
+				success: false,
+				code: 'SERVICE_UNAVAILABLE',
+				message: 'Kuota harian database habis. Login pusat sementara tidak tersedia.'
+			});
+
+			// 429 RATE_LIMITED wajib menyertakan header Retry-After sesuai retryAfterSeconds di body.
+			const futureReset = Date.now() + 42_000;
+			await db
+				.prepare(
+					`INSERT INTO rate_limits (id, cabang_id, identifier, count, reset_at, updated_at)
+					 VALUES (?, 'samarinda', ?, 15, ?, ?)`
+				)
+				.bind(
+					'samarinda:login:user:owner-rate-limited',
+					'login:user:owner-rate-limited',
+					futureReset,
+					Date.now()
+				)
+				.run();
+			const rateRes = await VERIFLOGIN_POST({
+				request: new Request('https://test.invalid/api/veriflogin', {
+					method: 'POST',
+					body: JSON.stringify({
+						username: 'owner-rate-limited',
+						password: 'any',
+						branch: 'samarinda'
+					})
+				}),
+				getClientAddress: () => '10.9.0.13',
+				cookies: cookieJar,
+				platform: { env: { DB_SAMARINDA_GROUP: db } }
+			} as never);
+			assert.equal(rateRes.status, 429);
+			assert.match(rateRes.headers.get('Content-Type') ?? '', /^application\/json\b/i);
+			const rateBody = (await rateRes.json()) as {
+				success: boolean;
+				code: string;
+				retryAfterSeconds: number;
+			};
+			assert.equal(rateBody.success, false);
+			assert.equal(rateBody.code, 'RATE_LIMITED');
+			assert.ok(rateBody.retryAfterSeconds > 0);
+			assert.equal(rateRes.headers.get('Retry-After'), String(rateBody.retryAfterSeconds));
+
+			// D1 daily limit + cookie kios ada + REALTIME_HUB tidak ada -> tetap fallback 503 JSON, bukan 500.
+			const kioskToken = crypto.randomUUID();
+			const kioskCookieJar = {
+				get: (name: string) => (name === 'zatiaras_kiosk_samarinda' ? kioskToken : undefined),
+				set: () => {},
+				delete: () => {}
+			};
+			const noHubRes = await VERIFLOGIN_POST({
+				request: new Request('https://test.invalid/api/veriflogin', {
+					method: 'POST',
+					body: JSON.stringify({ username: 'kasir', password: 'fixture', branch: 'samarinda' })
+				}),
+				getClientAddress: () => '10.9.0.14',
+				cookies: kioskCookieJar,
+				platform: { env: { DB_SAMARINDA_GROUP: quotaDb } }
+			} as never);
+			assert.equal(noHubRes.status, 503);
+			assert.match(noHubRes.headers.get('Content-Type') ?? '', /^application\/json\b/i);
+			assert.equal(noHubRes.headers.get('x-kiosk-login'), 'd1-daily-limit');
+			assert.deepEqual(await noHubRes.json(), {
+				success: false,
+				code: 'SERVICE_UNAVAILABLE',
+				message: 'Kuota harian database habis. Login pusat sementara tidak tersedia.'
+			});
+
+			// D1 daily limit + cookie kios ada + REALTIME_HUB sehat -> tetap login kios 200.
+			const kioskSid = crypto.randomUUID();
+			const hubCookiesSet: unknown[][] = [];
+			const healthyHubRes = await VERIFLOGIN_POST({
+				request: new Request('https://test.invalid/api/veriflogin', {
+					method: 'POST',
+					body: JSON.stringify({ username: 'kasir', password: 'fixture', branch: 'samarinda' })
+				}),
+				getClientAddress: () => '10.9.0.15',
+				cookies: {
+					get: kioskCookieJar.get,
+					set: (...args: unknown[]) => hubCookiesSet.push(args),
+					delete: () => {}
+				},
+				platform: {
+					env: {
+						DB_SAMARINDA_GROUP: quotaDb,
+						REALTIME_HUB: {
+							idFromName: (name: string) => name,
+							get: () => ({
+								fetch: async () =>
+									Response.json({ ok: true, sid: kioskSid, expiresAt: Date.now() + 60_000 })
+							})
+						}
+					}
+				}
+			} as never);
+			assert.equal(healthyHubRes.status, 200);
+			assert.deepEqual(await healthyHubRes.json(), { success: true, scope: 'operasional' });
+			assert.ok(
+				hubCookiesSet.some(
+					(c) => c[0] === 'zatiaras_sid' && c[1] === `operasional:samarinda:${kioskSid}`
+				)
+			);
+			assert.ok(hubCookiesSet.every((c) => c[0] !== 'zatiaras_pos_sid'));
+		} finally {
+			await close();
+		}
+	} finally {
+		envHook.deregister();
 	}
 });

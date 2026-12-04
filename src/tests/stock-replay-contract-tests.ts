@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { branchContext, type BranchContext } from '../lib/server/branchResolver';
-import { loadStockPolicy, writeStockPolicy } from '../lib/server/stockPolicy';
+import { loadStockPolicy, writeStockPolicy } from '../lib/server/stock/stockPolicy';
 import {
 	createStockReconciliation,
 	updateStockReconciliationCounts,
 	finalizeStockReconciliation
-} from '../lib/server/stockReconciliation';
+} from '../lib/server/stock/stockReconciliation';
 import {
 	approveCurrentReview,
 	ensurePendingReview,
 	loadOfflineReview,
 	withdrawReview,
 	OfflineReviewError
-} from '../lib/server/stockOfflineReview';
-import { signStockPolicyEpoch } from '../lib/server/stockPolicyEpoch';
+} from '../lib/server/stock/stockOfflineReview';
+import { signStockPolicyEpoch } from '../lib/server/stock/stockPolicyEpoch';
 import { resolveStockReplay } from '../lib/server/checkout/stockReplayPolicy';
 import { CheckoutUseCaseError } from '../lib/server/checkout/utils';
 import type { PosTransactionInput } from '../lib/server/checkout/types';

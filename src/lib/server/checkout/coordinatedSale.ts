@@ -4,9 +4,9 @@ import { resolveCheckoutQuote } from './quoteResolution';
 import { buildReceiptFromQuote } from './checkoutReceipt';
 import { CheckoutDomainError, normalizeMoney, normalizePaymentMethod } from './utils';
 import type { PosTransactionItemInput } from './types';
-import { reserveKioskInventory } from '../kioskInventory';
-import { enqueueKioskProjection } from '../kioskProjectionQueue';
-import { addCoordinatedSaleTotals } from '../coordinatedShift';
+import { reserveKioskInventory } from '../kiosk/kioskInventory';
+import { enqueueKioskProjection } from '../kiosk/kioskProjectionQueue';
+import { addCoordinatedSaleTotals } from '../kiosk/coordinatedShift';
 import type { DurableObjectStorage } from '@cloudflare/workers-types';
 
 interface SaleInput {
@@ -14,6 +14,7 @@ interface SaleInput {
 	shiftId: string;
 	payment: 'tunai' | 'non-tunai';
 	cash: number;
+	customerName?: string;
 	items: PosTransactionItemInput[];
 }
 
@@ -66,7 +67,10 @@ function parseSale(raw: unknown): SaleInput {
 			add_on_price_tokens: tokens,
 			product_id: item.product_id,
 			jumlah: item.jumlah,
-			product_price_token: item.product_price_token
+			product_price_token: item.product_price_token,
+			gula: item.gula ?? undefined,
+			es: item.es ?? undefined,
+			catatan: item.catatan ?? undefined
 		};
 	});
 	return {
@@ -74,6 +78,7 @@ function parseSale(raw: unknown): SaleInput {
 		shiftId: data.shiftId,
 		payment: normalizePaymentMethod(data.payment),
 		cash: normalizeMoney(data.cash),
+		customerName: data.customerName,
 		items
 	};
 }
@@ -83,9 +88,69 @@ export interface CoordinatedSaleRecord {
 	orderNumber: number;
 	orderDate: string;
 	stockPolicyEpoch?: string;
+	inventoryMode?: Awaited<ReturnType<typeof reserveKioskInventory>>;
 	userId: string;
 	request: SaleInput;
 	receipt: ReturnType<typeof buildReceiptFromQuote>;
+}
+
+type DeviceSaleLine = {
+	productId?: unknown;
+	qty?: unknown;
+	unitPrice?: unknown;
+	portion?: unknown;
+	addOnIds?: unknown;
+	gula?: unknown;
+	es?: unknown;
+	catatan?: unknown;
+};
+
+/** Compare the accepted sale without consulting today's catalog or its expiring signatures. */
+export async function replayCoordinatedDeviceSale(
+	storage: Pick<DurableObjectStorage, 'get'>,
+	userId: string,
+	body: {
+		id?: unknown;
+		shiftId?: unknown;
+		payment?: unknown;
+		cash?: unknown;
+		customerName?: unknown;
+	},
+	selection: readonly unknown[]
+) {
+	if (typeof body.id !== 'string' || !/^[-\w]{8,114}$/.test(body.id)) return null;
+	const prior = await storage.get<CoordinatedSaleRecord>(`sale:request:${body.id}`);
+	if (!prior) return null;
+	const { request, receipt } = prior;
+	const payment = normalizePaymentMethod(body.payment);
+	const matches =
+		prior.userId === userId &&
+		request.shiftId === body.shiftId &&
+		request.payment === payment &&
+		request.customerName === body.customerName &&
+		(payment === 'non-tunai' || request.cash === body.cash) &&
+		request.items.length === selection.length &&
+		selection.every((raw, index) => {
+			const line = raw as DeviceSaleLine | null | undefined;
+			const accepted = request.items[index];
+			const addOns = line?.addOnIds ?? [];
+			const acceptedAddOns = accepted.add_on_ids ?? [];
+			return (
+				line?.productId === accepted.product_id &&
+				line?.qty === accepted.jumlah &&
+				line?.unitPrice === receipt.items[index]?.harga &&
+				(line?.portion ?? 'reguler') === accepted.porsi &&
+				line?.gula === accepted.gula &&
+				line?.es === accepted.es &&
+				line?.catatan === accepted.catatan &&
+				Array.isArray(addOns) &&
+				addOns.length === acceptedAddOns.length &&
+				addOns.every((id, i) => id === acceptedAddOns[i])
+			);
+		});
+	if (!matches)
+		throw new CheckoutDomainError(409, 'ID penjualan sudah dipakai untuk transaksi lain');
+	return { status: 'replayed', receipt, orderNumber: prior.orderNumber } as const;
 }
 
 /** Journal only: not a D1 commit, stock mutation, or payment-provider confirmation. */
@@ -96,7 +161,8 @@ export async function recordCoordinatedSale(
 	userId: string,
 	raw: unknown,
 	now: number,
-	stockPolicyEpoch?: string
+	stockPolicyEpoch?: string,
+	alarmAt?: number
 ) {
 	const input = parseSale(raw);
 	const key = `sale:request:${input.id}`;
@@ -133,7 +199,7 @@ export async function recordCoordinatedSale(
 		cashReceived: input.cash,
 		paymentMethod: input.payment,
 		committedAt: new Date(now).toISOString(),
-		customerName: null,
+		customerName: input.customerName ?? null,
 		settings: null
 	});
 	return storage.transaction(async (tx) => {
@@ -150,7 +216,7 @@ export async function recordCoordinatedSale(
 		const handoff = await tx.get<{ date: string }>('sale:handoff');
 		if (!handoff || orderDate < handoff.date)
 			throw new CheckoutDomainError(409, 'Penghitung antrean kios belum dialihkan');
-		await reserveKioskInventory(tx, input.items);
+		const inventoryMode = await reserveKioskInventory(tx, input.items);
 		const counter = 'sale:counter:' + orderDate;
 		const orderNumber = ((await tx.get<number>(counter)) ?? 0) + 1;
 		if (!Number.isSafeInteger(orderNumber))
@@ -163,9 +229,10 @@ export async function recordCoordinatedSale(
 			receipt,
 			orderNumber,
 			orderDate,
+			inventoryMode,
 			stockPolicyEpoch
 		} satisfies Record);
-		await enqueueKioskProjection(tx, 'sale-recorded', key);
+		await enqueueKioskProjection(tx, 'sale-recorded', key, alarmAt);
 		return { status: 'recorded', receipt, orderNumber } as const;
 	});
 }

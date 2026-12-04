@@ -35,6 +35,11 @@ export async function cleanTechnicalRows(
 			table: 'antrean_notification_events',
 			predicate: `julianday(created_at) < julianday(?) AND NOT EXISTS(SELECT 1 FROM antrean_notification_deliveries d WHERE d.cabang_id=antrean_notification_events.cabang_id AND d.event_id=antrean_notification_events.event_id AND d.state IN ('pending','leased')) AND NOT EXISTS(SELECT 1 FROM buku_kas b WHERE b.cabang_id=antrean_notification_events.cabang_id AND b.id=antrean_notification_events.buku_kas_id AND b.sumber='pos' AND b.preparation_state='pending')`,
 			cutoff
+		},
+		{
+			table: 'rate_limits',
+			predicate: 'reset_at <= ?',
+			cutoff: now
 		}
 	];
 	let deleted = 0;
@@ -43,9 +48,12 @@ export async function cleanTechnicalRows(
 		budget.remaining--;
 		budget.used++;
 		try {
+			// The inner query still uses the branch index. For metrics, delete its selected
+			// rowids directly instead of walking the branch index a second time.
+			const target = plan.table === 'request_metrics' ? 'request_metrics NOT INDEXED' : plan.table;
 			const result = await db
 				.prepare(
-					`DELETE FROM ${plan.table} WHERE cabang_id=? AND rowid IN (SELECT rowid FROM ${plan.table} WHERE cabang_id=? AND ${plan.predicate} ORDER BY rowid LIMIT ?)`
+					`DELETE FROM ${target} WHERE cabang_id=? AND rowid IN (SELECT rowid FROM ${plan.table} WHERE cabang_id=? AND ${plan.predicate} ORDER BY rowid LIMIT ?)`
 				)
 				.bind(
 					branch,
@@ -69,7 +77,7 @@ export async function cleanLocalRegistryDevices(
 	now: number,
 	budget: AuditBudget
 ): Promise<number> {
-	if (branch !== 'samarinda' || budget.remaining <= 0) return 0;
+	if (budget.remaining <= 0) return 0;
 	budget.remaining--;
 	budget.used++;
 	try {

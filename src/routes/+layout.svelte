@@ -1,15 +1,12 @@
 <script lang="ts">
 	import { isOwnerRole, isKasirRole, isStaffRole } from '$lib/utils/roles';
 	import '../app.css';
-	import Topbar from '$lib/components/shared/TopBar.svelte';
 	import AppNav from '$lib/components/shared/AppNav.svelte';
 	import PwaUpdateBanner from '$lib/components/shared/PwaUpdateBanner.svelte';
 	import { page } from '$app/state';
 	import { browser } from '$app/environment';
 	import { onMount, onDestroy, untrack, type Snippet } from 'svelte';
-	import { goto, invalidateAll, onNavigate } from '$app/navigation';
-	import Download from '@lucide/svelte/icons/download';
-	import { posGridView } from '$lib/stores/posGridView.svelte';
+	import { afterNavigate, goto, invalidateAll, onNavigate } from '$app/navigation';
 	import { userRole, userProfile } from '$lib/stores/userRole.svelte';
 	import { transactionService } from '$lib/services/transactionService';
 	import PinModal from '$lib/components/shared/PinModal.svelte';
@@ -23,6 +20,7 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import WifiOff from '@lucide/svelte/icons/wifi-off';
 	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
+	import { toastState, hideToast } from '$lib/stores/toastState.svelte';
 	import { createLayoutState } from '$lib/stores/layoutState.svelte';
 	import {
 		verifyPagePin,
@@ -35,13 +33,26 @@
 	import PendingTransactionsSheet from '$lib/components/shared/PendingTransactionsSheet.svelte';
 	import OrderNotificationBanner from '$lib/components/shared/OrderNotificationBanner.svelte';
 	import { orderNotifications } from '$lib/stores/orderNotificationState.svelte';
+	import { startKioskContinuity } from '$lib/services/kioskOfflineReadiness';
+	import OfflineSummaryView from '$lib/components/shared/OfflineSummaryView.svelte';
+	import { offlineSummaryPageForPath } from '$lib/auth/offlineSession';
 
 	let { children }: { children: Snippet } = $props();
 
-	const layoutSt = createLayoutState();
+	const standaloneRoutes = ['/login', '/offline', '/unauthorized'];
+	const posOwnsAuth = (path: string) => path === '/pos' || path === '/pos/bayar';
+	const layoutSt = createLayoutState(
+		() => !standaloneRoutes.includes(page.url.pathname) && isStaffRole(userRole.value)
+	);
 	let showPendingTransactions = $state(false);
 	// "Nanti" hanya menyembunyikan banner sampai muat ulang; mode "Muat ulang" tak bisa ditunda.
 	onDestroy(() => layoutSt.dispose());
+
+	// Resume private prefetch after a normal web login, not a scoped kiosk login.
+	afterNavigate(({ from }) => {
+		if (from?.url && standaloneRoutes.includes(from.url.pathname))
+			layoutSt.schedulePrivatePrefetch();
+	});
 
 	// ── Navigasi & View Transitions ──────────────────────────────────────────
 	onNavigate((navigation) => {
@@ -62,9 +73,13 @@
 
 	// Turunan, bukan state yang disinkronkan lewat $effect: render SSR sudah benar sejak awal,
 	// jadi halaman tanpa nav tidak sempat tampil bergeser selebar sidebar sebelum hidrasi.
-	const noNavRoutes = ['/login', '/unauthorized', '/pos/bayar', '/offline', '/operasional'];
+	const noNavRoutes = ['/login', '/unauthorized', '/pos/bayar', '/offline'];
 	const showNav = $derived(
-		!(noNavRoutes.includes(page.url.pathname) || page.url.pathname.startsWith('/pengaturan'))
+		!(
+			noNavRoutes.includes(page.url.pathname) ||
+			page.url.pathname.startsWith('/pengaturan') ||
+			(posOwnsAuth(page.url.pathname) && !userRole.value)
+		)
 	);
 
 	// ── PIN Modal ─────────────────────────────────────────────────────────────
@@ -150,6 +165,9 @@
 	// PIN terkirim dua kali setelah muat penuh. Yang menentukan hanya identitas dan path.
 	const pinIdentity = $derived(pinAccessIdentity());
 	const pagePath = $derived(page.url.pathname);
+	const offlineSummaryView = $derived(
+		layoutSt.isOffline ? offlineSummaryPageForPath(pagePath) : null
+	);
 
 	$effect(() => {
 		if (!browser) return;
@@ -255,11 +273,17 @@
 		return untrack(() => orderNotifications.start());
 	});
 
+	onMount(layoutSt.trackConnection);
+	onMount(startKioskContinuity);
+
 	onMount(async () => {
 		await layoutSt.setupPwa();
-		// /operasional validates the device session in its server load, not the D1 guard.
-		const publicRoutes = ['/login', '/offline', '/unauthorized', '/operasional'];
-		if (!publicRoutes.includes(page.url.pathname) && !(await requireAuth())) return;
+		if (
+			!standaloneRoutes.includes(page.url.pathname) &&
+			!posOwnsAuth(page.url.pathname) &&
+			!(await requireAuth())
+		)
+			return;
 		layoutSt.setupWindowListeners();
 	});
 </script>
@@ -332,13 +356,22 @@
 	onRemove={layoutSt.removeOnePendingTransaction}
 />
 
-{#if layoutSt.toastManager.showToast}
-	<ToastNotification
-		show={layoutSt.toastManager.showToast}
-		message={layoutSt.toastManager.toastMessage}
-		type={layoutSt.toastManager.toastType}
-	/>
-{/if}
+<ToastNotification
+	bind:show={toastState.show}
+	message={toastState.message}
+	type={toastState.type}
+	duration={toastState.duration}
+	position={toastState.position}
+	onDismiss={hideToast}
+/>
+
+{#snippet content()}
+	{#if offlineSummaryView}
+		{#key offlineSummaryView}<OfflineSummaryView view={offlineSummaryView} />{/key}
+	{:else}
+		{@render children()}
+	{/if}
+{/snippet}
 
 {#if showNav}
 	<div class="page-transition bg-canvas flex min-h-dvh flex-col">
@@ -346,9 +379,9 @@
 			(min-h induk tak terbatas) sehingga ia menjadi scroll container mati yang
 			mematahkan position:sticky turunan (sticky mengacu padanya, bukan viewport). -->
 		<div class="min-h-0 flex-1 pl-(--app-nav-width)">
-			{@render children()}
+			{@render content()}
 		</div>
-		{#if showPinModal}
+		{#if showPinModal && !offlineSummaryView}
 			<PinModal
 				show={showPinModal}
 				title={pinAccess.request ? 'Verifikasi Aksi' : 'Akses Terkunci'}
@@ -366,9 +399,9 @@
 {:else}
 	<div class="page-transition bg-canvas flex min-h-dvh flex-col">
 		<div class="min-h-0 flex-1">
-			{@render children()}
+			{@render content()}
 		</div>
-		{#if showPinModal}
+		{#if showPinModal && !offlineSummaryView}
 			<PinModal
 				show={showPinModal}
 				title={pinAccess.request ? 'Verifikasi Aksi' : 'Akses Terkunci'}
@@ -393,18 +426,6 @@
 </svelte:head>
 
 <style>
-	@keyframes fade-in {
-		from {
-			opacity: 0;
-		}
-		to {
-			opacity: 1;
-		}
-	}
-	.animate-fade-in {
-		animation: fade-in 0.4s ease;
-	}
-
 	:global(html) {
 		touch-action: manipulation;
 		-webkit-text-size-adjust: 100%;
@@ -413,17 +434,5 @@
 	:global(body) {
 		touch-action: manipulation;
 		-webkit-touch-callout: none;
-		-webkit-user-select: none;
-		-khtml-user-select: none;
-		-moz-user-select: none;
-		-ms-user-select: none;
-		user-select: none;
-	}
-	:global(input, textarea, [contenteditable]) {
-		-webkit-user-select: text;
-		-khtml-user-select: text;
-		-moz-user-select: text;
-		-ms-user-select: text;
-		user-select: text;
 	}
 </style>

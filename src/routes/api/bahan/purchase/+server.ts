@@ -1,16 +1,13 @@
 import { json, error as kitError } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
-import {
-	executePurchaseForBranch,
-	PurchaseUseCaseError,
-	type PurchaseInput
-} from '$lib/server/purchaseUseCase';
+import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
+import { executePurchaseForBranch } from '$lib/server/stock/branchPurchase';
+import type { PurchaseInput } from '$lib/server/purchaseUseCase';
 import type { RequestHandler } from './$types';
 
 /**
  * POST /api/bahan/purchase — perintah kulakan atomik.
- * Satu request menggantikan tiga tulis terpisah (mutasi + kas + HPP).
+ * Mutasi stok, kas, dan HPP diproyeksikan bersama di cabang terkoordinasi.
  * Idempoten via operation_key. Pemilik saja, ikut stock policy.
  * Route tipis: DB di use case via BranchContext.
  */
@@ -32,7 +29,6 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 		const result = await executePurchaseForBranch(platform, branch, session, body.payload);
 		return json(result);
 	} catch (error) {
-		if (error instanceof PurchaseUseCaseError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

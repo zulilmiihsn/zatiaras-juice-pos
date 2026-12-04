@@ -6,7 +6,7 @@
 	import ArrowUpCircle from '@lucide/svelte/icons/arrow-up-circle';
 
 	let {
-		isLoadingReport = false,
+		isLoadingReport: _isLoadingReport = false,
 		summary,
 		totalQrisAll = 0,
 		totalTunaiAll = 0

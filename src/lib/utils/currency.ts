@@ -29,7 +29,7 @@ export function parseRupiah(value: string | number | null | undefined): number {
 }
 
 /**
- * Parser jumlah desimal Indonesia (R01): "0,5" -> 0.5, "1.000,5" -> 1000.5,
+ * Parser jumlah desimal Indonesia: "0,5" -> 0.5, "1.000,5" -> 1000.5,
  * "1.000" -> 1000, "0.5" -> 0.5, "0.125" -> 0.125. parseRupiah() salah untuk
  * pecahan (0,5 -> 5) dan hanya untuk UANG bulat.
  *
@@ -113,7 +113,7 @@ export function handleRupiahInput<T extends Record<string, unknown>>(obj: T, fie
 }
 
 /**
- * Helper input jumlah desimal (R01): oninput HANYA sanitasi (draft "0,"
+ * Helper input jumlah desimal: oninput HANYA sanitasi (draft "0,"
  * dipertahankan); format rapi pada blur via formatQuantityField.
  */
 export function handleQuantityInput<T extends Record<string, unknown>>(obj: T, field: keyof T) {

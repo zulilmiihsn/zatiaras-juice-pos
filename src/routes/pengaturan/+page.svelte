@@ -9,15 +9,11 @@
 	import BellRing from '@lucide/svelte/icons/bell-ring';
 	import Download from '@lucide/svelte/icons/download';
 	import History from '@lucide/svelte/icons/history';
-	import type { PageProps } from './$types';
-	import KioskContinuitySettings from '$lib/components/dashboard/KioskContinuitySettings.svelte';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Printer from '@lucide/svelte/icons/printer';
 	import { createPengaturanState } from '$lib/stores/pengaturanState.svelte';
 	import AppModal from '$lib/components/shared/AppModal.svelte';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 
-	let { data }: PageProps = $props();
 	const s = createPengaturanState();
 	const isOwner = $derived(isOwnerRole(s.currentUserRole));
 	const RoleIcon = $derived(s.roleIcon);
@@ -177,10 +173,6 @@
 			{/each}
 		</nav>
 
-		{#if data.kioskBranch}
-			<KioskContinuitySettings kioskPilot={data.kioskPilot} kioskBranch={data.kioskBranch} />
-		{/if}
-
 		<!-- Logout Section -->
 		<div
 			class="mt-2 mb-4 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200/70 px-1 pt-5"
@@ -221,12 +213,14 @@
 		</div>
 		<div class="flex gap-3">
 			<button
+				type="button"
 				onclick={s.cancelLogout}
 				class="flex-1 rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 transition-colors hover:bg-slate-50"
 			>
 				Batal
 			</button>
 			<button
+				type="button"
 				onclick={s.confirmLogout}
 				class="flex-1 rounded-xl bg-red-500 px-4 py-2 font-medium text-white transition-colors hover:bg-red-600"
 			>
@@ -240,19 +234,13 @@
 		<pwa-install
 			manifest-url="/manifest.webmanifest"
 			name="Zatiaras POS"
-			deskripsi="Install aplikasi ini untuk akses lebih cepat dan pengalaman lebih baik"
+			description="Install aplikasi ini untuk akses lebih cepat dan pengalaman lebih baik"
 			icon="/img/192x192.png"
 			manual-apple="true"
 			manual-chrome="true"
-			disable-install-deskripsi="false"
+			disable-install-description="false"
 		></pwa-install>
 	{/if}
-
-	<ToastNotification
-		show={s.toastManager.showToast}
-		message={s.toastManager.toastMessage}
-		type={s.toastManager.toastType}
-	/>
 
 	<!-- App Info -->
 	<div class="mt-auto py-4 text-center">

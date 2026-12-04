@@ -80,9 +80,16 @@ export function currentCatalogTotal(
 	addOnsById: Map<string, AddOnRow>
 ): number {
 	return inputs.reduce((sum, item) => {
-		const productPrice = item.productId
-			? normalizeMoney(productsById.get(item.productId)?.harga)
-			: normalizeMoney(item.source.custom_price);
+		let productPrice: number;
+		if (item.productId) {
+			const product = productsById.get(item.productId);
+			const isJumbo = (item.source.porsi || '').toLowerCase() === 'jumbo';
+			productPrice = normalizeMoney(
+				isJumbo ? (product?.harga_jumbo ?? product?.harga) : product?.harga
+			);
+		} else {
+			productPrice = normalizeMoney(item.source.custom_price);
+		}
 		const addOnTotal = item.addOnIds.reduce(
 			(addOnSum, id) => addOnSum + normalizeMoney(addOnsById.get(id)?.harga),
 			0

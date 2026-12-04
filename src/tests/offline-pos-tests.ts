@@ -5,10 +5,13 @@ import {
 	getPendingDedupeKey,
 	getRetryDelayMs,
 	isPendingReady,
-	normalizePendingTransaction
+	normalizePendingTransaction,
+	selectSyncablePendings
 } from '../lib/utils/offlineQueue';
 import {
+	clearOfflineSessionSnapshot,
 	isOfflinePosPath,
+	markManagedCashierSession,
 	persistOfflineSessionSnapshot,
 	readOfflineSessionSnapshot
 } from '../lib/auth/offlineSession';
@@ -20,6 +23,18 @@ import {
 	parseQuoteResponse
 } from '../lib/utils/posCheckout';
 import type { CartItem } from '../lib/types/cart';
+import type { KioskPosSession } from '../lib/services/kioskPosSession';
+import type { KioskPendingSale } from '../lib/services/kioskSaleOutbox';
+import {
+	captureOfflineSummary,
+	readOfflineSummary,
+	readOfflineSummaryScope,
+	summarizePendingCash
+} from '../lib/services/offlineSummary';
+import {
+	readKioskOfflineSession,
+	rememberKioskOfflineSession
+} from '../lib/auth/kioskOfflineSession';
 
 class MemoryStorage {
 	private values = new Map<string, string>();
@@ -38,6 +53,149 @@ class MemoryStorage {
 }
 
 const now = Date.parse('2026-06-19T00:00:00.000Z');
+
+const device = new MemoryStorage();
+clearOfflineSessionSnapshot(device);
+device.setItem('selectedBranch', 'samarinda');
+markManagedCashierSession(device);
+const kiosk: KioskPosSession = {
+	scope: 'operasional',
+	branch: 'samarinda' as KioskPosSession['branch'],
+	userId: 'cashier-test',
+	username: 'Kasir Uji',
+	expiresAt: now + 60000,
+	catalogExpiresAt: now + 20000,
+	pinRequired: false,
+	shiftStatus: {
+		state: 'open',
+		id: 'shift-test',
+		openingCash: 0,
+		salesSummary: { cashSales: 0, nonCashSales: 0, expectedCash: 0, saleCount: 0 }
+	},
+	products: [
+		{
+			id: 'juice',
+			nama: 'Jus Uji',
+			harga: 10000,
+			hargaJumbo: null,
+			tipe: 'minuman',
+			gambar: '/img/192x192.png',
+			deskripsi: 'Menu uji',
+			category: null,
+			addOns: []
+		}
+	]
+};
+rememberKioskOfflineSession(kiosk, device, now);
+assert.deepEqual(readKioskOfflineSession(device, now), kiosk);
+assert.equal(
+	readKioskOfflineSession(device, now + 20000),
+	null,
+	'catalog expiry is enforced independently of the session'
+);
+rememberKioskOfflineSession({ ...kiosk, pairedWebSession: true }, device, now);
+assert.equal(
+	readKioskOfflineSession(device, now),
+	null,
+	'paired cookie cannot inherit a different web identity'
+);
+device.setItem('selectedBranch', 'berau');
+rememberKioskOfflineSession(kiosk, device, now);
+assert.equal(
+	readKioskOfflineSession(device, now),
+	null,
+	'branch selection cannot reuse a cached shift from another branch'
+);
+device.setItem('selectedBranch', 'samarinda');
+clearOfflineSessionSnapshot(device);
+assert.equal(
+	readKioskOfflineSession(device, now),
+	null,
+	'logout invalidates the snapshot even if browser storage still holds it'
+);
+
+{
+	const summaryDevice = new MemoryStorage();
+	const originalNow = Date.now;
+	const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+	Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: summaryDevice });
+	Date.now = () => now;
+	try {
+		clearOfflineSessionSnapshot(summaryDevice);
+		summaryDevice.setItem('selectedBranch', 'samarinda');
+		persistOfflineSessionSnapshot(
+			{ id: 'cashier-test', branch: 'samarinda', role: 'kasir' },
+			now + 3_600_000,
+			summaryDevice
+		);
+		const scope = readOfflineSummaryScope();
+		assert.ok(scope);
+		const totals = { startDate: '2026-06-19', endDate: '2026-06-19', income: 50000 };
+		assert.equal(captureOfflineSummary('laporan', scope, new Response('{}')), undefined);
+		assert.equal(readOfflineSummary('laporan', scope), null);
+		const granted = new Response('{}', { headers: { 'X-Zpos-Offline-Summary': scope.userId } });
+		captureOfflineSummary('laporan', scope, granted)?.(totals);
+		const summary = readOfflineSummary('laporan', scope);
+		assert.ok(summary);
+		assert.equal(summary.income, 50000);
+		assert.equal(readOfflineSummary('beranda', scope), null);
+		assert.equal(readOfflineSummary('laporan', { ...scope, branch: 'berau' }), null);
+		assert.equal(readOfflineSummary('laporan', { ...scope, userId: 'other-user' }), null);
+		assert.equal(readOfflineSummary('laporan', scope, now + 30 * 60_000), null);
+
+		const localSale: KioskPendingSale = {
+			sale: {
+				id: 'local-test',
+				shiftId: 'shift-test',
+				payment: 'tunai',
+				cash: 12000,
+				customerName: 'Uji',
+				qrisConfirmed: false,
+				lines: [{ productId: 'juice', qty: 2, unitPrice: 5000, portion: 'reguler', addOnIds: [] }]
+			},
+			queuedAt: now + 1,
+			review: null,
+			attempts: 0,
+			retryAt: 0
+		};
+		assert.deepEqual(
+			summarizePendingCash(
+				[
+					localSale,
+					localSale,
+					{
+						...localSale,
+						sale: { ...localSale.sale, id: 'rejected-test' },
+						review: 'Shift berubah'
+					}
+				],
+				summary,
+				'shift-test'
+			),
+			{ count: 1, amount: 10000, reviewCount: 1, estimate: 60000 }
+		);
+		assert.equal(summarizePendingCash([localSale], summary, 'different-shift').count, 0);
+		assert.equal(
+			summarizePendingCash([{ ...localSale, queuedAt: now + 86_400_000 }], summary).count,
+			0
+		);
+		assert.equal(summarizePendingCash([{ ...localSale, queuedAt: now }], summary).estimate, null);
+		assert.equal(summarizePendingCash([{ ...localSale, attempts: 1 }], summary).estimate, null);
+		assert.equal(summarizePendingCash([], summary).estimate, null);
+
+		captureOfflineSummary('laporan', scope, new Response('{}', { status: 403 }));
+		assert.equal(readOfflineSummary('laporan', scope), null);
+		const late = captureOfflineSummary('laporan', scope, granted);
+		clearOfflineSessionSnapshot(summaryDevice);
+		late?.(totals);
+		assert.equal(readOfflineSummaryScope(), null);
+		assert.equal(readOfflineSummary('laporan', scope), null);
+	} finally {
+		Date.now = originalNow;
+		if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+		else Reflect.deleteProperty(globalThis, 'localStorage');
+	}
+}
 
 const normalized = normalizePendingTransaction(
 	{
@@ -105,6 +263,8 @@ const exportPayload = buildPendingTransactionExport(
 			request: {
 				idempotency_key: 'checkout-12345678',
 				quote_token: 'signed-price-token',
+				origin_device_token: 'device-bearer-must-not-export',
+				device_token: 'device-token-must-not-export',
 				password: 'must-not-export',
 				csrfToken: 'must-not-export',
 				headers: {
@@ -122,6 +282,8 @@ assert.equal(exportPayload.version, 1);
 assert.equal(exportPayload.exported_at, '2026-06-19T00:00:00.000Z');
 const exportedRequest = exportPayload.transactions[0].request as Record<string, unknown>;
 assert.equal(exportedRequest.quote_token, 'signed-price-token');
+assert.equal('origin_device_token' in exportedRequest, false);
+assert.equal('device_token' in exportedRequest, false);
 assert.equal('password' in exportedRequest, false);
 assert.equal('csrfToken' in exportedRequest, false);
 const exportedHeaders = exportedRequest.headers as Record<string, unknown>;
@@ -279,6 +441,14 @@ assert.deepEqual(
 			.total_amount,
 		1
 	);
+
+	// Mixed-case branch must normalize to lowercase so selectSyncablePendings never stalls items.
+	const mixedBranch = normalizePendingTransaction(
+		{ branch: '  Samarinda ', type: 'pos_transaction', request: { total: 10_000 } },
+		{ now }
+	);
+	assert.equal(mixedBranch.branch, 'samarinda');
+	assert.equal(selectSyncablePendings([mixedBranch], { activeBranch: 'Samarinda' }).length, 1);
 }
 
 console.log('offline-pos-tests: all assertions passed');

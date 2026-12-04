@@ -220,7 +220,7 @@ async function sourceTests() {
 		const { handleRealtimeRequest: handler } = await import(
 			pathToFileURL(join(directory, 'auth.mjs')).href
 		);
-		await test('compiled legacy pause denies Pages and realtime before invoking a binding', async () => {
+		await test('compiled legacy pause denies Pages and realtime before invoking any binding', async () => {
 			for (const [method, path] of [
 				['GET', '/login'],
 				['POST', '/api/pos/transaction'],
@@ -975,11 +975,18 @@ async function compiledLedgerHttpTests({ wireResponse, WorkerRequest, databases,
 		}
 		assert.deepEqual(await snapshot(), before);
 		const concurrentId = 'owned-http-concurrent-first';
-		for (const response of await Promise.all([
+		const firstWrites = await Promise.all([
 			request('samarinda', 'POST', '/api/buku-kas', { payload: row(concurrentId) }),
 			request('samarinda', 'POST', '/api/buku-kas', { payload: row(concurrentId) })
-		]))
-			assert.equal(response.status, 200);
+		]);
+		assert.deepEqual(
+			firstWrites.map((response) => response.status),
+			[200, 200]
+		);
+		assert.equal(
+			firstWrites.filter((response) => JSON.parse(response.body).duplicate === true).length,
+			1
+		);
 		assert.equal(
 			(
 				await databases.DB_SAMARINDA_GROUP.prepare(
