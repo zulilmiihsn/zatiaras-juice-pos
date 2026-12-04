@@ -236,7 +236,9 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	const cash = async (tab: typeof page, name: string, failStorage = false) => {
 		await tab.getByRole('button', { name: /Buka keranjang pesanan/ }).click();
 		await tab.getByRole('button', { name: /Lanjut ke Pembayaran/ }).click();
-		await expect(tab.getByRole('button', { name: 'QRIS', exact: true })).toBeDisabled();
+		await expect(
+			tab.getByRole('button', { name: 'QRIS Perlu internet', exact: true })
+		).toBeDisabled();
 		const title = tab.getByText('Tunai saja tanpa koneksi', { exact: true });
 		await expect(title).toBeVisible();
 		const header = await tab

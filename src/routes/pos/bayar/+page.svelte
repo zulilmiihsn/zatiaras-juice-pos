@@ -62,7 +62,9 @@
 			<h1 class="text-lg font-bold tracking-tight text-white drop-shadow-xs">
 				Konfirmasi Pembayaran
 			</h1>
-			<p class="text-xs font-medium text-white/80">Selesaikan transaksi kasir dan cetak struk</p>
+			<p class="text-xs font-medium text-white/90">
+				Periksa pesanan sebelum menyelesaikan pembayaran
+			</p>
 		</div>
 
 		<!-- Hero Total Card Floating on Wave -->
@@ -230,13 +232,14 @@
 						</div>
 						<div class="grid grid-cols-2 gap-3">
 							{#each paymentOptions as opt}
+								{@const unavailable = s.kiosk && s.isOffline && opt.id !== 'tunai'}
 								<button
 									type="button"
-									class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 px-4 py-4 transition-all duration-150 active:scale-95 {s.paymentMethod ===
+									class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 px-4 py-4 transition-all duration-150 enabled:active:scale-95 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 {s.paymentMethod ===
 									opt.id
 										? 'border-pink-500 bg-pink-50/80 text-pink-700 shadow-md shadow-pink-500/10'
 										: 'border-slate-100 bg-white text-slate-600 hover:border-slate-200'}"
-									disabled={s.kiosk && s.isOffline && opt.id !== 'tunai'}
+									disabled={unavailable}
 									onclick={() => s.handleSetPaymentMethod(opt.id)}
 								>
 									<div
@@ -252,6 +255,7 @@
 										{/if}
 									</div>
 									<span class="text-xs font-bold md:text-sm">{opt.label}</span>
+									{#if unavailable}<span class="text-xs text-slate-600">Perlu internet</span>{/if}
 								</button>
 							{/each}
 						</div>
