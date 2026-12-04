@@ -243,22 +243,45 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	const { promise: waiting, resolve: disconnectSessionCheck } = Promise.withResolvers<void>();
 	const check = async (route: Route) => {
 		await waiting;
-		await route.abort('internetdisconnected');
+		if (disconnected) return route.abort('internetdisconnected');
+		return route.continue();
 	};
 	await page.route('**/api/session', check);
 	const sessionRead = page.waitForRequest((req) => new URL(req.url()).pathname === '/api/session');
 	await page.goto('/');
 	await sessionRead;
+	// Verify this tab is controlled and the actual POS precache contract is complete.
+	await expect
+		.poll(
+			() =>
+				page.evaluate(async () => {
+					const worker = navigator.serviceWorker.controller;
+					if (!worker) return false;
+					return new Promise<boolean>((resolve) => {
+						const channel = new MessageChannel();
+						const finish = (ready: boolean) => {
+							clearTimeout(timer);
+							channel.port1.close();
+							resolve(ready);
+						};
+						const timer = setTimeout(() => finish(false), 2_000);
+						channel.port1.onmessage = (event) => finish(event.data === true);
+						worker.postMessage({ type: 'POS_OFFLINE_SHELL' }, [channel.port2]);
+					});
+				}),
+			{ timeout: 15_000 }
+		)
+		.toBe(true);
 	// Drop connectivity during auth validation and keep this Beranda tab open for replay.
 	disconnected = true;
 	await context.setOffline(true);
 	disconnectSessionCheck();
 	await expect(page.getByRole('main', { name: 'Beranda offline' })).toBeVisible();
 	await expect(page).toHaveURL(/\/$/);
-	await page.unroute('**/api/session', check);
 	const reopened = await context.newPage();
 	await reopened.setViewportSize({ width: 390, height: 844 });
-	await reopened.goto('/pos');
+	const offlinePos = await reopened.goto('/pos');
+	expect(offlinePos?.fromServiceWorker()).toBe(true);
 	await expect(reopened.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
 	await expect(reopened.getByText('Tunai tersedia. QRIS perlu internet.')).toBeVisible();
 	await test.info().attach('kasir-offline-390px', {
