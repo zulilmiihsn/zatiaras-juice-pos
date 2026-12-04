@@ -77,15 +77,17 @@ tidak membaca event baru.
 
 ### Checkout tunai saat HP offline
 
-Siapkan perangkat saat online: masuk, pastikan shift terbuka, lalu buka `/pos` agar sesi,
-katalog harga, dan tampilan kasir tersimpan. Penyimpanan browser harus dapat ditulis dan
-sesi serta katalog belum kedaluwarsa. Jika koneksi putus, `/pos` tetap dipakai untuk tunai
-saja. **Tersimpan di HP, belum masuk laporan** berarti transaksi menunggu server; belum ada
-nomor resmi atau struk yang terkonfirmasi. QRIS dan buka/tutup toko tetap memerlukan koneksi.
+Masuk saat online. Aplikasi menyiapkan sesi, katalog, dan tampilan kasir tanpa harus
+membuka `/pos` terlebih dahulu. Tunai offline baru tersedia setelah shift terbuka telah
+dikonfirmasi, cache tampilan siap, dan penyimpanan browser dapat ditulis. Sesi dan katalog
+juga belum boleh kedaluwarsa. **Tersimpan di HP, belum masuk laporan** berarti transaksi
+menunggu server; belum ada nomor resmi atau struk yang terkonfirmasi. QRIS dan buka/tutup
+toko tetap memerlukan koneksi.
 
-Saat jaringan kembali, buka `/pos` di perangkat yang menyimpan transaksi untuk melanjutkan
-sinkronisasi. Jangan hapus data browser, tutup shift dari perangkat lain, atau buat transaksi
-pengganti sebelum antrean tiap HP diperiksa. **Perlu diperiksa** berarti server menolak
+Saat jaringan kembali, aplikasi mengirim antrean dari halaman mana pun dengan akun dan
+cabang yang sama. Jika aplikasi ditutup atau ditangguhkan, buka kembali saat online. Jangan
+hapus data browser, tutup shift dari perangkat lain, atau buat transaksi pengganti sebelum
+antrean tiap HP diperiksa. **Perlu diperiksa** berarti server menolak
 transaksi lama, misalnya karena shift, harga, atau stok berubah; catatan di HP tetap ada.
 **Periksa pembayaran** untuk respons online yang tidak pasti juga memakai transaksi yang sama.
 Antrean di menu pemilik hanya menghitung transaksi yang sudah diterima koordinator, bukan

@@ -78,6 +78,7 @@ export async function loginWithUsername(
 			clearKioskOfflineSession();
 			markManagedCashierSession();
 			localStorage.setItem('selectedBranch', branch);
+			window.dispatchEvent(new CustomEvent('auth-session-refreshed'));
 		}
 		return { scope: 'operasional' };
 	}

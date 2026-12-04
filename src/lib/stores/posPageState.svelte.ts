@@ -568,6 +568,9 @@ export function createPosPageState() {
 		get kioskOffline() {
 			return kiosk?.offline() ?? false;
 		},
+		get canQueueKiosk() {
+			return kiosk?.queueReady() ?? false;
+		},
 		get kioskQueue() {
 			return kiosk?.queued();
 		},

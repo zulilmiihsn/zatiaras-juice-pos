@@ -33,6 +33,7 @@
 	import PendingTransactionsSheet from '$lib/components/shared/PendingTransactionsSheet.svelte';
 	import OrderNotificationBanner from '$lib/components/shared/OrderNotificationBanner.svelte';
 	import { orderNotifications } from '$lib/stores/orderNotificationState.svelte';
+	import { startKioskContinuity } from '$lib/services/kioskOfflineReadiness';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -266,6 +267,8 @@
 		if (!browser || !notificationsEnabled) return;
 		return untrack(() => orderNotifications.start());
 	});
+
+	onMount(startKioskContinuity);
 
 	onMount(async () => {
 		await layoutSt.setupPwa();

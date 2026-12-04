@@ -16,6 +16,10 @@
 	import PosCartPanel from '$lib/components/pos/PosCartPanel.svelte';
 	import PosCartSheet from '$lib/components/pos/PosCartSheet.svelte';
 	import PosProductSheet from '$lib/components/pos/PosProductSheet.svelte';
+	import PosStatusCard from '$lib/components/pos/PosStatusCard.svelte';
+	import WifiOff from '@lucide/svelte/icons/wifi-off';
+	import Clock3 from '@lucide/svelte/icons/clock-3';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
 	const s = createPosPageState();
 	onMount(s.mount);
@@ -116,32 +120,60 @@
 			</div>
 		</div>
 
-		{#if s.kioskOffline || s.kioskQueue?.pending}
-			<p role="status" class="px-4 py-2 text-sm">
-				{s.kioskOffline ? 'Tanpa koneksi.' : ''}
-				{#if s.kioskQueue?.pending}
-					{s.kioskQueue.pending} transaksi tersimpan di HP, belum masuk laporan.
+		{#if s.kioskOffline || s.kioskQueue?.pending || s.kioskQueue?.review.length || s.pendingKioskPayment}
+			<div class="grid gap-2 px-4 pb-3 md:px-5">
+				{#if s.kioskOffline}
+					<PosStatusCard
+						icon={WifiOff}
+						tone={s.canQueueKiosk ? 'neutral' : 'attention'}
+						title="Tanpa koneksi"
+						description={s.canQueueKiosk
+							? 'Tunai tersedia. QRIS perlu internet.'
+							: 'Sambungkan internet untuk menyiapkan pembayaran.'}
+					/>
 				{/if}
-			</p>
-		{/if}
-		{#if s.kioskQueue?.review.length}
-			<details class="px-4 py-2 text-sm">
-				<summary class="cursor-pointer font-semibold"
-					>{s.kioskQueue.review.length} transaksi perlu diperiksa</summary
-				>
-				<ul class="mt-1 list-disc pl-4">
-					{#each s.kioskQueue.review as entry (entry.id)}
-						<li>{entry.id.slice(0, 8)}: {entry.message}</li>
-					{/each}
-				</ul>
-			</details>
-		{/if}
-		{#if s.pendingKioskPayment}
-			<p role="status" class="px-4 py-2 text-sm">
-				Pembayaran belum terkonfirmasi. <a href="/pos/bayar" class="font-semibold underline">
-					Periksa pembayaran
-				</a>
-			</p>
+				{#if s.kioskQueue?.pending}
+					<PosStatusCard
+						icon={Clock3}
+						title={`${s.kioskQueue.pending} transaksi tersimpan di HP`}
+						description="Menunggu konfirmasi server. Belum masuk laporan."
+					/>
+				{/if}
+				{#if s.kioskQueue?.review.length}
+					<PosStatusCard
+						icon={TriangleAlert}
+						tone="attention"
+						title={`${s.kioskQueue.review.length} transaksi perlu diperiksa`}
+					>
+						<details class="text-xs">
+							<summary
+								class="flex min-h-9 cursor-pointer list-none items-center font-semibold underline underline-offset-4"
+								>Lihat alasan</summary
+							>
+							<ul class="grid gap-2 border-t border-amber-200 pt-2">
+								{#each s.kioskQueue.review as entry (entry.id)}
+									<li class="wrap-break-word">
+										<span class="font-mono font-semibold">{entry.id.slice(0, 8)}</span> · {entry.message}
+									</li>
+								{/each}
+							</ul>
+						</details>
+					</PosStatusCard>
+				{/if}
+				{#if s.pendingKioskPayment}
+					<PosStatusCard
+						icon={TriangleAlert}
+						tone="attention"
+						title="Pembayaran belum terkonfirmasi"
+					>
+						<a
+							href="/pos/bayar"
+							class="inline-flex min-h-9 items-center text-xs font-semibold underline underline-offset-4"
+							>Periksa pembayaran</a
+						>
+					</PosStatusCard>
+				{/if}
+			</div>
 		{/if}
 
 		<div class="flex min-w-0 flex-1 flex-col">

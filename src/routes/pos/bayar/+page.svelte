@@ -13,6 +13,8 @@
 	import ShoppingBag from '@lucide/svelte/icons/shopping-bag';
 	import UserRound from '@lucide/svelte/icons/user-round';
 	import WifiOff from '@lucide/svelte/icons/wifi-off';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+	import PosStatusCard from '$lib/components/pos/PosStatusCard.svelte';
 	import { createBayarState } from '$lib/stores/bayarState.svelte';
 	import NomorPesananLabel from '$lib/components/shared/NomorPesananLabel.svelte';
 
@@ -77,25 +79,27 @@
 	</div>
 
 	<div
-		class="relative z-20 mx-auto -mt-6 w-full max-w-lg px-4 sm:max-w-2xl md:max-w-4xl md:px-6 lg:max-w-5xl"
+		class="relative z-20 mx-auto mt-3 w-full max-w-lg px-4 sm:max-w-2xl md:max-w-4xl md:px-6 lg:max-w-5xl"
 	>
 		{#if s.pendingKiosk}
-			<section class="soft-float-card p-4">
-				<p role="status">
-					{s.pendingKioskOffline
-						? 'Penyimpanan belum selesai. Simpan pembayaran yang sama sebelum membuat transaksi baru.'
-						: 'Status pembayaran belum terkonfirmasi. Jangan buat transaksi baru.'}
-				</p>
+			<PosStatusCard
+				icon={TriangleAlert}
+				tone="attention"
+				title={s.pendingKioskOffline
+					? 'Pembayaran belum tersimpan'
+					: 'Pembayaran belum terkonfirmasi'}
+				description="Jangan buat transaksi baru untuk pembayaran ini."
+			>
 				<button
 					type="button"
-					class="mt-2 font-semibold underline"
+					class="mt-2 min-h-10 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold disabled:opacity-50"
 					disabled={s.isProcessingPayment || (s.isOffline && !s.pendingKioskOffline)}
 					onclick={s.retryKioskPayment}
 					>{s.pendingKioskOffline
 						? 'Simpan pembayaran yang sama'
 						: 'Ulangi pembayaran yang sama'}</button
 				>
-			</section>
+			</PosStatusCard>
 		{:else if s.cart.length === 0}
 			<div
 				class="glass-card flex min-h-[50dvh] flex-col items-center justify-center rounded-[24px] p-8 text-center shadow-lg"
@@ -118,24 +122,15 @@
 			<div class="grid grid-cols-1 gap-4 pb-8 md:grid-cols-12 md:items-start md:gap-6">
 				<!-- Left Column: Customer Info & Order Details (col-span-7) -->
 				<div class="flex flex-col gap-3.5 md:col-span-7">
-					{#if s.isOffline && s.kiosk}
-						<p role="status">
-							Tanpa koneksi · {s.canQueueKiosk
-								? 'Tunai saja. Penjualan disimpan di HP.'
-								: 'Sambungkan internet untuk menyiapkan kasir.'}
-						</p>
-					{:else if s.isOffline}
-						<div
-							class="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 shadow-xs"
-						>
-							<WifiOff class="mt-0.5 h-5 w-5 shrink-0" />
-							<div>
-								<div class="text-xs font-bold">Mode Offline Aktif</div>
-								<div class="mt-0.5 text-xs text-amber-800">
-									Penjualan disimpan di perangkat sampai server dapat menerima transaksi kembali.
-								</div>
-							</div>
-						</div>
+					{#if s.isOffline}
+						<PosStatusCard
+							icon={WifiOff}
+							tone={s.kiosk && !s.canQueueKiosk ? 'attention' : 'neutral'}
+							title={s.kiosk && s.canQueueKiosk ? 'Tunai saja tanpa koneksi' : 'Tanpa koneksi'}
+							description={s.kiosk && !s.canQueueKiosk
+								? 'Sambungkan internet untuk menyiapkan pembayaran.'
+								: 'Pembayaran disimpan di HP, lalu dikirim saat aplikasi kembali online.'}
+						/>
 					{/if}
 
 					<!-- 1. Nama Pelanggan (Soft Float Card) -->

@@ -77,7 +77,7 @@ test('compiled offline launch records cash and syncs after reopening from the ap
 	await reopened.getByRole('button', { name: 'Tunai', exact: true }).click();
 	await reopened.getByRole('button', { name: 'Konfirmasi & Proses Transaksi' }).click();
 	const cashInput = reopened.getByPlaceholder('0', { exact: true });
-	await expect(reopened.getByText('Mode Offline Aktif')).toBeVisible();
+	await expect(reopened.getByText('Tanpa koneksi', { exact: true })).toBeVisible();
 	await expect(cashInput).toBeVisible();
 	await cashInput.fill('12000');
 	await reopened.getByRole('button', { name: 'Selesai', exact: true }).click();
@@ -109,26 +109,35 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	page,
 	context
 }) => {
+	const username = ownerUsernameForTest(test.info().title);
+	const password = process.env.UAT_PASSWORD;
+	if (!password) throw new Error('Fixture akun uji tidak tersedia');
 	const attempts: string[] = [];
 	const saved = new Set<string>();
 	let disconnected = false;
-	await context.addInitScript(() => {
-		if (!localStorage.getItem('zatiaras_session_revision'))
-			localStorage.setItem('zatiaras_session_revision', 'compiled-offline-cash-revision');
-		localStorage.setItem('selectedBranch', 'samarinda');
+	let branch = 'samarinda';
+	let cashierId: string | undefined;
+	await context.route('**/api/veriflogin', async (route) => {
+		const response = await route.fetch();
+		const login = await response.json();
+		expect(response.ok()).toBe(true);
+		cashierId = login.user.id;
+		await route.fulfill({ response, json: { ...login, cashierPos: true } });
 	});
 	await context.route('**/api/pos/kiosk', async (route) => {
 		// A fulfilled test route otherwise responds even when Chromium is offline.
 		if (disconnected) return route.abort('internetdisconnected');
 		const request = route.request();
 		if (request.method() === 'GET') {
+			expect(cashierId).toBeTruthy();
 			const expiresAt = Date.now() + 3600000;
 			return route.fulfill({
 				json: {
 					scope: 'operasional',
-					branch: 'samarinda',
-					userId: 'compiled-cashier',
-					username: 'Kasir Uji',
+					branch,
+					userId: cashierId,
+					username,
+					pairedWebSession: true,
 					expiresAt,
 					catalogExpiresAt: expiresAt,
 					pinRequired: false,
@@ -151,7 +160,7 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 		}
 		const { expectedBranch, expectedUserId, sale } = request.postDataJSON();
 		expect(expectedBranch).toBe('samarinda');
-		expect(expectedUserId).toBe('compiled-cashier');
+		expect(expectedUserId).toBe(cashierId);
 		expect(sale.shiftId).toBe('offline-cash-shift');
 		attempts.push(sale.id);
 		if (sale.customerName === 'Uji Perlu Diperiksa')
@@ -189,8 +198,17 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 			}
 		});
 	});
-	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/login');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 30_000 });
+	await page.getByLabel('Pilih Cabang').selectOption('samarinda');
+	await page.getByPlaceholder('Masukkan username').fill(username);
+	await page.getByPlaceholder('Masukkan password').fill(password);
+	await page.getByRole('button', { name: 'Masuk', exact: true }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await expect
+		.poll(() => page.evaluate(() => Boolean(localStorage.getItem('zatiaras_pos_snapshot_v1'))))
+		.toBe(true);
 	await expect
 		.poll(
 			() =>
@@ -198,24 +216,40 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 			{ timeout: 30_000 }
 		)
 		.toBe('activated');
-	await page.goto('/pos');
 	const addDraft = async (tab: typeof page) => {
 		await tab.getByRole('button', { name: /(?:Pilih|Tambah) Jus Offline Uji/ }).click();
 		await tab.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
 	};
-	await addDraft(page);
-	await page.close();
+	// Only Beranda has been visited after login. Keep it as the only open page at reconnect.
 	disconnected = true;
 	await context.setOffline(true);
 	const reopened = await context.newPage();
-	await reopened.setViewportSize({ width: 1280, height: 800 });
+	await reopened.setViewportSize({ width: 390, height: 844 });
 	await reopened.goto('/pos');
 	await expect(reopened.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
-	await expect(reopened.getByText('Tanpa koneksi.')).toBeVisible();
+	await expect(reopened.getByText('Tunai tersedia. QRIS perlu internet.')).toBeVisible();
+	await test.info().attach('kasir-offline-390px', {
+		body: await reopened.screenshot(),
+		contentType: 'image/png'
+	});
+	await addDraft(reopened);
 	const cash = async (tab: typeof page, name: string, failStorage = false) => {
-		await tab.getByRole('button', { name: /^Bayar Rp/ }).click();
+		await tab.getByRole('button', { name: /Buka keranjang pesanan/ }).click();
+		await tab.getByRole('button', { name: /Lanjut ke Pembayaran/ }).click();
 		await expect(tab.getByRole('button', { name: 'QRIS', exact: true })).toBeDisabled();
-		await expect(tab.getByText(/Tunai saja/)).toBeVisible();
+		const title = tab.getByText('Tunai saja tanpa koneksi', { exact: true });
+		await expect(title).toBeVisible();
+		const header = await tab
+			.getByRole('heading', { name: 'Konfirmasi Pembayaran' })
+			.locator('xpath=ancestor::div[contains(@class,"page-header")]')
+			.boundingBox();
+		const status = await title.boundingBox();
+		expect(header && status && status.y >= header.y + header.height).toBe(true);
+		if (failStorage)
+			await test.info().attach('bayar-offline-390px', {
+				body: await tab.screenshot(),
+				contentType: 'image/png'
+			});
 		await tab.getByLabel('Nama Pelanggan').fill(name);
 		await tab.getByRole('button', { name: 'Tunai', exact: true }).click();
 		await tab.getByRole('button', { name: 'Konfirmasi & Proses Transaksi' }).click();
@@ -245,7 +279,7 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	await cash(reopened, 'Uji Pembayaran Tunai', true);
 	await reopened.close();
 	const finalTab = await context.newPage();
-	await finalTab.setViewportSize({ width: 1280, height: 800 });
+	await finalTab.setViewportSize({ width: 390, height: 844 });
 	await finalTab.goto('/pos');
 	await expect(finalTab.getByText(/1 transaksi tersimpan di HP/)).toBeVisible();
 	await addDraft(finalTab);
@@ -255,11 +289,24 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 		.getByRole('button', { name: 'Kembali ke Kasir' })
 		.click();
 	expect(attempts).toHaveLength(0);
+	await finalTab.close();
 	disconnected = false;
+	branch = 'berau';
 	await context.setOffline(false);
-	await expect(finalTab.getByText('1 transaksi perlu diperiksa')).toBeVisible({ timeout: 45_000 });
-	await finalTab.getByText('1 transaksi perlu diperiksa').click();
-	await expect(finalTab.getByText(/Shift aktif sudah berubah/)).toBeVisible();
+	// A different authenticated branch must not pick up the old POS snapshot or queue.
+	await expect
+		.poll(() => page.evaluate(() => localStorage.getItem('zatiaras_pos_snapshot_v1')))
+		.toBeNull();
+	expect(attempts).toHaveLength(0);
+	await context.setOffline(true);
+	branch = 'samarinda';
+	await context.setOffline(false);
+	await expect.poll(() => attempts.length, { timeout: 45_000 }).toBe(3);
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto('/pos');
+	await expect(page.getByText('1 transaksi perlu diperiksa')).toBeVisible();
+	await page.getByText('Lihat alasan').click();
+	await expect(page.getByText(/Shift aktif sudah berubah/)).toBeVisible();
 	expect(attempts).toHaveLength(3);
 	expect(attempts[0]).toBe(attempts[1]);
 	expect(attempts[2]).not.toBe(attempts[0]);

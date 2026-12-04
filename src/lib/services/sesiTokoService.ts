@@ -7,6 +7,7 @@ import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 import type { KioskShiftControl, StoreShiftControl, TokoSession } from '$lib/types/store';
 import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 import { MS_PER_DAY } from '$lib/constants/time';
+import { notifyKioskShiftChanged } from './kioskOfflineReadiness';
 
 const branch = () => selectedBranch.value || 'default';
 const ACTIVE_SESSION_TTL_MS = MS_PER_DAY;
@@ -186,6 +187,7 @@ export async function changeOwnerShift(
 		response,
 		action === 'open' ? 'Gagal membuka toko' : 'Gagal menutup toko'
 	);
+	notifyKioskShiftChanged();
 }
 
 export async function changeCashierShift(
@@ -208,6 +210,7 @@ export async function changeCashierShift(
 		response,
 		action === 'open' ? 'Gagal membuka toko' : 'Gagal menutup toko'
 	);
+	notifyKioskShiftChanged();
 }
 
 export async function resetOwnerShiftPin(password: string, newPin: string): Promise<void> {

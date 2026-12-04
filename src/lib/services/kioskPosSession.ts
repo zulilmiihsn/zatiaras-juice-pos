@@ -59,14 +59,19 @@ export function isKioskTransportError(cause: unknown) {
 	);
 }
 
+export class KioskSessionExpired extends Error {
+	constructor() {
+		super('Izin kasir telah berakhir. Masuk kembali untuk melanjutkan penjualan.');
+	}
+}
+
 export async function fetchKioskPos(): Promise<KioskPosSession | null> {
 	const response = await fetch('/api/pos/kiosk', {
 		cache: 'no-store',
 		signal: AbortSignal.timeout(8000)
 	});
 	if (response.status === 401) return null;
-	if (response.status === 409)
-		throw new Error('Izin kasir telah berakhir. Masuk kembali untuk melanjutkan penjualan.');
+	if (response.status === 409) throw new KioskSessionExpired();
 	if (!response.ok) throw new Error('Status kasir sementara tidak dapat diperiksa.');
 	return (await response.json()) as KioskPosSession;
 }
