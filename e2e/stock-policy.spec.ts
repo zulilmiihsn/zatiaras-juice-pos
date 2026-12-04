@@ -595,8 +595,9 @@ test.describe('Stock Monitoring Toggle', () => {
 	test('tracked mode keeps Stok in the navigation', async ({ page }) => {
 		await mockOwnerSession(page);
 		await mockStockPolicy(page, { mode: 'tracked', revision: 0 });
-		await gotoHydrated(page, '/', 'text=Buka Kasir');
-		const nav = page.locator('nav').last();
+		await gotoHydrated(page, '/', 'text=Pendapatan Hari Ini');
+		await expect(page.getByRole('main', { name: 'Dashboard', exact: true })).toBeVisible();
+		const nav = page.getByRole('navigation', { name: 'Navigasi utama', exact: true });
 		await expect(nav.getByRole('link', { name: 'Stok' })).toBeVisible();
 		await expect(nav.getByRole('link', { name: 'Antrean' })).toBeVisible();
 		await expect(nav.getByRole('link', { name: 'Pengaturan' })).toBeVisible();
@@ -617,9 +618,7 @@ test.describe('Stock Monitoring Toggle', () => {
 						requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
 					)
 			);
-			const metrics = await page.evaluate(() => {
-				const nav = document.querySelector('nav');
-				if (!nav) throw new Error('Bottom navigation is missing');
+			const metrics = await nav.evaluate((nav) => {
 				const items = Array.from(nav.querySelectorAll('a')).map((link) => {
 					const rect = link.getBoundingClientRect();
 					return {
