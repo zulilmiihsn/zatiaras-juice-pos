@@ -552,21 +552,23 @@ export class RealtimeDurableObject extends RealtimeHub {
 				result = identity;
 				if (identity.ok) {
 					const shiftStatus = await this.state.storage.transaction(readCoordinatedShift);
-					const products =
-						// Cashiers can browse the prepared menu before opening; checkout still checks the active shift.
+					const snapshot =
 						body.statusOnly !== true &&
 						body.branch &&
 						(shiftStatus.state === 'open' || shiftStatus.state === 'closed')
-							? readKioskCatalog(
-									await this.state.storage.get(KIOSK_CATALOG_KEY),
-									normalizeBranch(body.branch),
-									Date.now()
-								)
+							? await this.state.storage.get(KIOSK_CATALOG_KEY)
 							: null;
+					const products = snapshot
+						? readKioskCatalog(snapshot, normalizeBranch(body.branch), Date.now())
+						: null;
 					result = {
 						...identity,
 						shiftStatus,
 						pinRequired: Boolean(await this.state.storage.get(KIOSK_SHIFT_PIN)),
+						catalogExpiresAt:
+							products?.length && isPosCatalogSnapshot(snapshot)
+								? Date.parse(snapshot.expires_at)
+								: null,
 						products:
 							products?.map(
 								({ id, nama, harga, hargaJumbo, tipe, gambar, deskripsi, category, addOns }) => ({

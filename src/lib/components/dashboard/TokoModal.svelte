@@ -17,6 +17,13 @@
 	import { formatRupiah } from '$lib/utils/currency';
 	import type { BukuKasRecord, TokoSession } from '$lib/types';
 	import { readPendingKioskPayment } from '$lib/services/kioskPosPayment';
+	import { readKioskSales } from '$lib/services/kioskSaleOutbox';
+	import {
+		getOfflineSessionRevision,
+		hasManagedCashierSession,
+		readOfflineSessionSnapshot
+	} from '$lib/auth/offlineSession';
+	import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 	import { kioskPosCartKey } from '$lib/services/kioskPosSession';
 	import { hasScopedCart } from '$lib/stores/posCart.svelte';
 	import type { KioskShiftControl } from '$lib/types/store';
@@ -159,6 +166,26 @@
 	async function changeManagedShift(action: 'open' | 'close', id: string, openingCash?: number) {
 		const pin = coordinatorPin();
 		const cashier = kioskControl?.cashierIdentity;
+		if (action === 'close' && hasManagedCashierSession()) {
+			const branch = selectedBranch.value;
+			const epoch = selectedBranch.contextEpoch;
+			const revision = getOfflineSessionRevision();
+			const user = readOfflineSessionSnapshot()?.user;
+			const identity =
+				cashier ??
+				(user?.branch === branch && typeof user.id === 'string'
+					? { branch, userId: user.id }
+					: null);
+			if (identity) {
+				const pending = await readKioskSales(identity);
+				if (epoch !== selectedBranch.contextEpoch || revision !== getOfflineSessionRevision())
+					throw new Error('Sesi atau cabang berubah. Muat ulang status toko.');
+				if (pending.some((entry) => entry.sale.shiftId === id && !entry.review))
+					throw new Error(
+						'Sinkronkan transaksi yang masih tersimpan di HP ini sebelum menutup toko.'
+					);
+			}
+		}
 		if (!cashier) {
 			await changeOwnerShift(action, { id, openingCash, pin });
 			return;

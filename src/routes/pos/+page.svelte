@@ -116,6 +116,26 @@
 			</div>
 		</div>
 
+		{#if s.kioskOffline || s.kioskQueue?.pending}
+			<p role="status" class="px-4 py-2 text-sm">
+				{s.kioskOffline ? 'Tanpa koneksi.' : ''}
+				{#if s.kioskQueue?.pending}
+					{s.kioskQueue.pending} transaksi tersimpan di HP, belum masuk laporan.
+				{/if}
+			</p>
+		{/if}
+		{#if s.kioskQueue?.review.length}
+			<details class="px-4 py-2 text-sm">
+				<summary class="cursor-pointer font-semibold"
+					>{s.kioskQueue.review.length} transaksi perlu diperiksa</summary
+				>
+				<ul class="mt-1 list-disc pl-4">
+					{#each s.kioskQueue.review as entry (entry.id)}
+						<li>{entry.id.slice(0, 8)}: {entry.message}</li>
+					{/each}
+				</ul>
+			</details>
+		{/if}
 		{#if s.pendingKioskPayment}
 			<p role="status" class="px-4 py-2 text-sm">
 				Pembayaran belum terkonfirmasi. <a href="/pos/bayar" class="font-semibold underline">

@@ -75,11 +75,22 @@ staging. Migrasi permit `0054`–`0055` perlu backup dan preflight skema sebelum
 aplikasi; rollback aplikasi hanya saat shift tertutup dan antrean kosong agar versi lama
 tidak membaca event baru.
 
-Perangkat kasir harus bisa mencapai layanan kasir untuk menerima pembayaran. Jika respons
-terputus, buka **Periksa pembayaran** dan ulangi pembayaran yang sama; jangan buat penjualan
-baru untuk pesanan itu. Pembayaran yang terkonfirmasi di kasir dapat belum muncul di laporan
-sampai D1 menerima sinkronisasi. Jangan menghapus data browser ketika status pembayaran
-belum terkonfirmasi.
+### Checkout tunai saat HP offline
+
+Siapkan perangkat saat online: masuk, pastikan shift terbuka, lalu buka `/pos` agar sesi,
+katalog harga, dan tampilan kasir tersimpan. Penyimpanan browser harus dapat ditulis dan
+sesi serta katalog belum kedaluwarsa. Jika koneksi putus, `/pos` tetap dipakai untuk tunai
+saja. **Tersimpan di HP, belum masuk laporan** berarti transaksi menunggu server; belum ada
+nomor resmi atau struk yang terkonfirmasi. QRIS dan buka/tutup toko tetap memerlukan koneksi.
+
+Saat jaringan kembali, buka `/pos` di perangkat yang menyimpan transaksi untuk melanjutkan
+sinkronisasi. Jangan hapus data browser, tutup shift dari perangkat lain, atau buat transaksi
+pengganti sebelum antrean tiap HP diperiksa. **Perlu diperiksa** berarti server menolak
+transaksi lama, misalnya karena shift, harga, atau stok berubah; catatan di HP tetap ada.
+**Periksa pembayaran** untuk respons online yang tidak pasti juga memakai transaksi yang sama.
+Antrean di menu pemilik hanya menghitung transaksi yang sudah diterima koordinator, bukan
+antrean HP. Jika D1 belum tersedia, transaksi yang sudah diterima koordinator tetap sah dan
+laporan menunggu sinkronisasi.
 
 ## 1. Backup tiga D1 aktif
 

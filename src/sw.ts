@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
-import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
+import { precacheAndRoute, cleanupOutdatedCaches, getCacheKeyForURL } from 'workbox-precaching';
+import { cacheNames } from 'workbox-core';
 import { registerRoute } from 'workbox-routing';
 import { NetworkOnly, StaleWhileRevalidate } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
@@ -18,8 +19,25 @@ declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<PrecacheEn
 
 // Private API responses never enter runtime caches, even when the URL looks like an image.
 registerRoute(({ url }) => /^\/api(?:\/|$)/.test(url.pathname), new NetworkOnly());
-precacheAndRoute(self.__WB_MANIFEST);
+const buildAssets = self.__WB_MANIFEST;
+precacheAndRoute(buildAssets);
 cleanupOutdatedCaches();
+
+async function hasOfflinePosShell() {
+	if (!(await caches.has(cacheNames.precache))) return false;
+	const cache = await caches.open(cacheNames.precache);
+	const keys = new Set((await cache.keys()).map((request) => request.url));
+	const assets = buildAssets
+		.map((entry) => (typeof entry === 'string' ? entry : entry.url))
+		.filter((asset) => /(?:^|\/)_app\/immutable\/.*\.(?:js|css)$/.test(asset));
+	return (
+		assets.length > 0 &&
+		['/pos', '/pos/bayar', ...assets].every((asset) => {
+			const key = getCacheKeyForURL(asset);
+			return key !== undefined && keys.has(key);
+		})
+	);
+}
 
 // Shell kasir sudah diprecache. Navigasi lain tetap mengutamakan server tanpa menyimpan HTML privat.
 registerRoute(
@@ -315,6 +333,16 @@ self.addEventListener('message', (event) => {
 	const value: unknown = event.data;
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
 	const message = value as Partial<WorkerCommand>;
+	if (message.type === 'POS_OFFLINE_SHELL') {
+		const reply = event.ports[0];
+		if (reply)
+			event.waitUntil(
+				hasOfflinePosShell()
+					.catch(() => false)
+					.then((ready) => reply.postMessage(ready))
+			);
+		return;
+	}
 	if (message.type === 'SKIP_WAITING') {
 		// Keep prompt semantics: an update activates only after the existing updater asks for it.
 		event.waitUntil(self.skipWaiting());

@@ -1,38 +1,27 @@
-import { fetchWithCsrfRetry } from '$lib/utils/csrf';
-import { decodeReceiptSnapshot } from '$lib/utils/receiptSnapshot';
-import { parseApiError } from '$lib/utils/errorHandling';
 import { roundMoney } from '$lib/utils/money';
 import type { CartItem } from '$lib/types/cart';
-import type { KioskPosSession } from './kioskPosSession';
+import { hasScopedCart, matchesStoredCart } from '$lib/stores/posCart.svelte';
+import { kioskPosCartKey, type KioskPosSession } from './kioskPosSession';
+import {
+	deliverKioskSale,
+	queueKioskSale,
+	type KioskSaleIntent,
+	type KioskSaleScope
+} from './kioskSaleOutbox';
 
-interface Payment {
-	id: string;
-	shiftId: string;
-	payment: 'tunai' | 'qris';
-	cash: number;
-	customerName: string;
-	qrisConfirmed: boolean;
-	lines: Array<{
-		productId: string;
-		qty: number;
-		unitPrice: number;
-		portion: 'reguler' | 'jumbo';
-		addOnIds: string[];
-		gula?: string;
-		es?: string;
-		catatan?: string;
-	}>;
-}
+type PendingPayment = KioskSaleIntent & { queuedAt?: number };
 
-type CashierIdentity = Pick<KioskPosSession, 'branch' | 'userId'>;
-
-function pendingKey(session: CashierIdentity) {
+function pendingKey(session: KioskSaleScope) {
 	return 'pos_kiosk_pending:' + JSON.stringify([session.branch, session.userId]);
 }
 
-export function readPendingKioskPayment(session: CashierIdentity): Payment | null {
+export function readPendingKioskPayment(session: KioskSaleScope): PendingPayment | null {
 	const raw = localStorage.getItem(pendingKey(session));
-	return raw ? (JSON.parse(raw) as Payment) : null;
+	return raw ? (JSON.parse(raw) as PendingPayment) : null;
+}
+
+function totalOf(sale: KioskSaleIntent) {
+	return roundMoney(sale.lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0));
 }
 
 export async function payKiosk(
@@ -42,17 +31,29 @@ export async function payKiosk(
 	cash: number,
 	customerName: string,
 	clearCart: () => void,
-	retryOnly: boolean
+	options: { retryOnly: boolean; offline: boolean; canQueue: () => boolean }
 ) {
 	const key = pendingKey(session);
 	const submit = async () => {
-		let sale = readPendingKioskPayment(session);
-		const isRetry = sale !== null;
-		if (!sale) {
-			if (retryOnly) throw new Error('Tidak ada pembayaran yang perlu dikirim ulang.');
-			if (!navigator.onLine) throw new Error('Sambungkan internet sebelum menerima pembayaran.');
+		let pending = readPendingKioskPayment(session);
+		const isRetry = pending !== null;
+		if (!pending) {
+			if (options.retryOnly) throw new Error('Tidak ada pembayaran yang perlu dikirim ulang.');
 			if (session.shiftStatus.state !== 'open') throw new Error('Toko belum buka.');
-			sale = {
+			const offline = options.offline || !navigator.onLine;
+			if (offline && (payment !== 'tunai' || !options.canQueue()))
+				throw new Error('Sambungkan internet untuk menyiapkan pembayaran tunai di HP ini.');
+			if (
+				offline &&
+				!matchesStoredCart(
+					kioskPosCartKey(session.branch, session.userId, session.shiftStatus.id),
+					cart
+				)
+			)
+				throw new Error(
+					'Keranjang berubah di tab lain. Buka kembali keranjang sebelum menerima pembayaran.'
+				);
+			pending = {
 				id: crypto.randomUUID(),
 				shiftId: session.shiftStatus.id,
 				payment,
@@ -71,41 +72,61 @@ export async function payKiosk(
 					gula: item.gula,
 					es: item.es,
 					catatan: item.catatan
-				}))
+				})),
+				...(offline ? { queuedAt: Date.now() } : {})
 			};
-			// Persist before the request; an interrupted response must reuse the same sale identity.
-			localStorage.setItem(key, JSON.stringify(sale));
+			const total = totalOf(pending);
+			if (
+				!Number.isFinite(total) ||
+				total <= 0 ||
+				(payment === 'tunai' && !(pending.cash >= total))
+			)
+				throw new Error('Nominal pembayaran tidak sesuai dengan keranjang.');
+			// The same ID survives a crash between writing the outbox and clearing the cart.
+			localStorage.setItem(key, JSON.stringify(pending));
 		}
-
-		let response: Response;
-		try {
-			response = await fetchWithCsrfRetry('/api/pos/kiosk', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({
-					expectedBranch: session.branch,
-					expectedUserId: session.userId,
-					sale
-				}),
-				signal: AbortSignal.timeout(15000)
-			});
-		} catch {
+		const { queuedAt, ...sale } = pending;
+		const complete = () => {
+			if (session.shiftStatus.state === 'open' && session.shiftStatus.id === sale.shiftId) {
+				clearCart();
+				if (
+					queuedAt !== undefined &&
+					hasScopedCart(kioskPosCartKey(session.branch, session.userId, sale.shiftId))
+				)
+					throw new Error(
+						'Penjualan tersimpan, tetapi keranjang belum bisa dibersihkan. Simpan pembayaran yang sama.'
+					);
+			}
+			localStorage.removeItem(key);
+		};
+		if (queuedAt !== undefined) {
+			try {
+				await queueKioskSale(session, sale, queuedAt);
+			} catch (cause) {
+				throw new Error('Pembayaran belum tersimpan di HP. Coba simpan pembayaran yang sama.', {
+					cause
+				});
+			}
+			complete();
+			window.dispatchEvent(new Event('kiosk-outbox-changed'));
+			return { queued: true, sale, total: totalOf(sale) } as const;
+		}
+		const result = await deliverKioskSale(session, sale).catch(() => {
 			throw new Error('Status pembayaran belum terkonfirmasi. Ulangi pembayaran yang sama.');
-		}
-		if (!response.ok) {
-			// A validation or coordinator rejection did not record this payload.
-			if (!isRetry && (response.status === 400 || response.status === 409))
+		});
+		if (!result.ok) {
+			// A first explicit rejection leaves the cart intact; uncertain retries retain the same ID.
+			if (!isRetry && (result.status === 400 || result.status === 409))
 				localStorage.removeItem(key);
-			throw new Error(await parseApiError(response, 'Pembayaran belum terkonfirmasi.'));
+			throw new Error(result.message);
 		}
-		const result = await response.json();
-		const receipt = decodeReceiptSnapshot(result.receipt);
-		if (!receipt || result.receiptId !== sale.id || !Number.isSafeInteger(result.orderNumber))
-			throw new Error('Struk belum terkonfirmasi. Ulangi pembayaran yang sama.');
-		if (session.shiftStatus.state === 'open' && session.shiftStatus.id === sale.shiftId)
-			clearCart();
-		localStorage.removeItem(key);
-		return { receipt, orderNumber: Number(result.orderNumber), sale };
+		complete();
+		return {
+			queued: false,
+			receipt: result.receipt,
+			orderNumber: result.orderNumber,
+			sale
+		} as const;
 	};
 	if (!navigator.locks) throw new Error('Browser tidak dapat mengunci pembayaran antartab.');
 	return navigator.locks.request(key, { ifAvailable: true }, (lock) => {

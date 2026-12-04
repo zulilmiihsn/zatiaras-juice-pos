@@ -81,12 +81,19 @@
 	>
 		{#if s.pendingKiosk}
 			<section class="soft-float-card p-4">
-				<p role="status">Status pembayaran belum terkonfirmasi. Jangan buat transaksi baru.</p>
+				<p role="status">
+					{s.pendingKioskOffline
+						? 'Penyimpanan belum selesai. Simpan pembayaran yang sama sebelum membuat transaksi baru.'
+						: 'Status pembayaran belum terkonfirmasi. Jangan buat transaksi baru.'}
+				</p>
 				<button
 					type="button"
 					class="mt-2 font-semibold underline"
-					disabled={s.isProcessingPayment || s.isOffline}
-					onclick={s.retryKioskPayment}>Ulangi pembayaran yang sama</button
+					disabled={s.isProcessingPayment || (s.isOffline && !s.pendingKioskOffline)}
+					onclick={s.retryKioskPayment}
+					>{s.pendingKioskOffline
+						? 'Simpan pembayaran yang sama'
+						: 'Ulangi pembayaran yang sama'}</button
 				>
 			</section>
 		{:else if s.cart.length === 0}
@@ -112,7 +119,11 @@
 				<!-- Left Column: Customer Info & Order Details (col-span-7) -->
 				<div class="flex flex-col gap-3.5 md:col-span-7">
 					{#if s.isOffline && s.kiosk}
-						<p role="status">Tanpa koneksi · Sambungkan internet untuk menerima pembayaran.</p>
+						<p role="status">
+							Tanpa koneksi · {s.canQueueKiosk
+								? 'Tunai saja. Penjualan disimpan di HP.'
+								: 'Sambungkan internet untuk menyiapkan kasir.'}
+						</p>
 					{:else if s.isOffline}
 						<div
 							class="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 shadow-xs"
@@ -230,6 +241,7 @@
 									opt.id
 										? 'border-pink-500 bg-pink-50/80 text-pink-700 shadow-md shadow-pink-500/10'
 										: 'border-slate-100 bg-white text-slate-600 hover:border-slate-200'}"
+									disabled={s.kiosk && s.isOffline && opt.id !== 'tunai'}
 									onclick={() => s.handleSetPaymentMethod(opt.id)}
 								>
 									<div
@@ -477,7 +489,9 @@
 	/>
 	<div class="text-center text-xs leading-relaxed text-slate-600">
 		{#if s.transactionQueuedOffline}
-			Tersimpan di perangkat dan menunggu sinkronisasi.<br />
+			{s.kiosk
+				? 'Tersimpan di HP, belum masuk laporan.'
+				: 'Tersimpan di perangkat dan menunggu sinkronisasi.'}<br />
 		{:else}
 			Pembayaran {s.paymentMethod === 'tunai' ? 'tunai' : s.paymentMethod.toUpperCase()} telah diterima.<br
 			/>
@@ -506,14 +520,16 @@
 		</div>
 	</div>
 	<div class="flex w-full flex-col gap-2.5 pt-1">
-		<button
-			type="button"
-			class="min-h-[46px] w-full cursor-pointer rounded-full bg-emerald-600 py-3 text-sm font-bold text-white shadow-md shadow-emerald-600/20 transition-all hover:bg-emerald-700 active:scale-[0.98]"
-			disabled={s.isPrinting}
-			aria-busy={s.isPrinting}
-			onclick={s.printStrukViaEscPosService}
-			>{s.isPrinting ? 'Mengirim struk...' : 'Cetak Struk'}</button
-		>
+		{#if !s.kiosk || !s.transactionQueuedOffline}
+			<button
+				type="button"
+				class="min-h-[46px] w-full cursor-pointer rounded-full bg-emerald-600 py-3 text-sm font-bold text-white shadow-md shadow-emerald-600/20 transition-all hover:bg-emerald-700 active:scale-[0.98]"
+				disabled={s.isPrinting}
+				aria-busy={s.isPrinting}
+				onclick={s.printStrukViaEscPosService}
+				>{s.isPrinting ? 'Mengirim struk...' : 'Cetak Struk'}</button
+			>
+		{/if}
 		{#if !s.kiosk}
 			<button
 				type="button"

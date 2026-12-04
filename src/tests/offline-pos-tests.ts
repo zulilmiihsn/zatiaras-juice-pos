@@ -9,7 +9,9 @@ import {
 	selectSyncablePendings
 } from '../lib/utils/offlineQueue';
 import {
+	clearOfflineSessionSnapshot,
 	isOfflinePosPath,
+	markManagedCashierSession,
 	persistOfflineSessionSnapshot,
 	readOfflineSessionSnapshot
 } from '../lib/auth/offlineSession';
@@ -21,6 +23,11 @@ import {
 	parseQuoteResponse
 } from '../lib/utils/posCheckout';
 import type { CartItem } from '../lib/types/cart';
+import type { KioskPosSession } from '../lib/services/kioskPosSession';
+import {
+	readKioskOfflineSession,
+	rememberKioskOfflineSession
+} from '../lib/auth/kioskOfflineSession';
 
 class MemoryStorage {
 	private values = new Map<string, string>();
@@ -39,6 +46,66 @@ class MemoryStorage {
 }
 
 const now = Date.parse('2026-06-19T00:00:00.000Z');
+
+const device = new MemoryStorage();
+clearOfflineSessionSnapshot(device);
+device.setItem('selectedBranch', 'samarinda');
+markManagedCashierSession(device);
+const kiosk: KioskPosSession = {
+	scope: 'operasional',
+	branch: 'samarinda' as KioskPosSession['branch'],
+	userId: 'cashier-test',
+	username: 'Kasir Uji',
+	expiresAt: now + 60000,
+	catalogExpiresAt: now + 20000,
+	pinRequired: false,
+	shiftStatus: {
+		state: 'open',
+		id: 'shift-test',
+		openingCash: 0,
+		salesSummary: { cashSales: 0, nonCashSales: 0, expectedCash: 0, saleCount: 0 }
+	},
+	products: [
+		{
+			id: 'juice',
+			nama: 'Jus Uji',
+			harga: 10000,
+			hargaJumbo: null,
+			tipe: 'minuman',
+			gambar: '/img/192x192.png',
+			deskripsi: 'Menu uji',
+			category: null,
+			addOns: []
+		}
+	]
+};
+rememberKioskOfflineSession(kiosk, device, now);
+assert.deepEqual(readKioskOfflineSession(device, now), kiosk);
+assert.equal(
+	readKioskOfflineSession(device, now + 20000),
+	null,
+	'catalog expiry is enforced independently of the session'
+);
+rememberKioskOfflineSession({ ...kiosk, pairedWebSession: true }, device, now);
+assert.equal(
+	readKioskOfflineSession(device, now),
+	null,
+	'paired cookie cannot inherit a different web identity'
+);
+device.setItem('selectedBranch', 'berau');
+rememberKioskOfflineSession(kiosk, device, now);
+assert.equal(
+	readKioskOfflineSession(device, now),
+	null,
+	'branch selection cannot reuse a cached shift from another branch'
+);
+device.setItem('selectedBranch', 'samarinda');
+clearOfflineSessionSnapshot(device);
+assert.equal(
+	readKioskOfflineSession(device, now),
+	null,
+	'logout invalidates the snapshot even if browser storage still holds it'
+);
 
 const normalized = normalizePendingTransaction(
 	{

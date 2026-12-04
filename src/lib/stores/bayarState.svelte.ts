@@ -49,10 +49,12 @@ export function createBayarState() {
 	const kiosk = getKioskPos();
 	const cartStore = kiosk?.cart ?? posCart;
 	let pendingKiosk = $state(false);
+	let pendingKioskOffline = $state(false);
 	let cart = $state<CartItem[]>([]);
 	let customerName = $state('');
 	let paymentMethod = $state('');
 	let isOffline = $state(false);
+	const coordinatedOffline = $derived(Boolean(kiosk && (isOffline || kiosk.offline())));
 	let showCancelModal = $state(false);
 	let showCashModal = $state(false);
 	let isProcessingPayment = $state(false);
@@ -103,7 +105,7 @@ export function createBayarState() {
 	const formattedCashReceived = $derived(cashReceived ? formatRupiah(parseInt(cashReceived)) : '');
 	const canPay = $derived(
 		Boolean(
-			(!kiosk || !isOffline) &&
+			(!coordinatedOffline || (paymentMethod === 'tunai' && kiosk?.queueReady())) &&
 			paymentMethod &&
 			customerName.trim() &&
 			cart.length > 0 &&
@@ -161,15 +163,22 @@ export function createBayarState() {
 		}
 	}
 
+	function readPendingPayment() {
+		if (!kiosk) return;
+		try {
+			const pending = readPendingKioskPayment(kiosk.session);
+			pendingKiosk = pending !== null;
+			pendingKioskOffline = pending?.queuedAt !== undefined;
+		} catch {
+			pendingKiosk = true;
+			pendingKioskOffline = false;
+		}
+	}
+
 	function init() {
 		cart = [...cartStore.items];
 		if (kiosk) {
-			try {
-				pendingKiosk = readPendingKioskPayment(kiosk.session) !== null;
-			} catch {
-				notify('Penyimpanan pembayaran bermasalah. Jangan menerima pembayaran baru.', 'error');
-				pendingKiosk = true;
-			}
+			readPendingPayment();
 			return;
 		}
 		transactionId = crypto.randomUUID();
@@ -251,9 +260,12 @@ export function createBayarState() {
 
 	async function handleBayar() {
 		if (kiosk) {
-			if (isOffline || kiosk.session.shiftStatus.state !== 'open') {
+			if (
+				kiosk.session.shiftStatus.state !== 'open' ||
+				(coordinatedOffline && (paymentMethod !== 'tunai' || !kiosk.queueReady()))
+			) {
 				notify(
-					'Sambungkan internet dan pastikan toko sudah buka sebelum menerima pembayaran.',
+					'Pastikan toko buka dan HP siap menerima pembayaran tunai saat tanpa koneksi.',
 					'error'
 				);
 				return;
@@ -310,6 +322,10 @@ export function createBayarState() {
 	}
 	async function confirmQrisChecked() {
 		if (isProcessingPayment) return;
+		if (coordinatedOffline) {
+			notify('QRIS memerlukan koneksi. Jangan konfirmasi pembayaran QRIS saat offline.', 'error');
+			return;
+		}
 		if (!kiosk && (isOffline || !navigator.onLine)) {
 			if (!hasOfflinePriceTokens(cart, localStorage.getItem('pos_catalog_expires_at'))) {
 				showQrisWarning = false;
@@ -399,22 +415,22 @@ export function createBayarState() {
 				Number(cashReceived),
 				customerName,
 				clearCartStorage,
-				retryOnly
+				{ retryOnly, offline: coordinatedOffline, canQueue: kiosk.queueReady }
 			);
-			committedReceipt = result.receipt;
-			quotedTotal = result.receipt.total_amount;
-			nomorPesanan = result.orderNumber;
+			transactionQueuedOffline = result.queued;
+			committedReceipt = result.queued ? null : result.receipt;
+			quotedTotal = result.queued ? result.total : result.receipt.total_amount;
+			nomorPesanan = result.queued ? null : result.orderNumber;
 			paymentMethod = result.sale.payment;
-			customerName = result.receipt.customer_name ?? '';
-			cashReceived = String(result.receipt.cash_received);
+			customerName = result.queued
+				? result.sale.customerName
+				: (result.receipt.customer_name ?? '');
+			cashReceived = String(result.queued ? result.sale.cash : result.receipt.cash_received);
 			pendingKiosk = false;
+			pendingKioskOffline = false;
 			return true;
 		} catch (error) {
-			try {
-				pendingKiosk = readPendingKioskPayment(kiosk.session) !== null;
-			} catch {
-				pendingKiosk = true;
-			}
+			readPendingPayment();
 			notify(ErrorHandler.extractErrorMessage(error), 'error');
 			return false;
 		}
@@ -632,7 +648,7 @@ export function createBayarState() {
 		else handleKeypad(key);
 	}
 	function handleSetPaymentMethod(id: string) {
-		if (isOffline && id !== 'tunai' && id !== 'qris') {
+		if ((coordinatedOffline && id !== 'tunai') || (isOffline && id !== 'tunai' && id !== 'qris')) {
 			showErrorNotif('Metode pembayaran tidak tersedia saat offline.');
 			return;
 		}
@@ -664,6 +680,12 @@ export function createBayarState() {
 		get pendingKiosk() {
 			return pendingKiosk;
 		},
+		get pendingKioskOffline() {
+			return pendingKioskOffline;
+		},
+		get canQueueKiosk() {
+			return kiosk?.queueReady() ?? false;
+		},
 		retryKioskPayment,
 		get cart() {
 			return cart;
@@ -684,7 +706,7 @@ export function createBayarState() {
 			paymentMethod = v;
 		},
 		get isOffline() {
-			return isOffline;
+			return isOffline || coordinatedOffline;
 		},
 		set isOffline(v) {
 			isOffline = v;

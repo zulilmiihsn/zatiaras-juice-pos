@@ -109,6 +109,10 @@ export async function readKioskSession(
 		scope: 'operasional' as const,
 		shiftStatus: decodeKioskShift(data.shiftStatus) ?? { state: 'unknown' as const },
 		products: decodeKioskProducts(data.products),
+		catalogExpiresAt:
+			typeof data.catalogExpiresAt === 'number' && Number.isSafeInteger(data.catalogExpiresAt)
+				? data.catalogExpiresAt
+				: null,
 		pinRequired: data.pinRequired === true
 	};
 }

@@ -55,6 +55,12 @@ export function hasScopedCart(scopedKey: string): boolean {
 	return loadCartFromStorage(scopedKey).length > 0;
 }
 
+export function matchesStoredCart(scopedKey: string, items: CartItem[]) {
+	return (
+		items.length > 0 && JSON.stringify(loadCartFromStorage(scopedKey)) === JSON.stringify(items)
+	);
+}
+
 export function createPosCart(scopedKey?: string) {
 	let cart = $state<CartItem[]>(loadCartFromStorage(scopedKey));
 

@@ -9,7 +9,13 @@ export type KioskPosSession = NonNullable<Awaited<ReturnType<typeof readKioskSes
 
 const key = Symbol('kiosk-pos-session');
 
-type KioskPosContext = { session: KioskPosSession; cart: ReturnType<typeof createPosCart> };
+type KioskPosContext = {
+	session: KioskPosSession;
+	cart: ReturnType<typeof createPosCart>;
+	offline: () => boolean;
+	queueReady: () => boolean;
+	queued: () => { pending: number; review: { id: string; message: string }[] };
+};
 
 export function provideKioskPos(read: () => KioskPosContext | null) {
 	setContext(key, read);
@@ -43,6 +49,14 @@ export function kioskDisplayCatalog(rows: KioskPosSession['products']) {
 		};
 	});
 	return { products, categories: [...categories.values()], addOns: [...addOns.values()] };
+}
+
+export function isKioskTransportError(cause: unknown) {
+	return (
+		cause instanceof TypeError ||
+		(cause instanceof DOMException &&
+			(cause.name === 'TimeoutError' || cause.name === 'AbortError'))
+	);
 }
 
 export async function fetchKioskPos(): Promise<KioskPosSession | null> {

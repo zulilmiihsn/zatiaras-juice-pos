@@ -565,6 +565,12 @@ export function createPosPageState() {
 		pos,
 		cart,
 		kiosk: kiosk?.session,
+		get kioskOffline() {
+			return kiosk?.offline() ?? false;
+		},
+		get kioskQueue() {
+			return kiosk?.queued();
+		},
 		get pendingKioskPayment() {
 			return pendingKioskPayment;
 		},
