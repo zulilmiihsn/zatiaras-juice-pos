@@ -7,6 +7,7 @@ import { NetworkOnly, StaleWhileRevalidate } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import type { PrecacheEntry } from 'workbox-precaching';
 import type { OpsAlertPushMessage, OrderPushMessage } from './lib/types/orderNotifications';
+import { offlineSummaryPageForPath } from './lib/auth/offlineSession';
 import {
 	readNotificationContext,
 	consumeOrderNotificationPush,
@@ -53,9 +54,8 @@ registerRoute(
 			return await fetch(request);
 		} catch {
 			const fallback = new URL('/offline', url.origin);
-			if (url.pathname === '/') fallback.searchParams.set('view', 'beranda');
-			else if (url.pathname === '/laporan' || url.pathname === '/laporan/')
-				fallback.searchParams.set('view', 'laporan');
+			const view = offlineSummaryPageForPath(url.pathname);
+			if (view) fallback.searchParams.set('view', view);
 			return Response.redirect(fallback.href);
 		}
 	}

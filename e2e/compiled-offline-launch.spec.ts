@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { ownerUsernameForTest } from './helpers';
 
 test('compiled offline launch precaches cashier shells before visiting them', async ({
@@ -240,10 +240,22 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	await expect.poll(() => hasCopy('beranda')).toBe(true);
 	await page.goto('/laporan');
 	await expect.poll(() => hasCopy('laporan')).toBe(true);
+	const { promise: waiting, resolve: disconnectSessionCheck } = Promise.withResolvers<void>();
+	const check = async (route: Route) => {
+		await waiting;
+		await route.abort('internetdisconnected');
+	};
+	await page.route('**/api/session', check);
+	const sessionRead = page.waitForRequest((req) => new URL(req.url()).pathname === '/api/session');
 	await page.goto('/');
-	// Keep Beranda open at reconnect; the first POS visit is still offline.
+	await sessionRead;
+	// Drop connectivity during auth validation and keep this Beranda tab open for replay.
 	disconnected = true;
 	await context.setOffline(true);
+	disconnectSessionCheck();
+	await expect(page.getByRole('main', { name: 'Beranda offline' })).toBeVisible();
+	await expect(page).toHaveURL(/\/$/);
+	await page.unroute('**/api/session', check);
 	const reopened = await context.newPage();
 	await reopened.setViewportSize({ width: 390, height: 844 });
 	await reopened.goto('/pos');

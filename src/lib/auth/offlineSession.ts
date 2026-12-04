@@ -89,6 +89,12 @@ export function isOfflinePosPath(pathname: string): boolean {
 	return pathname === '/pos' || pathname.startsWith('/pos/');
 }
 
+export function offlineSummaryPageForPath(pathname: string) {
+	if (pathname === '/') return 'beranda';
+	if (pathname === '/laporan' || pathname === '/laporan/') return 'laporan';
+	return null;
+}
+
 export function isOfflineAntreanPath(pathname: string): boolean {
 	return pathname === '/antrean' || pathname.startsWith('/antrean/');
 }

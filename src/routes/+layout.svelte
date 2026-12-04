@@ -35,6 +35,7 @@
 	import { orderNotifications } from '$lib/stores/orderNotificationState.svelte';
 	import { startKioskContinuity } from '$lib/services/kioskOfflineReadiness';
 	import OfflineSummaryView from '$lib/components/shared/OfflineSummaryView.svelte';
+	import { offlineSummaryPageForPath } from '$lib/auth/offlineSession';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -165,13 +166,7 @@
 	const pinIdentity = $derived(pinAccessIdentity());
 	const pagePath = $derived(page.url.pathname);
 	const offlineSummaryView = $derived(
-		layoutSt.isOffline
-			? pagePath === '/'
-				? 'beranda'
-				: pagePath === '/laporan'
-					? 'laporan'
-					: null
-			: null
+		layoutSt.isOffline ? offlineSummaryPageForPath(pagePath) : null
 	);
 
 	$effect(() => {
@@ -278,6 +273,7 @@
 		return untrack(() => orderNotifications.start());
 	});
 
+	onMount(layoutSt.trackConnection);
 	onMount(startKioskContinuity);
 
 	onMount(async () => {

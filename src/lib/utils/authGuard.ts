@@ -8,6 +8,7 @@ import {
 	getOfflineSessionRevision,
 	isOfflineAntreanPath,
 	isOfflinePosPath,
+	offlineSummaryPageForPath,
 	persistOfflineSessionSnapshot,
 	readOfflineSessionSnapshot
 } from '$lib/auth/offlineSession';
@@ -41,7 +42,10 @@ class AuthGuard {
 		const isPos = isOfflinePosPath(path);
 		const isAntrean = isOfflineAntreanPath(path);
 		if (!isPos && !isAntrean) {
-			goto('/offline');
+			const view = offlineSummaryPageForPath(path);
+			// The mounted layout switches these pages to a read-only view on disconnection.
+			// Never treat an offline summary as authenticated access to the regular page.
+			if (!view || navigator.onLine) goto(view ? `/offline?view=${view}` : '/offline');
 			return false;
 		}
 		const snapshot = readOfflineSessionSnapshot();

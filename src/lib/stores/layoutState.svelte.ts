@@ -158,18 +158,26 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 		});
 	}
 
+	function trackConnection() {
+		const refresh = () => {
+			isOffline = !navigator.onLine;
+		};
+		window.addEventListener('offline', refresh);
+		window.addEventListener('online', refresh);
+		refresh();
+		return () => {
+			window.removeEventListener('offline', refresh);
+			window.removeEventListener('online', refresh);
+		};
+	}
+
 	function setupWindowListeners() {
 		for (const disposeListener of windowListenerDisposers) disposeListener();
 		windowListenerDisposers = [];
 
-		isOffline = !navigator.onLine;
 		updatePending();
 		schedulePrivatePrefetch();
-		const onOffline = () => {
-			isOffline = true;
-		};
 		const onOnline = () => {
-			isOffline = false;
 			updatePending();
 			schedulePrivatePrefetch();
 		};
@@ -187,7 +195,6 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 			isPendingSyncing = false;
 			void updatePending();
 		};
-		window.addEventListener('offline', onOffline);
 		window.addEventListener('online', onOnline);
 		window.addEventListener('storage', onStorage);
 		window.addEventListener('pending-synced', onPendingSynced);
@@ -195,7 +202,6 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 		window.addEventListener('pending-sync-result', onPendingSyncResult);
 		window.addEventListener('pending-changed', updatePending);
 		windowListenerDisposers.push(
-			() => window.removeEventListener('offline', onOffline),
 			() => window.removeEventListener('online', onOnline),
 			() => window.removeEventListener('storage', onStorage),
 			() => window.removeEventListener('pending-synced', onPendingSynced),
@@ -246,6 +252,7 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 			pwaRegistration = null;
 		},
 		setupPwa,
+		trackConnection,
 		setupWindowListeners,
 		schedulePrivatePrefetch,
 		updatePending,
