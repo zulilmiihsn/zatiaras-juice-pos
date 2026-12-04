@@ -26,8 +26,8 @@ overrides:
   postcss-selector-parser@<7.1.6: 7.1.6
   # source-map-js dinaikkan (GHSA-68fv-2mgg-jv7q event-loop DoS via postcss/vite build).
   source-map-js@<1.2.2: 1.2.2
-  # dompurify dinaikkan (GHSA-p98j-92pf-mc4p + GHSA-6688-9rhm-gjv2, via jspdf client-side).
-  dompurify@<3.4.17: 3.4.17
+  # Batas aman DOMPurify yang dipakai jsPDF di browser (GHSA-hrxw-jjj6-2g2j).
+  dompurify@<3.5.0: 3.5.0
   serialize-javascript@<7.0.5: 7.0.5
   # devalue dinaikkan ke 5.9.4 (GHSA-j22f-vq7h-c4qm + GHSA-mcm9-63f2-9j32 +
   # GHSA-x5rw-q4pp-hg5g, gate audit CI). Tetap lini v5 sesuai svelte 5.
