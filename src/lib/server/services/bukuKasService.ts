@@ -4,7 +4,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { toCursorPage } from '$lib/server/dataPagination';
-import { sanitizeUpdatePayload } from '$lib/server/resourceRouteHelpers';
+import { sanitizeUpdatePayload } from '$lib/server/payloadFields';
 import { containsPosLedger, POS_LEDGER_ROUTE_MESSAGE } from '$lib/server/ledgerPolicy';
 import {
 	validateManualLedgerRows,
@@ -12,7 +12,7 @@ import {
 	validateExpectedLedgerRevision
 } from '$lib/server/ledgerValidation';
 import { newMutationToken, batchClaimChanges } from '$lib/server/ledgerCas';
-import { error as kitError } from '@sveltejs/kit';
+import { DomainError } from '$lib/server/domainError';
 import { rentangHariWitaUtc } from '$lib/utils/dateTime';
 
 export type Database = ReturnType<typeof getDb>;
@@ -121,7 +121,7 @@ export async function insertBukuKasRows(
 	platform: App.Platform | undefined,
 	rows: Array<Record<string, unknown>>
 ) {
-	if (containsPosLedger(rows)) throw kitError(409, POS_LEDGER_ROUTE_MESSAGE);
+	if (containsPosLedger(rows)) throw new DomainError(409, POS_LEDGER_ROUTE_MESSAGE);
 	for (const row of rows) {
 		for (const k of ['revision', 'mutation_token']) delete (row as Record<string, unknown>)[k];
 	}
@@ -129,37 +129,28 @@ export async function insertBukuKasRows(
 	// Validasi seluruh batch sebelum tulis apa pun: satu baris invalid
 	// menolak seluruh batch tanpa mutasi. Tanpa fallback 0.
 	const validRows = validateManualLedgerRows(rows);
+	if (new Set(validRows.map((row) => row.id)).size !== validRows.length)
+		throw new DomainError(409, 'ID catatan kas tidak boleh berulang dalam satu pengiriman.');
 
-	// Dedup by id
-	const newRows: Array<Record<string, unknown>> = [];
-	for (const row of validRows) {
-		const existing = await rawDb
-			.prepare('SELECT id FROM buku_kas WHERE cabang_id = ? AND id = ? LIMIT 1')
-			.bind(branch, String(row.id))
-			.first();
-		if (!existing) newRows.push(row);
-	}
-	if (newRows.length === 0) {
-		return { ok: true, data: validRows, duplicate: true };
-	}
+	// Let the unique index arbitrate simultaneous retries; other constraints still reject the batch.
+	const inserted = await db
+		.insert(bukuKas)
+		.values(
+			(validRows as (typeof bukuKas.$inferInsert)[]).map((row) => ({ ...row, cabang_id: branch }))
+		)
+		.onConflictDoNothing({ target: [bukuKas.cabang_id, bukuKas.id] })
+		.returning({ id: bukuKas.id, transaction_id: bukuKas.transaction_id });
+	const first = inserted[0];
+	if (!first) return { ok: true, data: validRows, duplicate: true };
 
-	await db.insert(bukuKas).values(newRows as (typeof bukuKas.$inferInsert)[]);
 	await publish(platform, branch, 'buku_kas', 'insert', {
-		id: newRows[0]?.id as string | undefined,
-		transaction_id: newRows[0]?.transaction_id as string | undefined
+		id: first.id,
+		transaction_id: first.transaction_id ?? undefined
 	});
-	await auditDataChange(
-		rawDb,
-		branch,
-		session,
-		'buku_kas',
-		'insert',
-		newRows[0]?.id as string | number | null | undefined,
-		{
-			count: newRows.length,
-			transaction_id: newRows[0]?.transaction_id
-		}
-	);
+	await auditDataChange(rawDb, branch, session, 'buku_kas', 'insert', first.id, {
+		count: inserted.length,
+		transaction_id: first.transaction_id
+	});
 	return { ok: true, data: validRows };
 }
 
@@ -191,17 +182,17 @@ export async function updateBukuKasRow(
 		metode_bayar?: string;
 		revision?: number | null;
 	} | null;
-	if (!existing) throw kitError(404, 'Entri buku kas tidak ditemukan');
+	if (!existing) throw new DomainError(404, 'Entri buku kas tidak ditemukan');
 
 	const isPos = String(existing.sumber || '').toLowerCase() === 'pos';
 	const payloadKeys = Object.keys(payload).filter((k) => k !== 'updated_at');
 	const isOnlyUpdatingPaymentMethod = payloadKeys.length === 1 && payloadKeys[0] === 'metode_bayar';
 
 	if (isPos && !isOnlyUpdatingPaymentMethod) {
-		throw kitError(409, POS_LEDGER_ROUTE_MESSAGE);
+		throw new DomainError(409, POS_LEDGER_ROUTE_MESSAGE);
 	}
 	if (containsPosLedger([payload])) {
-		throw kitError(409, POS_LEDGER_ROUTE_MESSAGE);
+		throw new DomainError(409, POS_LEDGER_ROUTE_MESSAGE);
 	}
 
 	if (isPos && isOnlyUpdatingPaymentMethod) {
@@ -218,7 +209,8 @@ export async function updateBukuKasRow(
 				)
 				.bind(branch, existing.transaction_id)
 				.first()) as { n?: number } | null;
-			if (Number(siblings?.n ?? 1) > 1) throw kitError(409, 'Transaksi legacy tidak konsisten');
+			if (Number(siblings?.n ?? 1) > 1)
+				throw new DomainError(409, 'Transaksi legacy tidak konsisten');
 		}
 		const expectedRevision = Number(existing.revision ?? 0);
 		const mutationToken = newMutationToken();
@@ -324,7 +316,7 @@ export async function updateBukuKasRow(
 			const currentMethod =
 				String(reread?.metode_bayar || '').toLowerCase() === 'tunai' ? 'tunai' : 'non-tunai';
 			if (reread && currentMethod === newMethod) return { ok: true, duplicate: true };
-			throw kitError(409, 'Transaksi berubah bersamaan. Muat ulang lalu coba lagi.');
+			throw new DomainError(409, 'Transaksi berubah bersamaan. Muat ulang lalu coba lagi.');
 		}
 
 		await publish(platform, branch, 'buku_kas', 'update', {
@@ -369,7 +361,7 @@ export async function updateBukuKasRow(
 		)
 		.returning({ id: bukuKas.id });
 	if (updated.length !== 1)
-		throw kitError(409, 'Transaksi berubah bersamaan. Muat ulang lalu coba lagi.');
+		throw new DomainError(409, 'Transaksi berubah bersamaan. Muat ulang lalu coba lagi.');
 	await publish(platform, branch, 'buku_kas', 'update', { id });
 	await auditDataChange(rawDb, branch, session, 'buku_kas', 'update', id, {
 		fields: Object.keys(payload)
@@ -392,8 +384,8 @@ export async function deleteBukuKasRow(
 		.prepare('SELECT id, sumber FROM buku_kas WHERE cabang_id = ? AND id = ? LIMIT 1')
 		.bind(branch, String(id))
 		.first()) as { id: string; sumber?: string } | null;
-	if (!existing) throw kitError(404, 'Entri buku kas tidak ditemukan');
-	if (containsPosLedger([existing])) throw kitError(409, POS_LEDGER_ROUTE_MESSAGE);
+	if (!existing) throw new DomainError(404, 'Entri buku kas tidak ditemukan');
+	if (containsPosLedger([existing])) throw new DomainError(409, POS_LEDGER_ROUTE_MESSAGE);
 
 	await db.delete(bukuKas).where(and(eq(bukuKas.cabang_id, branch), eq(bukuKas.id, String(id))));
 	await publish(platform, branch, 'buku_kas', 'delete', { id });
@@ -418,8 +410,8 @@ export async function deleteBukuKasByTransaction(
 			.bind(branch, transactionId)
 			.all()
 	).results || []) as Array<{ id: string; sumber?: string }>;
-	if (existing.length === 0) throw kitError(404, 'Entri buku kas tidak ditemukan');
-	if (containsPosLedger(existing)) throw kitError(409, POS_LEDGER_ROUTE_MESSAGE);
+	if (existing.length === 0) throw new DomainError(404, 'Entri buku kas tidak ditemukan');
+	if (containsPosLedger(existing)) throw new DomainError(409, POS_LEDGER_ROUTE_MESSAGE);
 
 	await db
 		.delete(bukuKas)
@@ -444,12 +436,12 @@ export async function getOrderHistoryForBranch(
 ) {
 	const rentang = filter.rentang ?? 'hari-ini';
 	if (rentang !== 'hari-ini' && rentang !== '7-hari')
-		throw kitError(400, 'Rentang riwayat pesanan tidak valid');
+		throw new DomainError(400, 'Rentang riwayat pesanan tidak valid');
 	const metode = filter.metode || null;
 	if (metode && !['tunai', 'qris', 'non-tunai'].includes(metode))
-		throw kitError(400, 'Metode pembayaran tidak valid');
+		throw new DomainError(400, 'Metode pembayaran tidak valid');
 	const search = filter.search?.trim() || null;
-	if (search && search.length > 200) throw kitError(400, 'Pencarian maksimal 200 karakter');
+	if (search && search.length > 200) throw new DomainError(400, 'Pencarian maksimal 200 karakter');
 	const { startUtc, endUtc } = rentangHariWitaUtc(rentang === '7-hari' ? 7 : 1);
 	const result = await getBukuKasListForBranch(
 		platform,

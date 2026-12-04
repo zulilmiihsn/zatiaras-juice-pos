@@ -171,6 +171,47 @@ test('cashier shares one PIN across pages and store actions for a fixed 60 secon
 	await expect(locked).toBeVisible();
 });
 
+test('the shift modal waits for the latest status when a dashboard refresh overlaps', async ({
+	page
+}) => {
+	await mockSettingsSession(page);
+	await page.route('**/api/sesi-toko?control=1*', (route) =>
+		route.fulfill({ json: { source: 'd1' } })
+	);
+	await page.goto('/');
+	const open = page.getByRole('button', { name: /Kios Tutup/ });
+	await expect(open).toBeVisible();
+	let reads = 0;
+	const actionStarted = Promise.withResolvers<void>();
+	const releaseAction = Promise.withResolvers<void>();
+	await page.route('**/api/sesi-toko?*is_active=true*', async (route) => {
+		if (++reads === 1) {
+			actionStarted.resolve();
+			await releaseAction.promise;
+		}
+		await route.fulfill({ json: [] });
+	});
+	try {
+		await open.click();
+		await actionStarted.promise;
+		const refreshed = page.waitForResponse(
+			(response) =>
+				new URL(response.url()).pathname === '/api/sesi-toko' &&
+				new URL(response.url()).searchParams.get('is_active') === 'true'
+		);
+		await page.evaluate(async () => {
+			const busPath = '/src/lib/utils/refreshBus.ts';
+			const { refreshBus } = await import(/* @vite-ignore */ busPath);
+			refreshBus.emit('dashboard');
+		});
+		await refreshed;
+		expect(reads).toBe(2);
+	} finally {
+		releaseAction.resolve();
+	}
+	await expect(page.locator('#modal-kas-input')).toBeVisible();
+});
+
 test('cashier unlocks with a correct PIN when the device clock runs ahead of the server', async ({
 	page
 }) => {
@@ -944,6 +985,10 @@ async function mockSettingsSession(
 		if (request.method() !== 'GET') {
 			writes.push({ method: request.method(), url: request.url(), body: request.postDataJSON() });
 			await route.fulfill({ json: { ok: true } });
+			return;
+		}
+		if (path === '/api/pos/kiosk') {
+			await route.fulfill({ status: 401, json: { message: 'Sesi kasir diperlukan.' } });
 			return;
 		}
 		const data =

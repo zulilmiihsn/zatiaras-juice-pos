@@ -12,6 +12,10 @@
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
 	import { userRole } from '$lib/stores/userRole.svelte';
+	import CashierMaintenance from '$lib/components/pengaturan/CashierMaintenance.svelte';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
 
 	onMount(() => {
 		if (!isOwnerRole(userRole.value)) {
@@ -32,7 +36,7 @@
 	</PageHeader>
 
 	<!-- Main Container -->
-	<div class="relative z-20 mx-auto -mt-6 flex w-full max-w-5xl flex-1 flex-col px-4 md:px-6">
+	<div class="relative z-20 mx-auto -mt-6 flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 md:px-6">
 		<div class="grid w-full grid-cols-2 gap-3.5 md:grid-cols-3 md:gap-5">
 			<!-- 1. Manajemen Menu -->
 			<a
@@ -103,10 +107,7 @@
 			</a>
 
 			<!-- 4. Ganti Keamanan -->
-			<a
-				href="/pengaturan/pemilik/gantikeamanan"
-				class="soft-float-card group flex flex-col justify-between p-5 text-left transition-all duration-200 hover:shadow-lg active:scale-[0.98] md:p-6"
-			>
+			<a href="/pengaturan/pemilik/gantikeamanan" class="soft-float-card group owner-menu-card">
 				<div>
 					<div
 						class="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 shadow-2xs transition-transform group-hover:scale-105 md:h-12 md:w-12"
@@ -124,10 +125,7 @@
 			</a>
 
 			<!-- 5. Riwayat Transaksi -->
-			<a
-				href="/pengaturan/pemilik/riwayat"
-				class="soft-float-card group flex flex-col justify-between p-5 text-left transition-all duration-200 hover:shadow-lg active:scale-[0.98] md:p-6"
-			>
+			<a href="/pengaturan/pemilik/riwayat" class="soft-float-card group owner-menu-card">
 				<div>
 					<div
 						class="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 shadow-2xs transition-transform group-hover:scale-105 md:h-12 md:w-12"
@@ -145,10 +143,7 @@
 			</a>
 
 			<!-- 6. Arsip Data -->
-			<a
-				href="/pengaturan/pemilik/arsip"
-				class="soft-float-card group flex flex-col justify-between p-5 text-left transition-all duration-200 hover:shadow-lg active:scale-[0.98] md:p-6"
-			>
+			<a href="/pengaturan/pemilik/arsip" class="soft-float-card group owner-menu-card">
 				<div>
 					<div
 						class="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 shadow-2xs transition-transform group-hover:scale-105 md:h-12 md:w-12"
@@ -165,5 +160,10 @@
 				</div>
 			</a>
 		</div>
+		{#if data.kioskBranch}
+			{#key data.kioskBranch}
+				<CashierMaintenance kioskPilot={data.kioskPilot} kioskBranch={data.kioskBranch} />
+			{/key}
+		{/if}
 	</div>
 </div>

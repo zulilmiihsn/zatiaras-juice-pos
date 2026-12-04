@@ -6,6 +6,7 @@
 		modalAwal,
 		sesiKasSummary,
 		tokoAktifLocal,
+		coordinated = false,
 		onOpenToko
 	}: {
 		modalAwal: number | null;
@@ -18,6 +19,7 @@
 			uangKasir: number;
 		};
 		tokoAktifLocal: boolean;
+		coordinated?: boolean;
 		onOpenToko: () => void;
 	} = $props();
 </script>
@@ -62,10 +64,17 @@
 			</div>
 		{/if}
 		<div class="mt-3 flex items-center justify-between border-t border-slate-200/60 pt-2.5">
-			<span class="text-xs font-bold text-slate-900">Total Uang di Laci</span>
+			<span class="text-xs font-bold text-slate-900"
+				>{coordinated ? 'Estimasi kas kios' : 'Total Uang di Laci'}</span
+			>
 			<span class="text-base font-extrabold text-pink-700 sm:text-lg">
 				Rp {formatRupiah(sesiKasSummary.uangKasir)}
 			</span>
 		</div>
+		{#if coordinated && tokoAktifLocal}
+			<p class="mt-2 text-xs text-slate-500">
+				Modal awal + penjualan tunai kios. Mutasi kas manual belum termasuk.
+			</p>
+		{/if}
 	</div>
 </div>

@@ -1,12 +1,6 @@
 /**
- * 🏪 STORE & SESSION TYPE DEFINITIONS
- *
- * Tipe-tipe untuk state management dan session toko.
+ * Definisi tipe state management dan sesi toko.
  */
-
-// ============================================================================
-// 🏬 TOKO SESSION
-// ============================================================================
 
 /**
  * Representasi sesi toko aktif dari tabel `sesi_toko`.
@@ -19,3 +13,24 @@ export interface TokoSession {
 	waktu_tutup?: string;
 	is_active: boolean;
 }
+
+export interface KioskShiftControl {
+	source: 'kiosk';
+	cashierIdentity?: { branch: string; userId: string };
+	pinRequired: boolean;
+	shift:
+		| { state: 'closed' | 'uninitialized' | 'policy-blocked' }
+		| {
+				state: 'open';
+				id: string;
+				openingCash: number;
+				salesSummary: {
+					cashSales: number;
+					nonCashSales: number;
+					expectedCash: number;
+					saleCount: number;
+				};
+		  };
+}
+
+export type StoreShiftControl = { source: 'd1' } | KioskShiftControl;

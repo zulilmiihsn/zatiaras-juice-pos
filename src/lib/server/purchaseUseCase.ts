@@ -12,7 +12,6 @@
 import { createHash } from 'node:crypto';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from './branchResolver';
-import { getRawDb } from './dataApiHelpers';
 import { calculateEffectiveUnitCost } from '$lib/utils/ingredientCost';
 import { convertToBaseUnit } from '$lib/utils/unitConversion';
 import {
@@ -22,15 +21,15 @@ import {
 	LedgerValidationError
 } from './ledgerValidation';
 import { decodeDecimalNumber } from '$lib/utils/currency';
-import { loadStockPolicy } from './stockPolicy';
-import { auditDataChange, publish } from './dataApiHelpers';
+import { loadStockPolicy } from './stock/stockPolicy';
+import { publish } from './dataApiHelpers';
+import { appendAuditLog, auditIntentStatement } from './auditLog';
+import { DomainError } from './domainError';
 
-export class PurchaseUseCaseError extends Error {
-	readonly status: number;
+export class PurchaseUseCaseError extends DomainError {
 	constructor(status: number, message: string) {
-		super(message);
+		super(status, message);
 		this.name = 'PurchaseUseCaseError';
-		this.status = status;
 	}
 }
 
@@ -63,9 +62,10 @@ export interface PurchaseInput {
 	hpp?: PurchaseHppInput | null;
 }
 
-interface PurchaseResult {
+export interface PurchaseResult {
 	ok: true;
 	duplicate: boolean;
+	pending_sync?: boolean;
 	mutasi_id: string;
 	bahan_id: string;
 	delta_jumlah: number;
@@ -206,13 +206,7 @@ function replayPurchase(row: ExistingPurchase, fingerprint: string): PurchaseRes
 	};
 }
 
-export async function executePurchase(
-	rawDb: D1Database,
-	branch: BranchContext,
-	session: SessionUser,
-	platform: App.Platform | undefined,
-	input: PurchaseInput
-): Promise<PurchaseResult> {
+export function parsePurchaseCommand(branch: BranchContext, input: PurchaseInput) {
 	const operationKey = typeof input.operation_key === 'string' ? input.operation_key.trim() : '';
 	if (operationKey.length < 8) fail(400, 'operation_key tidak valid');
 	const intent = normalizeIntent(input);
@@ -220,8 +214,29 @@ export async function executePurchase(
 	const fingerprint = createHash('sha256')
 		.update(JSON.stringify({ version: 1, branch, ...intent }))
 		.digest('hex');
-	const done = await findExistingByKey(rawDb, branch, operationKey);
-	if (done) return replayPurchase(done, fingerprint);
+	return { operationKey, fingerprint, intent };
+}
+
+type PurchaseCommand = ReturnType<typeof parsePurchaseCommand>;
+type PurchaseIdentity = Pick<PurchaseCommand, 'operationKey' | 'fingerprint'>;
+export type PurchaseActor = Pick<NonNullable<SessionUser>, 'userId' | 'username' | 'role'>;
+
+export async function readCommittedPurchase(
+	db: D1Database,
+	branch: BranchContext,
+	purchase: PurchaseIdentity
+) {
+	const saved = await findExistingByKey(db, branch, purchase.operationKey);
+	return saved ? replayPurchase(saved, purchase.fingerprint) : null;
+}
+
+export async function preparePurchase(
+	rawDb: D1Database,
+	branch: BranchContext,
+	{ operationKey, fingerprint, intent }: PurchaseCommand,
+	actor: PurchaseActor | null,
+	coordinated = false
+) {
 	const bahanId = intent.bahan_id;
 
 	const bahan = (await rawDb
@@ -235,8 +250,7 @@ export async function executePurchase(
 
 	// Kebijakan stok: mode ignored menolak mutasi manual (alur rekonsiliasi),
 	// sama seperti POST /api/bahan-mutasi. Bukan bypass.
-	const policy = await loadStockPolicy(rawDb, branch);
-	if (policy.mode === 'ignored') {
+	if (!coordinated && (await loadStockPolicy(rawDb, branch)).mode === 'ignored') {
 		fail(409, 'Mutasi stok manual dijeda. Gunakan alur rekonsiliasi untuk menyesuaikan stok.');
 	}
 
@@ -319,29 +333,67 @@ export async function executePurchase(
 
 	const now = new Date().toISOString();
 	const mutasiId = crypto.randomUUID();
+
+	return {
+		operationKey,
+		fingerprint,
+		bahanId,
+		delta,
+		catatan,
+		kasRow,
+		hppUpdate,
+		now,
+		mutasiId,
+		actor
+	};
+}
+
+export type PreparedPurchase = Awaited<ReturnType<typeof preparePurchase>>;
+export interface PurchaseInventoryProjection {
+	before: number;
+	after: number;
+}
+
+export async function commitPreparedPurchase(
+	rawDb: D1Database,
+	branch: BranchContext,
+	platform: App.Platform | undefined,
+	plan: PreparedPurchase,
+	projection?: PurchaseInventoryProjection
+): Promise<PurchaseResult> {
+	const {
+		operationKey,
+		fingerprint,
+		bahanId,
+		delta,
+		catatan,
+		kasRow,
+		hppUpdate,
+		now,
+		mutasiId,
+		actor
+	} = plan;
+	const prior = await readCommittedPurchase(rawDb, branch, plan);
+	if (prior) return prior;
+	// Compare the ordered coordinator balance before applying a projection. The column's
+	// NOT NULL constraint aborts the entire batch on a mismatch, including kas and HPP.
+	const stockExpression = projection
+		? `CASE WHEN ABS(stok_saat_ini - ?) <= 0.0000001 AND NOT EXISTS (
+			SELECT 1 FROM stock_policy WHERE cabang_id = ? AND mode <> 'tracked'
+		) THEN ? ELSE NULL END`
+		: 'COALESCE(stok_saat_ini, 0) + ?';
+	const stockBindings = projection ? [projection.before, branch, projection.after] : [delta];
+	const hppColumns = hppUpdate
+		? ', jumlah_beli_terakhir = ?, biaya_beli_terakhir = ?, biaya_per_satuan = ?'
+		: '';
+	const hppBindings = hppUpdate ? [hppUpdate.jumlah, hppUpdate.biaya, hppUpdate.satuan] : [];
 	const statements = [
-		hppUpdate
-			? rawDb
-					.prepare(
-						`UPDATE bahan SET stok_saat_ini = COALESCE(stok_saat_ini, 0) + ?,
-						 jumlah_beli_terakhir = ?, biaya_beli_terakhir = ?, biaya_per_satuan = ?,
-						 updated_at = ? WHERE cabang_id = ? AND id = ?`
-					)
-					.bind(
-						delta,
-						hppUpdate.jumlah,
-						hppUpdate.biaya,
-						hppUpdate.satuan,
-						now,
-						branch as string,
-						bahanId as string
-					)
-			: rawDb
-					.prepare(
-						`UPDATE bahan SET stok_saat_ini = COALESCE(stok_saat_ini, 0) + ?, updated_at = ?
-						 WHERE cabang_id = ? AND id = ?`
-					)
-					.bind(delta, now, branch as string, bahanId as string),
+		rawDb
+			.prepare(
+				`UPDATE bahan SET stok_saat_ini = ${stockExpression}${hppColumns}, updated_at = ?
+			 WHERE cabang_id = ? AND id = ?`
+			)
+			.bind(...stockBindings, ...hppBindings, now, branch, bahanId),
 		rawDb
 			.prepare(
 				`INSERT INTO bahan_mutasi (
@@ -362,7 +414,7 @@ export async function executePurchase(
 				bahanId as string,
 				kasRow ? String(kasRow.id) : null,
 				catatan,
-				(session?.username as string) || (session?.userId as string) || null,
+				actor?.username || actor?.userId || null,
 				operationKey,
 				fingerprint,
 				now
@@ -394,6 +446,26 @@ export async function executePurchase(
 		);
 	}
 
+	const audit = {
+		action: 'bahan_mutasi.purchase',
+		entityType: 'bahan_mutasi',
+		entityId: mutasiId,
+		session: actor,
+		metadata: { bahan_id: bahanId, delta_jumlah: delta, kas_id: kasRow ? String(kasRow.id) : null }
+	};
+	if (projection) {
+		statements.unshift(
+			rawDb
+				.prepare('INSERT INTO kiosk_inventory_projection_permit (cabang_id) VALUES (?)')
+				.bind(branch)
+		);
+		statements.push(
+			auditIntentStatement(rawDb, branch, audit, `purchase:${branch}:${mutasiId}`, now),
+			rawDb
+				.prepare('DELETE FROM kiosk_inventory_projection_permit WHERE cabang_id = ?')
+				.bind(branch)
+		);
+	}
 	try {
 		await rawDb.batch(statements);
 	} catch (error) {
@@ -418,11 +490,7 @@ export async function executePurchase(
 			id: String(kasRow.id)
 		});
 	}
-	await auditDataChange(rawDb, branch as string, session, 'bahan_mutasi', 'purchase', mutasiId, {
-		bahan_id: bahanId,
-		delta_jumlah: delta,
-		kas_id: kasRow ? String(kasRow.id) : null
-	});
+	if (!projection) await appendAuditLog(rawDb, branch, audit);
 
 	return {
 		ok: true,
@@ -435,13 +503,19 @@ export async function executePurchase(
 	};
 }
 
-// KENAPA: route HTTP hanya boleh auth + parse + respons; resolusi DB milik
-// boundary server agar route tidak masuk allowlist import DB langsung.
-export function executePurchaseForBranch(
-	platform: App.Platform | undefined,
+export async function executePurchase(
+	rawDb: D1Database,
 	branch: BranchContext,
 	session: SessionUser,
+	platform: App.Platform | undefined,
 	input: PurchaseInput
 ): Promise<PurchaseResult> {
-	return executePurchase(getRawDb(platform, branch), branch, session, platform, input);
+	const command = parsePurchaseCommand(branch, input);
+	const prior = await readCommittedPurchase(rawDb, branch, command);
+	if (prior) return prior;
+	const actor = session
+		? { userId: session.userId, username: session.username, role: session.role }
+		: null;
+	const plan = await preparePurchase(rawDb, branch, command, actor);
+	return commitPreparedPurchase(rawDb, branch, platform, plan);
 }

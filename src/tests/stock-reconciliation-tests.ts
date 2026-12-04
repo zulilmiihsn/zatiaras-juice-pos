@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { D1Database } from '@cloudflare/workers-types';
 import { branchContext } from '../lib/server/branchResolver';
-import { loadStockPolicy, writeStockPolicy } from '../lib/server/stockPolicy';
+import { loadStockPolicy, writeStockPolicy } from '../lib/server/stock/stockPolicy';
 import {
 	cancelStockReconciliation,
 	createStockReconciliation,
@@ -9,7 +9,7 @@ import {
 	loadStockReconciliation,
 	StockReconciliationError,
 	updateStockReconciliationCounts
-} from '../lib/server/stockReconciliation';
+} from '../lib/server/stock/stockReconciliation';
 import { isCsrfProtectedRequest } from '../lib/server/csrfPolicy';
 import { POST as CREATE } from '../routes/api/pengaturan/stok/reconciliation/+server';
 import { GET as ACTIVE } from '../routes/api/pengaturan/stok/reconciliation/active/+server';
@@ -199,6 +199,34 @@ try {
 		8.125,
 		'bahan count is normalized to four decimals'
 	);
+
+	const countsRaceDb = {
+		prepare: db.prepare.bind(db),
+		async batch(statements: Parameters<D1Database['batch']>[0]) {
+			await db
+				.prepare(
+					`UPDATE stock_reconciliation_items SET counted_quantity = counted_quantity + 1
+				WHERE cabang_id = ? AND job_id = ? AND entity_type = 'produk' AND entity_id = 'p-tracked'`
+				)
+				.bind(samarinda, firstJob.id)
+				.run();
+			return db.batch(statements);
+		}
+	} as D1Database;
+	await expectReconciliationStatus(
+		() =>
+			finalizeStockReconciliation(
+				countsRaceDb,
+				samarinda,
+				firstJob.id,
+				1,
+				owner,
+				'2026-09-24T03:00:00.000Z'
+			),
+		409
+	);
+	assert.equal((await loadStockReconciliation(db, samarinda, firstJob.id)).status, 'ready');
+	assert.equal((await loadStockPolicy(db, samarinda)).mode, 'ignored');
 
 	let raced = false;
 	const raceDb = {

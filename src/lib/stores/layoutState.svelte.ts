@@ -12,10 +12,10 @@ import {
 } from '$lib/utils/offline';
 import type { PendingTransaction } from '$lib/utils/offlineQueue';
 import type { Workbox } from 'workbox-window';
-import { createToastManager } from '$lib/utils/ui';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { createPwaUpdater, startPwaUpdateChecks, type PwaUpdateState } from '$lib/utils/pwaUpdater';
 
-export function createLayoutState() {
+export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 	// ── Offline / pending sync ────────────────────────────────────────────────
 	let hasPrefetchedMenu = false;
 	let hasPrefetchedOwnerInsights = false;
@@ -24,7 +24,6 @@ export function createLayoutState() {
 	let pendingFailedCount = $state(0);
 	let pendingTransactions = $state<PendingTransaction[]>([]);
 	let isPendingSyncing = $state(false);
-	const toastManager = createToastManager();
 	let pwaWorkbox: Workbox | null = null;
 	let pwaRegistration: ServiceWorkerRegistration | null = null;
 	let stopPwaUpdateChecks: (() => void) | null = null;
@@ -92,7 +91,11 @@ export function createLayoutState() {
 	}
 
 	async function prefetchMenuData() {
-		if (hasPrefetchedMenu || !navigator.onLine) return;
+		// POS loads its own catalog; prefetching the web catalog here also wastes D1 quota
+		// for a cashier whose sales are handled by the coordinator.
+		const path = page.url.pathname;
+		if (path === '/pos' || path === '/pos/bayar') return;
+		if (hasPrefetchedMenu || !navigator.onLine || !canPrefetchPrivateData()) return;
 		hasPrefetchedMenu = true;
 		try {
 			await Promise.all([
@@ -106,7 +109,13 @@ export function createLayoutState() {
 	}
 
 	async function prefetchOwnerInsights() {
-		if (hasPrefetchedOwnerInsights || !navigator.onLine || !shouldPrefetchOwnerInsights()) return;
+		if (
+			hasPrefetchedOwnerInsights ||
+			!navigator.onLine ||
+			!canPrefetchPrivateData() ||
+			!shouldPrefetchOwnerInsights()
+		)
+			return;
 		hasPrefetchedOwnerInsights = true;
 		try {
 			const today = new Date();
@@ -139,42 +148,67 @@ export function createLayoutState() {
 		}
 	}
 
-	function setupWindowListeners() {
-		isOffline = !navigator.onLine;
-		updatePending();
+	let windowListenerDisposers: Array<() => void> = [];
+
+	function schedulePrivatePrefetch() {
+		if (!canPrefetchPrivateData()) return;
 		scheduleIdleTask(() => {
 			void prefetchMenuData();
 			void prefetchOwnerInsights();
 		});
-		window.addEventListener('offline', () => {
-			isOffline = true;
-		});
-		window.addEventListener('online', () => {
-			isOffline = false;
+	}
+
+	function trackConnection() {
+		const refresh = () => {
+			isOffline = !navigator.onLine;
+		};
+		window.addEventListener('offline', refresh);
+		window.addEventListener('online', refresh);
+		refresh();
+		return () => {
+			window.removeEventListener('offline', refresh);
+			window.removeEventListener('online', refresh);
+		};
+	}
+
+	function setupWindowListeners() {
+		for (const disposeListener of windowListenerDisposers) disposeListener();
+		windowListenerDisposers = [];
+
+		updatePending();
+		schedulePrivatePrefetch();
+		const onOnline = () => {
 			updatePending();
-			scheduleIdleTask(() => {
-				void prefetchMenuData();
-				void prefetchOwnerInsights();
-			});
-		});
-		window.addEventListener('storage', () => {
+			schedulePrivatePrefetch();
+		};
+		const onStorage = () => {
 			updatePending();
-		});
-		window.addEventListener('pending-synced', () => {
-			toastManager.showToastNotification(
-				'Transaksi offline berhasil dikirim ke server!',
-				'success'
-			);
+		};
+		const onPendingSynced = () => {
+			showToast('Transaksi offline berhasil dikirim ke server!', 'success');
 			updatePending();
-		});
-		window.addEventListener('pending-sync-start', () => {
+		};
+		const onPendingSyncStart = () => {
 			isPendingSyncing = true;
-		});
-		window.addEventListener('pending-sync-result', () => {
+		};
+		const onPendingSyncResult = () => {
 			isPendingSyncing = false;
 			void updatePending();
-		});
+		};
+		window.addEventListener('online', onOnline);
+		window.addEventListener('storage', onStorage);
+		window.addEventListener('pending-synced', onPendingSynced);
+		window.addEventListener('pending-sync-start', onPendingSyncStart);
+		window.addEventListener('pending-sync-result', onPendingSyncResult);
 		window.addEventListener('pending-changed', updatePending);
+		windowListenerDisposers.push(
+			() => window.removeEventListener('online', onOnline),
+			() => window.removeEventListener('storage', onStorage),
+			() => window.removeEventListener('pending-synced', onPendingSynced),
+			() => window.removeEventListener('pending-sync-start', onPendingSyncStart),
+			() => window.removeEventListener('pending-sync-result', onPendingSyncResult),
+			() => window.removeEventListener('pending-changed', updatePending)
+		);
 	}
 
 	return {
@@ -206,8 +240,9 @@ export function createLayoutState() {
 			return pwaState === 'retry';
 		},
 		updatePwa: () => pwaUpdater.apply(),
-		toastManager,
 		dispose: () => {
+			for (const disposeListener of windowListenerDisposers) disposeListener();
+			windowListenerDisposers = [];
 			pwaWorkbox?.removeEventListener('waiting', pwaWaiting);
 			pwaWorkbox?.removeEventListener('controlling', pwaControlling);
 			pwaUpdater.dispose();
@@ -215,10 +250,11 @@ export function createLayoutState() {
 			stopPwaUpdateChecks = null;
 			pwaWorkbox = null;
 			pwaRegistration = null;
-			toastManager.dispose();
 		},
 		setupPwa,
+		trackConnection,
 		setupWindowListeners,
+		schedulePrivatePrefetch,
 		updatePending,
 		retryPendingTransactions,
 		retryOnePendingTransaction,

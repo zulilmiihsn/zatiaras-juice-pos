@@ -1,15 +1,32 @@
 import { json, error } from '@sveltejs/kit';
 import { requireAuthSession, requireExactRole, requireSessionBranch } from '$lib/server/apiAuth';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { readJsonBody, bodyErrorResponse, RequestBodyError } from '$lib/server/requestBody';
-import { enrollCashierDevice } from '$lib/server/enrollCashierDevice';
-import { changeKioskPilot } from '$lib/server/activateKioskPilot';
-import { prepareKioskCatalog } from '$lib/server/prepareKioskCatalog';
+import { enrollCashierDevice } from '$lib/server/kiosk/enrollCashierDevice';
+import { changeKioskPilot, getKioskPilotStatus } from '$lib/server/kiosk/activateKioskPilot';
+import { prepareKioskCatalog } from '$lib/server/kiosk/prepareKioskCatalog';
 import type { RequestHandler } from './$types';
+export const GET: RequestHandler = async ({ locals, platform, url }) => {
+	requireExactRole(requireAuthSession(locals).role, ['pemilik']);
+	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
+	try {
+		return json(await getKioskPilotStatus(platform, branch), {
+			headers: { 'Cache-Control': 'no-store' }
+		});
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+};
+
 export const PUT: RequestHandler = async ({ locals, platform }) => {
 	requireExactRole(requireAuthSession(locals).role, ['pemilik']);
 	const branch = requireSessionBranch(locals);
-	await prepareKioskCatalog(platform, branch);
-	return json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
+	try {
+		await prepareKioskCatalog(platform, branch);
+		return json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 export const PATCH: RequestHandler = async ({ locals, platform, request }) => {
 	requireExactRole(requireAuthSession(locals).role, ['pemilik']);
@@ -28,13 +45,17 @@ export const PATCH: RequestHandler = async ({ locals, platform, request }) => {
 	);
 	if (!confirmation) throw error(400, 'Konfirmasi pilot tidak valid');
 	if (confirmation[2] !== branch) throw error(404, 'Pilot kios tidak tersedia');
-	await changeKioskPilot(
-		platform,
-		branch,
-		confirmation[1] ? 'rollback' : 'activate',
-		confirmation[3] === 'staging' ? 'staging' : 'production'
-	);
-	return json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
+	try {
+		await changeKioskPilot(
+			platform,
+			branch,
+			confirmation[1] ? 'rollback' : 'activate',
+			confirmation[3] === 'staging' ? 'staging' : 'production'
+		);
+		return json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const POST: RequestHandler = async ({ locals, request, platform, cookies }) => {
@@ -60,7 +81,12 @@ export const POST: RequestHandler = async ({ locals, request, platform, cookies 
 				: null;
 	if (!target) throw error(403, 'Daftarkan perangkat dengan akun yang sedang masuk');
 	const branch = requireSessionBranch(locals, 'branch' in body ? body.branch : undefined);
-	const token = await enrollCashierDevice(platform, branch, target);
+	let token: string;
+	try {
+		token = await enrollCashierDevice(platform, branch, target);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 	cookies.set('zatiaras_kiosk_' + branch, token, {
 		path: '/',
 		httpOnly: true,

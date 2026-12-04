@@ -13,6 +13,15 @@ export function pickColumns(
 	return picked;
 }
 
+const IMMUTABLE_UPDATE_KEYS = ['cabang_id', 'id'] as const;
+
+/** Cegah payload update menimpa identitas baris atau memindahkan data ke cabang lain. */
+export function sanitizeUpdatePayload<T extends Record<string, unknown>>(payload: T): Partial<T> {
+	const clean: Record<string, unknown> = { ...payload };
+	for (const key of IMMUTABLE_UPDATE_KEYS) delete clean[key];
+	return clean as Partial<T>;
+}
+
 /** Angka finite dari number atau string angka; selain itu null (bukan NaN, bukan 0 diam-diam). */
 export function finiteNumber(value: unknown): number | null {
 	if (typeof value === 'number') return Number.isFinite(value) ? value : null;

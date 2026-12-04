@@ -16,6 +16,7 @@ import type { TopUsedIngredient } from '$lib/types';
 import { calculateTaxes } from '$lib/services/taxService';
 import { MS_PER_DAY } from '$lib/constants/time';
 import { bestEffortCache } from '$lib/utils/cachePersistence';
+import { captureOfflineSummary, readOfflineSummaryScope } from './offlineSummary';
 
 type DashboardRow = Record<string, unknown>;
 
@@ -153,6 +154,7 @@ async function getJamRamaiMingguan(branch: string, guard: () => boolean): Promis
 
 export class DashboardService {
 	private static instance: DashboardService;
+	private reportRead = 0;
 
 	static getInstance(): DashboardService {
 		if (!DashboardService.instance) DashboardService.instance = new DashboardService();
@@ -169,7 +171,9 @@ export class DashboardService {
 		return smartCache.get(
 			`${CACHE_KEYS.DASHBOARD_STATS}_${branch}`,
 			async () => {
-				const { startUtc: startUTC, endUtc: endUTC } = witaToUtcRange(getTodayWita());
+				const date = getTodayWita();
+				const { startUtc: startUTC, endUtc: endUTC } = witaToUtcRange(date);
+				const scope = readOfflineSummaryScope();
 
 				const qs = new URLSearchParams({
 					branch,
@@ -178,6 +182,7 @@ export class DashboardService {
 				}).toString();
 				const res = await fetch(`/api/dashboard/stats?${qs}`);
 				const payload = await res.json().catch(() => null);
+				const save = captureOfflineSummary('beranda', scope?.branch === branch ? scope : null, res);
 				if (!res.ok) {
 					throw new Error(
 						typeof payload?.message === 'string'
@@ -216,6 +221,7 @@ export class DashboardService {
 						0
 					);
 
+					save?.({ startDate: date, endDate: date, income: omzet, transactions: jumlahTransaksi });
 					const avgTransaksi = await getAvgTransaksiHarian(branch, guard);
 					const jamRamai = await getJamRamaiMingguan(branch, guard);
 					const stockIgnored = await isStockMonitoringIgnored(branch);
@@ -326,6 +332,7 @@ export class DashboardService {
 					.filter((t: DashboardRow) => t.metode_bayar === 'non-tunai' || t.metode_bayar === 'qris')
 					.reduce((s: number, t: DashboardRow) => s + numberField(t, 'nominal'), 0);
 
+				save?.({ startDate: date, endDate: date, income: omzet, transactions: jumlahTransaksi });
 				const avgTransaksi = await getAvgTransaksiHarian(branch, guard);
 				const jamRamai = await getJamRamaiMingguan(branch, guard);
 				const stockIgnoredFallback = await isStockMonitoringIgnored(branch);
@@ -551,6 +558,10 @@ export class DashboardService {
 	) {
 		const branch = selectedBranch.value || 'default';
 		const cacheKey = this.generateSmartCacheKey(type, dateRange, branch);
+		const guard = smartCache.createCommitGuard(
+			cacheKey,
+			() => (selectedBranch.value || 'default') === branch
+		);
 
 		return smartCache.get(
 			cacheKey,
@@ -587,8 +598,16 @@ export class DashboardService {
 					start_date: startDate,
 					end_date: endDate
 				}).toString();
-				const aggRes = await fetch(`/api/reports/aggregate?${aggParams}`);
+				const scope = readOfflineSummaryScope();
+				// Background monthly prefetch must not replace the last period viewed in Laporan.
+				const read = type === 'daily' ? ++this.reportRead : null;
+				const aggRes = await fetch(`/api/reports/aggregate?${aggParams}`, {
+					cache: 'no-store'
+				});
+				const saveSummary = () =>
+					captureOfflineSummary('laporan', scope?.branch === branch ? scope : null, aggRes);
 				if (!aggRes.ok) {
+					saveSummary();
 					if (aggRes.status === 403) {
 						const payload = (await aggRes.json().catch(() => null)) as {
 							message?: unknown;
@@ -606,6 +625,18 @@ export class DashboardService {
 					pajak?: number;
 					labaBersih?: number;
 				} | null;
+				const save = read === this.reportRead ? saveSummary() : undefined;
+				if (
+					typeof serverSummary?.pendapatan === 'number' &&
+					typeof serverSummary?.pengeluaran === 'number'
+				) {
+					save?.({
+						startDate,
+						endDate,
+						income: serverSummary.pendapatan,
+						expenses: serverSummary.pengeluaran
+					});
+				}
 				const serverTax = (aggData?.taxContext ?? null) as {
 					breakdowns?: Array<{ nama: string; persentase: number; nominal: number }>;
 					label?: string;
@@ -653,7 +684,7 @@ export class DashboardService {
 					etag: `${type}_${dateRange}_${Date.now()}`
 				};
 			},
-			{ ...this.getCacheOptionsForType(type), forceRefresh }
+			{ ...this.getCacheOptionsForType(type), forceRefresh, guard }
 		);
 	}
 

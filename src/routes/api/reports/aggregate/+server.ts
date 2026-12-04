@@ -1,5 +1,6 @@
 import { json, error as kitError } from '@sveltejs/kit';
 import { requireSessionBranch } from '$lib/server/apiAuth';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { buildLaporanAggregateForBranch } from '$lib/server/reportQueries';
 import { requirePageAccessForBranch } from '$lib/server/pageAccess';
 import type { RequestHandler } from './$types';
@@ -12,7 +13,8 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
-	await requirePageAccessForBranch(platform, branch, locals.authSession!, 'laporan');
+	const session = locals.authSession!;
+	const access = await requirePageAccessForBranch(platform, branch, session, 'laporan');
 	const startDate = url.searchParams.get('start_date');
 	const endDate = url.searchParams.get('end_date');
 	if (
@@ -24,5 +26,13 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	) {
 		throw kitError(400, 'Rentang tanggal tidak valid');
 	}
-	return json(await buildLaporanAggregateForBranch(platform, branch, startDate, endDate));
+	try {
+		const data = await buildLaporanAggregateForBranch(platform, branch, startDate, endDate);
+		const headers = new Headers({ 'Cache-Control': 'private, no-store' });
+		if (access.offlineSummary)
+			headers.set('X-Zpos-Offline-Summary', encodeURIComponent(session.userId));
+		return json(data, { headers });
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

@@ -4,7 +4,7 @@
 	let {
 		src = '',
 		open = $bindable(false),
-		aspect = 1,
+		aspect: _aspect = 1,
 		onDone,
 		onCancel
 	}: {
@@ -136,7 +136,7 @@
 		offset.y = Math.max(-maxY, Math.min(offset.y, maxY));
 		draw();
 	}
-	function onPointerUp(e: TouchEvent | MouseEvent) {
+	function onPointerUp(_e: TouchEvent | MouseEvent) {
 		dragging = false;
 	}
 	function onWheel(e: WheelEvent) {
@@ -213,6 +213,7 @@
 		</div>
 		<input
 			type="range"
+			aria-label="Perbesar gambar"
 			min={minZoom}
 			max={maxZoom}
 			step="0.01"

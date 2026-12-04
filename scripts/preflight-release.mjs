@@ -13,6 +13,7 @@
  *
  * RELEASE_COMMIT_SHA wajib di semua mode. Tidak ada default diam-diam ke HEAD.
  */
+import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -37,6 +38,17 @@ export function sha256Hex(content) {
 
 export function sha256File(path) {
 	return sha256Hex(readFileSync(path));
+}
+
+/** Reject a database behind, ahead of, or diverging from the exact release schema. */
+export function assertReleaseMigrationLedger(artifact, actual, branch) {
+	const migrationManifest = MIGRATION_FILES[0];
+	const bytes = readFileSync(migrationManifest);
+	assert.equal(sha256Hex(bytes), artifact.migration_checksums?.[migrationManifest]);
+	const checksums = JSON.parse(bytes);
+	const expected = Object.keys(checksums).sort();
+	assert.ok(expected.length > 0, 'Manifest migrasi rilis kosong');
+	assert.deepEqual(actual, expected, `${branch}: ledger D1 tidak cocok dengan artefak rilis`);
 }
 
 /** Daftar file relatif (separator `/`, terurut) di bawah root. Hanya file, bukan direktori. */

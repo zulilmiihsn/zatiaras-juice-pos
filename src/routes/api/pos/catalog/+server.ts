@@ -1,6 +1,7 @@
 import { error as kitError, json } from '@sveltejs/kit';
 import { requireAnyRole, requireSessionBranch } from '$lib/server/apiAuth';
 import { PosPricingTokenError } from '$lib/server/posPricingToken';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { buildPosCatalogForBranch } from '$lib/server/checkout/catalogUseCase';
 import type { RequestHandler } from './$types';
 
@@ -19,6 +20,6 @@ export const GET: RequestHandler = async ({ platform, locals }) => {
 			);
 			throw kitError(503, 'Layanan harga POS belum dikonfigurasi');
 		}
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

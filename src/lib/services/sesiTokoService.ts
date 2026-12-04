@@ -4,9 +4,10 @@
  */
 
 import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
-import type { TokoSession } from '$lib/types/store';
+import type { KioskShiftControl, StoreShiftControl, TokoSession } from '$lib/types/store';
 import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 import { MS_PER_DAY } from '$lib/constants/time';
+import { notifyKioskShiftChanged } from './kioskOfflineReadiness';
 
 const branch = () => selectedBranch.value || 'default';
 const ACTIVE_SESSION_TTL_MS = MS_PER_DAY;
@@ -114,6 +115,117 @@ export async function getSesiSummary(sesiId: string): Promise<SesiSummary | null
 	}
 }
 
+export function coordinatedCashSummary(shift: KioskShiftControl['shift']) {
+	const sales = shift.state === 'open' ? shift.salesSummary : null;
+	return {
+		modalAwal: shift.state === 'open' ? shift.openingCash : 0,
+		totalPenjualan: (sales?.cashSales ?? 0) + (sales?.nonCashSales ?? 0),
+		pemasukanTunai: sales?.cashSales ?? 0,
+		pemasukanNonTunai: sales?.nonCashSales ?? 0,
+		pengeluaranTunai: 0,
+		uangKasir: sales?.expectedCash ?? 0
+	};
+}
+
+function shiftControlUrl() {
+	const query = new URLSearchParams({ control: '1' });
+	if (selectedBranch.value) query.set('branch', selectedBranch.value);
+	return `/api/sesi-toko?${query}`;
+}
+
+export async function readOwnerShiftControl(): Promise<StoreShiftControl | undefined> {
+	const epoch = selectedBranch.contextEpoch;
+	try {
+		const response = await fetch(shiftControlUrl(), { cache: 'no-store' });
+		if (!response.ok) return undefined;
+		const control = (await response.json()) as StoreShiftControl;
+		if (epoch !== selectedBranch.contextEpoch) return undefined;
+		if (control?.source === 'd1' || (control?.source === 'kiosk' && control.shift)) return control;
+		return undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+export async function readCashierShiftControl(): Promise<StoreShiftControl | undefined> {
+	const epoch = selectedBranch.contextEpoch;
+	try {
+		const response = await fetch('/api/pos/kiosk?shift=1', { cache: 'no-store' });
+		if (epoch !== selectedBranch.contextEpoch) return undefined;
+		if (response.status === 401) return { source: 'd1' };
+		if (!response.ok) return undefined;
+		const control = (await response.json()) as KioskShiftControl;
+		if (epoch !== selectedBranch.contextEpoch) return undefined;
+		if (control.source !== 'kiosk' || control.cashierIdentity?.branch !== selectedBranch.value)
+			return undefined;
+		return control;
+	} catch {
+		return undefined;
+	}
+}
+
+async function assertShiftResponse(response: Response, fallback: string) {
+	if (response.ok) return;
+	const detail = await response.json().catch(() => null);
+	const message =
+		detail && typeof detail.message === 'string' && detail.message
+			? detail.message
+			: `${fallback}: HTTP ${response.status}`;
+	throw new Error(message);
+}
+
+export async function changeOwnerShift(
+	action: 'open' | 'close',
+	input: { id: string; openingCash?: number; pin?: string }
+): Promise<void> {
+	const response = await fetchWithCsrfRetry(shiftControlUrl(), {
+		method: action === 'open' ? 'POST' : 'PATCH',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(input)
+	});
+	await assertShiftResponse(
+		response,
+		action === 'open' ? 'Gagal membuka toko' : 'Gagal menutup toko'
+	);
+	notifyKioskShiftChanged();
+}
+
+export async function changeCashierShift(
+	cashier: NonNullable<KioskShiftControl['cashierIdentity']>,
+	action: 'open' | 'close',
+	input: { id: string; openingCash?: number; pin?: string }
+): Promise<void> {
+	const response = await fetchWithCsrfRetry('/api/pos/kiosk', {
+		method: 'PATCH',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			...input,
+			action,
+			confirm: action === 'close',
+			expectedBranch: cashier.branch,
+			expectedUserId: cashier.userId
+		})
+	});
+	await assertShiftResponse(
+		response,
+		action === 'open' ? 'Gagal membuka toko' : 'Gagal menutup toko'
+	);
+	notifyKioskShiftChanged();
+}
+
+export async function resetOwnerShiftPin(password: string, newPin: string): Promise<void> {
+	const epoch = selectedBranch.contextEpoch;
+	const response = await fetchWithCsrfRetry(shiftControlUrl(), {
+		method: 'PUT',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ password, newPin })
+	});
+	await assertShiftResponse(response, 'Reset PIN belum terkonfirmasi');
+	if (epoch !== selectedBranch.contextEpoch)
+		throw new Error('Cabang berubah. Muat ulang status toko.');
+	if ((await response.json())?.ok !== true) throw new Error('Reset PIN belum terkonfirmasi.');
+}
+
 export async function bukaToko(openingCash: number, openingTime: string): Promise<void> {
 	const storeBranch = branch();
 	const epoch = selectedBranch.contextEpoch;
@@ -130,14 +242,7 @@ export async function bukaToko(openingCash: number, openingTime: string): Promis
 			}
 		})
 	});
-	if (!response.ok) {
-		const detail = await response.json().catch(() => null);
-		const message =
-			detail && typeof detail.message === 'string' && detail.message
-				? detail.message
-				: `Gagal membuka toko: HTTP ${response.status}`;
-		throw new Error(message);
-	}
+	await assertShiftResponse(response, 'Gagal membuka toko');
 	if (epoch === selectedBranch.contextEpoch) await getSesiAktif();
 }
 
@@ -152,6 +257,6 @@ export async function tutupToko(sesiId: string, closingTime: string): Promise<vo
 			payload: { waktu_tutup: closingTime, is_active: false }
 		})
 	});
-	if (!response.ok) throw new Error(`Gagal menutup toko: HTTP ${response.status}`);
+	await assertShiftResponse(response, 'Gagal menutup toko');
 	cacheActiveSession(storeBranch, null);
 }

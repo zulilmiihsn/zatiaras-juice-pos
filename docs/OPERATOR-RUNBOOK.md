@@ -1,8 +1,8 @@
 # Runbook Operator — ZatiarasPOS
 
 Prosedur operasi produksi: backup, restore, migrasi, deploy, rollback, dan operasi
-cabang. Jalankan dari working tree bersih. Semua perintah remote memerlukan
-`.env` berisi kredensial Cloudflare (lihat `.env.example`).
+cabang. Jalankan dari working tree bersih. Simpan kredensial Cloudflare di luar repo.
+Backup aktif membaca referensi file env dari inventaris; prosedur lama memakai file env akun sumber.
 
 ## 0. Aturan dasar
 
@@ -15,35 +15,140 @@ cabang. Jalankan dari working tree bersih. Semua perintah remote memerlukan
 - Rollback aplikasi tidak mengembalikan schema D1.
 - Simpan backup di luar repository, di media berbeda dari sumber.
 
-## Jeda produksi untuk cutover tiga cabang
+### Jalur aktif setelah pemisahan akun
 
-Rilis jeda mengatur `LEGACY_CUTOVER_STATE=paused` pada Pages dan Worker realtime.
-Jangan rilis sebelum semua HP sudah mengirim transaksi tertunda dan operator menghentikan
-penjualan pada POS lama. Workflow memastikan tidak ada shift aktif dan tidak ada pagar kios
-pada ketiga database sumber sebelum deploy. Ia kemudian memverifikasi respons pemeliharaan
-`503` dari URL kasir yang sama dan membaca ulang status shift.
+Gunakan workflow **Deploy** dengan `target=branch-account-staging` dan artefak CI yang
+lulus. Deploy staging tiga akun tidak memakai opsi produksi. Untuk memperbarui Worker
+kasir produksi yang sudah aktif, gunakan `branch_production_candidate=refresh` setelah
+preflight; mode itu tidak mengganti Pages atau melakukan cutover ulang. Versi rollback
+Worker dicatat di summary. Jangan rollback ke penulis lama atau mengganti D1 aktif.
+Setelah Worker terverifikasi, gunakan `branch_production_pages_paused=refresh` dengan
+artefak yang sama. ID deployment saja belum membuktikan propagasi. Workflow menunggu
+secara terbatas sampai login publik merujuk aset rilis dan hash semua aset entry cocok;
+jika tidak, Pages kembali ke deployment sebelumnya.
 
-Jeda hanya menutup jalur Pages dan Cron realtime yang tercakup rilis. Sebelum backup final,
-pastikan request yang sudah berjalan selesai dan penulis eksternal maupun pekerjaan manual
-berhenti. Rilis ini tidak menyentuh data, R2, atau D1 tujuan. Bila harus membatalkan sebelum
-membuka jalur baru, pulihkan **kedua** deployment produksi yang sudah disiapkan untuk rollback;
-jangan hanya membuka Pages sementara Worker realtime masih pada versi jeda. Setelah jalur
-baru menerima transaksi, rollback memerlukan rekonsiliasi data, bukan sekadar mengganti versi.
+Mode aplikasi saat shift aktif adalah
+`branch_production_candidate=rolling:<ID CI baseline>:<ID run Deploy rolling staging>`
+untuk target yang sama. Jalankan `dry_run=true` lebih dulu. Kandidat harus lulus CI,
+latihan staging untuk pasangan versi yang sama, dan verifikasi operator; pastikan
+backup aktif yang sudah diverifikasi tersedia dan minta persetujuan rilis produksi.
+Mode ini tidak menjalankan migrasi, cutover, atau restore. Baseline tanpa tag SHA
+Worker dan probe readiness tetap harus diperbarui sekali melalui jalur shift tertutup.
+Perhatikan batas retensi aset dan rollback di [ADR 0008](adr/0008-rilis-saat-shift-aktif.md).
 
-## 1. Backup tiga shard
+Pilihan workflow satu akun `production` dan `staging`, package command deploy/setup
+legacy, serta restore/migrasi/rollback/wipe remote berbasis binding legacy ditolak pada
+branch rilis ini. Jangan memanggil Wrangler secara langsung untuk melewati pengaman.
+Backup manual tetap boleh; uji pemulihan penuh tersedia di Workerd lokal. Pemulihan
+backup D1 penuh di Cloudflare dan pemulihan koordinator produksi belum tersertifikasi.
+
+### Kasir di `/pos`
+
+Akun kasir masuk ke `/pos`; pemilik tetap masuk ke Beranda dan membuka `/pos` melalui menu
+**Kasir**. Keduanya memakai koordinator cabang untuk shift dan penjualan. Gunakan dialog
+**Buka/Tutup Toko** di Beranda saat layanan tersedia. Layar Kasir tetap untuk penjualan;
+**Periksa pembayaran** muncul hanya jika masih ada pembayaran yang belum terkonfirmasi.
+PIN tetap mengikuti kebijakan cabang. Saat D1 sehat, kasir tetap memiliki sesi web biasa
+untuk navigasi dan Laporan sesuai izin; sesi kasir terpisah hanya dipakai untuk shift dan
+penjualan. Login melalui jalur cadangan saat kuota D1 habis tidak memberikan akses web.
+Sebelum rilis yang menghapus `/operasional`, pastikan ketiga cabang sudah memakai `/pos`,
+semua tab lama ditutup setelah pembayaran dipastikan, dan tidak ada transaksi yang menunggu
+konfirmasi di perangkat. Setelah rilis, GET dan POST `/operasional` mengembalikan 404 tanpa
+pengalihan. Jangan mengalihkan penjualan ke penulis D1 lama.
+
+Perubahan kebijakan stok cabang terkoordinasi harus diterima koordinator dahulu dan
+masuk D1 lewat antrean yang sama dengan penjualan. Jangan mengubah `stock_policy` langsung
+atau membuat permit manual. Perubahan yang dikonfirmasi koordinator dapat belum terlihat
+di laporan ketika sinkronisasi D1 tertunda. Untuk menyalakan kembali, tutup shift, hitung
+stok fisik, dan tunggu antrean sinkronisasi kosong sebelum finalisasi. Saat hasil belum
+terkonfirmasi, jangan buka shift baru atau mencoba mengganti saldo di D1. Periksa kembali
+job yang sama; pengulangan finalisasi tidak menggandakan mutasi stok.
+
+Kulakan bahan yang sudah ada memakai menu stok biasa saat monitoring aktif. Kasir bisa
+memakai stok begitu koordinator mengonfirmasi kulakan. Riwayat, kas, dan HPP baru berubah
+bersama dalam satu batch D1. Jika tombol mengabarkan sinkronisasi tertunda, jangan buat
+kulakan kedua untuk bahan dan pengeluaran yang sama. Jika hasil belum terkonfirmasi,
+ulangi dari dialog yang sama agar kunci operasi tetap sama.
+
+Rilis dukungan stok terkoordinasi hanya setelah matikan, nyalakan, dan kulakan lulus di
+staging. Migrasi permit `0054`–`0055` perlu backup dan preflight skema sebelum deploy
+aplikasi; rollback aplikasi hanya saat shift tertutup dan antrean kosong agar versi lama
+tidak membaca event baru.
+
+### Checkout tunai saat HP offline
+
+Masuk saat online. Aplikasi menyiapkan sesi, katalog, dan tampilan kasir tanpa harus
+membuka `/pos` terlebih dahulu. Tunai offline baru tersedia setelah shift terbuka telah
+dikonfirmasi, cache tampilan siap, dan penyimpanan browser dapat ditulis. Sesi dan katalog
+juga belum boleh kedaluwarsa. **Tersimpan di HP, belum masuk laporan** berarti transaksi
+menunggu server; belum ada nomor resmi atau struk yang terkonfirmasi. QRIS dan buka/tutup
+toko tetap memerlukan koneksi.
+
+Saat jaringan kembali, aplikasi mengirim antrean dari halaman mana pun dengan akun dan
+cabang yang sama. Jika aplikasi ditutup atau ditangguhkan, buka kembali saat online. Jangan
+hapus data browser, tutup shift dari perangkat lain, atau buat transaksi pengganti sebelum
+antrean tiap HP diperiksa. **Perlu diperiksa** berarti server menolak
+transaksi lama, misalnya karena shift, harga, atau stok berubah; catatan di HP tetap ada.
+**Periksa pembayaran** untuk respons online yang tidak pasti juga memakai transaksi yang sama.
+Antrean di menu pemilik hanya menghitung transaksi yang sudah diterima koordinator, bukan
+antrean HP. Jika D1 belum tersedia, transaksi yang sudah diterima koordinator tetap sah dan
+laporan menunggu sinkronisasi.
+
+### Beranda dan Laporan saat offline
+
+Kedua halaman menampilkan salinan ringkasan terakhir yang berhasil dimuat saat online,
+beserta waktu pengambilan dan periodenya. Di Laporan, hanya periode terakhir yang tersimpan;
+ubah filter saat online. Salinan hanya berlaku untuk akun, cabang, dan sesi yang sama,
+maksimal 30 menit untuk kasir dan 24 jam untuk pemilik, tanpa melebihi masa berlaku sesi.
+Halaman yang dikunci PIN tidak menyimpan salinan untuk kasir, walaupun sudah dibuka sementara.
+Jika salinan tidak tersedia, halaman menjelaskannya tanpa menampilkan saldo nol.
+
+Tunai yang masih antre di HP ini ditampilkan terpisah. Beranda hanya menghitung shift yang
+terakhir dikonfirmasi terbuka dan tanggal salinannya; Laporan memakai periode salinan.
+Perkiraan gabungan hanya tersedia bila semua transaksi yang dihitung dibuat setelah salinan
+diambil dan belum pernah dicoba kirim. Transaksi yang perlu diperiksa tidak menambah
+perkiraan. Transaksi yang sudah dikonfirmasi keluar dari hitungan lokal; muat data terbaru
+untuk melihat hasil proyeksi server. Tidak ada penghitungan ulang pajak atau laba saat offline.
+
+## 1. Backup tiga D1 aktif
+
+Simpan inventaris tepercaya di luar repo dan workspace. Schema JSON
+`zatiaraspos-d1-active-inventory-v1` memiliki `branches` dengan tepat tiga key:
+`samarinda`, `balikpapan`, dan `berau`. Setiap cabang berisi `account_id`, `database_id`,
+`token_env_file` (path absolut ke file env di luar workspace), dan `token_env_key`
+(`CLOUDFLARE_API_TOKEN` atau `BRANCH_CF_TOKEN_<CABANG>`). Jangan isi nilai token dalam
+inventaris. Cocokkan inventaris dengan binding D1 pada Worker aktif sebelum menambah atau
+mengubah tujuan. Nama database diturunkan dari cabang (`zatiaraspos-<cabang>`).
 
 ```powershell
-pnpm d1:backup -- --output-dir "<ABSOLUTE_PATH_OUTSIDE_WORKSPACE>" --env-file .env
-pnpm d1:backup -- --verify-manifest <output-dir>\<run-id>\manifest.sha256.json
+rtk pnpm d1:backup -- --active-inventory "<ABSOLUTE_INVENTORY.json>" --output-dir "<ABSOLUTE_PATH_OUTSIDE_WORKSPACE>"
+rtk pnpm d1:backup -- --active-inventory "<ABSOLUTE_INVENTORY.json>" --verify-manifest "<output-dir>\<run-id>\manifest.sha256.json"
 ```
 
-Lulus bila file `COMPLETE` terbit dan ketiga binding (`DB_SAMARINDA_GROUP`,
-`DB_BALIKPAPAN_GROUP`, `DB_BERAU_GROUP`) terverifikasi. Durasi terakhir: sekitar 40 detik
-untuk tiga shard.
+Ekspor hanya berjalan setelah ketiga identitas D1 terverifikasi. `COMPLETE` berarti ketiga
+file SQL dan manifest v2 lulus pembacaan ulang dan SHA-256. Ekspor berturutan saat kasir
+aktif bukan snapshot atomik lintas cabang, dan tidak mencakup R2 atau antrean Durable Object.
+Simpan inventaris yang sesuai dengan backup untuk verifikasi tanpa kredensial Cloudflare.
+
+Sesudah shift tutup, jalankan workflow **Deploy** dengan `target=branch-account-staging`
+dan `branch_backup_readiness_check=true`. Mode baca-saja memakai probe privat yang sudah
+ada, bukan men-deploy aplikasi. Hanya bukti shift tertutup dan antrean koordinator nol
+berstatus terverifikasi. Respons `503`, gangguan jaringan, atau respons tanpa marker
+adalah **belum terverifikasi**, bukan jumlah antrean. Untuk angka persis, pemilik membuka
+**Pengaturan → Kelola usaha → Status dan sinkron kasir → Periksa status** di setiap cabang.
+Cek antrean HP terpisah. Status pada satu waktu tidak mengesahkan backup dari waktu lain;
+catat waktu pemeriksaan dan backup, dan jangan mengklaim cakupan antrean dari manifest SQL.
+
+`--legacy-source --env-file <file>` hanya untuk mengekspor tiga database lama dari
+`wrangler.pages.jsonc`, bukan backup transaksi baru. Untuk manifest lama (v1), verifikasi
+tanpa `--active-inventory`.
 
 ## 2. Restore
 
 ### 2.1 Baseline tepercaya dari DB live
+
+Perintah baseline/restore di bagian ini masih mengacu ke inventaris legacy. Jangan
+menggunakannya pada tiga D1 aktif sebelum alur pemulihan lintas akun diuji.
 
 Ambil segera setelah backup, saat tidak ada transaksi. Alat ini hanya membaca dan gagal
 tertutup bila ada penulisan di antara backup dan capture.
@@ -78,22 +183,183 @@ menguji di workerd disposable. Backup lama memerlukan `--expect-migration <nama.
 Durasi terakhir: 15–23 detik per shard. Target pemulihan: RTO ≤ 1 jam; RPO = data
 sejak backup terakhir.
 
-### 2.4 Restore sungguhan
+### 2.4 Persiapan cutover tiga cabang dalam satu jendela
 
-Destruktif. Hanya dengan persetujuan pemilik untuk target yang disebut eksplisit:
+Pengujian boleh bertahap, tetapi produksi tidak memakai pilot. Samarinda, Balikpapan, dan Berau
+beralih dalam satu jendela dan dibuka bersama setelah seluruh pemeriksaan lulus. D1 tujuan tidak
+menerima trafik kasir selama persiapan. Mode `branch_production_d1_prepare=true` pada workflow **Deploy** target
+`branch-account-staging` hanya menyiapkan tujuan kosong `zatiaraspos-samarinda`,
+`zatiaraspos-balikpapan`, dan `zatiaraspos-berau` di akun yang diverifikasi via inventori.
+Mode itu tidak memasang binding, mengimpor data, menjalankan migrasi, atau memindahkan URL.
+`branch_production_d1_check=true` memeriksa ulang ketiganya tanpa membuat database baru.
+Gunakan `branch_production_candidate=true` untuk menyiapkan tiga backend dan gateway kandidat
+pada hostname `workers.dev` khusus, tanpa route produksi. Mode ini memerlukan secret khusus
+`BRANCH_PRODUCTION_PREP_KEY` (32 byte acak dalam hex), hanya menerima D1 tujuan kosong, dan
+menguji penolakan trafik sebelum menyatakan kandidat siap. Tidak ada binding R2 produksi atau
+alarm pemeliharaan di tahap ini. Kandidat wajib `BRANCH_CUTOVER_STATE=paused` dan tidak bisa
+langsung dibuka lewat konfigurasi kandidat. Pemasangan gateway pada URL kasir produksi yang
+sama adalah pekerjaan cutover terpisah; jeda kandidat bukan pengganti penguncian jalur lama.
+Jika izin atau slot Free gagal, hentikan dan periksa inventori; jangan hapus database lain
+untuk memberi ruang. Setelah pindah akun, gunakan inventaris backup aktif di §1. Untuk
+backup sumber lama sebelum cutover, pilih `--legacy-source` secara eksplisit.
 
-```powershell
-CONFIRM_D1_RESTORE=<binding> pnpm d1:restore -- --database <binding> --file <backup.sql>
-```
+Sebelum jadwal, jalankan `branch_cutover_preflight=true`. Mode ini membaca identitas sumber,
+jumlah shift, bucket R2, dan referensi deployment Pages aktif tanpa menulis data produksi.
+Ini juga menguji jeda ingress pada hostname utama project Pages sementara. Relay terotorisasi
+khusus uji memakai service binding ke gateway staging: cek autentikasi ketiga cabang, lalu
+uji buka shift, penjualan, struk, retry, dan tutup shift dengan data sintetis Samarinda.
+Project sementara tidak memiliki binding data dan dihapus setelah uji. Hasil ini tidak
+membuktikan jalur langsung project `zatiaraspos`, TLS alias preview, atau akses R2 produksi.
+Jika ada pemeriksaan yang belum terverifikasi, jangan menandai gate lulus.
 
-Restore arsip R2 memakai `node scripts/restore-archive.mjs --file <archive.json> --dry-run`
-dulu; apply memerlukan `--expect-sha256` yang disetujui.
+Setelah URL kasir lama dijeda dan backup R2 terverifikasi, jalankan
+`branch_production_storage_readonly=true`. Mode ini hanya menyiapkan Worker relay terpisah
+pada bucket produksi `zatiaras-assets` di Samarinda. Ia membandingkan byte gambar produksi,
+menguji penolakan akses lintas cabang dan penulisan, serta mengecek bahwa URL kasir tetap
+jeda. Mode ini tidak menghubungkan gateway atau backend produksi baru, tidak menyalin
+objek, dan tidak membuka layanan.
+
+Setelah ketiga impor ekspor-balik lulus dan relay itu terverifikasi, jalankan
+`branch_production_connect_paused=true`. Mode ini hanya menyambungkan backend kandidat
+yang sudah tertutup ke D1 tujuan dan relay R2. Probe privat membuktikan pembacaan scoped
+D1 dan R2, sementara login langsung maupun relay login tetap ditolak. Mode ini tidak
+merilis Pages, mengaktifkan alarm maintenance, atau mengizinkan penjualan.
+
+`branch_production_pages_paused=true` baru dijalankan setelah ketiga probe backend tertutup
+lulus. Mode ini memasang gateway pada `https://zatiaraspos.pages.dev` menggunakan artefak
+CI, tanpa binding D1/R2 di Pages. Dari URL yang sama, verifikasi login publik tetap `503`,
+dan probe privat hanya bisa membaca status ketiga backend. Workflow merekam deployment
+Pages lama di ringkasan run. Jika verifikasi gagal setelah upload, coba rollback hanya
+bila versi aktif berasal dari rilis tersebut; bila rollback tidak terverifikasi, jangan
+membuka atau mengulang deploy sebelum status diperiksa. Worker realtime lama tetap dijeda.
+
+`branch_production_storage_writes=true` memerlukan gateway baru tetap dijeda dan ketiga
+probe privat lulus. Mode ini hanya mengubah relay R2. Uji baca-tulis memakai objek sintetis
+acak per cabang, menolak akses/penghapusan lintas cabang, lalu menghapus dan memverifikasi
+hilangnya objek uji. Jika verifikasi gagal, kembalikan relay ke baca-saja; apabila workflow
+melaporkan kebutuhan pembersihan manual, hapus hanya key fixture yang dicatat. Mode ini
+tidak membuka akses kasir atau mengubah data D1.
+
+`branch_production_operational_prep=true` memasang binding koordinator, kunci harga,
+dan binding maintenance untuk setiap backend yang tetap tertutup. Probe privat memastikan
+koordinator belum diinisialisasi, antrean proyeksi kosong, dan satu token katalog lolos
+verifikasi tanda tangan. Probe tidak menerbitkan katalog, menginisialisasi stok/shift,
+menyalakan alarm, atau mencatat transaksi. Uji penjualan dan sinkronisasi tetap memakai
+fixture terisolasi, bukan data produksi.
+
+Setelah operator mengonfirmasi stok yang akan dipakai koordinator dan cutoff POS sementara,
+catat setiap cabang di luar repo. Jalankan `branch_activation_ack=STOCK_AND_CUTOFF_CONFIRMED`
+hanya untuk aktivasi tertutup. Mode ini memverifikasi ketiga kandidat sebelum aktivasi,
+lalu memakai use case aktivasi koordinator yang sama (katalog, stok, nomor awal, dan fence
+D1). Setiap cabang harus berakhir dengan shift tertutup dan antrean nol. Halaman Pages
+berstatus jeda sebelum dan sesudah; alarm belum dinyalakan. Jika terhenti, jangan hapus
+fence atau membuka satu cabang; periksa status D1 dan koordinator sebelum memutuskan retry
+atau rollback. Pembukaan publik adalah tahap terpisah.
+
+`branch_public_open_ack=ACTIVATION_STOCK_CUTOFF_CONFIRMED` hanya digunakan setelah seluruh
+aktivasi lulus dan penyerahan POS sementara dicatat. Workflow lebih dulu membuktikan D1
+sudah dipagari dan ketiga backend siap melayani relay ketika Pages masih dijeda. Satu
+upload Pages membuka URL yang sama bagi semua cabang. Jika verifikasi URL gagal setelah
+upload, rollback hanya ke **gateway cabang yang dijeda**, bukan POS lama. Jika ada trafik
+saat itu, pertahankan otoritas D1/DO baru dan lakukan rekonsiliasi; jangan mengandalkan
+rollback Pages untuk membatalkan transaksi. Mulai alarm maintenance hanya setelah gateway
+publik terverifikasi. Kegagalan alarm dilaporkan tanpa membatalkan pembukaan atau penjualan.
+
+Catat bukti per cabang di luar repo dan jangan isi kolom sebagai lulus tanpa hasil:
+
+| Cabang     | Shift tutup / antrean HP dan DO kosong | Rekap POS sementara cocok | Backup + baseline | Paritas kas, stok, struk, nomor |
+| ---------- | -------------------------------------- | ------------------------- | ----------------- | ------------------------------- |
+| Samarinda  |                                        |                           |                   |                                 |
+| Balikpapan |                                        |                           |                   |                                 |
+| Berau      |                                        |                           |                   |                                 |
+
+Sebelum membekukan penulisan, siapkan folder backup di luar repo dengan izin akses terbatas
+serta salinan pada media terpisah. Simpan ID rollback Pages yang sudah diperiksa ulang,
+konfigurasi binding, dan checksum backup bersama bukti operator; jangan simpan secret.
+
+1. **Bekukan ketiga sumber:** hentikan penerimaan transaksi baru, selesaikan shift dan kuras
+   antrean koordinator serta setiap HP. Cocokkan penjualan dari POS sementara secara terpisah;
+   jangan impor ulang tanpa memeriksa duplikasi. Setelah itu blokir penulisan pada semua jalur
+   lama, termasuk endpoint dan pekerjaan terjadwal yang bisa menghasilkan transaksi. Catat
+   waktu, akun dan ID D1 sumber/tujuan, rute aktif, serta identitas backup. Hentikan cutover
+   jika satu cabang masih menerima penulisan atau tidak bisa membuktikan antrean kosong.
+   Kandidat pagar lama memakai `LEGACY_CUTOVER_STATE=paused` pada **Pages dan Worker realtime**
+   secara terpisah. Pages menolak request dinamis sebelum dispatch, sementara Worker realtime
+   melewati Cron yang dapat menulis D1. Setelah rilis pagar yang terverifikasi, buktikan penolakan
+   dari URL lama dan versi Worker yang aktif. Tunggu request yang sudah terlanjur berjalan dan
+   pastikan penulis eksternal, alarm kios bila aktif, serta pekerjaan operator berhenti. Pagar HTTP
+   dan Cron saja tidak memblokir kredensial API D1 atau pekerjaan yang sudah berjalan.
+2. **Backup dan baseline:** jalankan §1 dan §2.1. Simpan manifest, hash baseline, dan SQL
+   di luar repo. Ekspor arsip R2 yang relevan secara terpisah dan verifikasi bisa dibaca;
+   dump D1 tidak mencakup arsip maupun antrean Durable Object.
+3. **Uji restore:** jalankan §2.2 termasuk `--d1`, lalu §2.3 di akun tujuan tanpa rute kasir.
+   Cocokkan jumlah dan hash tabel, stok, buku kas, nomor pesanan, struk, serta shift tertutup.
+   Gunakan inventori D1 tujuan yang eksplisit; identifikasi ulang akun dan ID sebelum impor.
+   Jangan lanjut jika target sementara, manifest, arsip, atau paritas belum terverifikasi.
+4. **Satu penulis, satu pelepasan:** pasang seluruh tujuan pada gateway dalam keadaan jeda,
+   verifikasi rute dan backend yang tepat untuk ketiga cabang, lalu buka gateway sekaligus hanya
+   jika semuanya lulus. Pastikan jalur langsung maupun lama tak bisa menerima penjualan.
+   Observasi versi aktif dari URL produksi dan simpan bukti penjualan, struk, stok, dan
+   sinkronisasi D1 pertama tiap cabang. Bila pemeriksaan gagal, pertahankan jeda; jangan buka
+   sebagian cabang.
+
+**Rollback sebelum ada penulisan bisnis di tujuan:** tutup akses tulis tujuan dan buktikan
+antrean koordinator tujuan kosong serta tidak ada perubahan bisnis sejak baseline. Kembalikan
+rute ke sumber, verifikasi login dan stok, lalu buka penulisan sumber. Jangan membuka dua sisi.
+
+**Rollback setelah ada penulisan bisnis di tujuan atau statusnya belum pasti:** jangan sekadar
+mengganti rute atau memulihkan dump lama. Bekukan kedua sisi, simpan bukti dan backup tujuan,
+kuras antrean jika aman, lalu rekonsiliasi transaksi, stok, shift, nomor pesanan, struk, dan
+arsip sejak cutover. Uji pemulihan perubahan itu pada salinan dan verifikasi idempotensi sebelum
+membuka satu sisi saja. Jika paritas belum terbukti, pertahankan penutupan dan eskalasi. Jangan
+melepas pagar database atau mereset Durable Object untuk memaksa rollback.
+
+#### Latihan cutover dan rollback tanpa gangguan kasir
+
+Jangan menjalankan rollback mode kios pada koordinator staging yang masih dipakai
+untuk pengujian kasir. Rollback menandai kebijakan `rolled-back`; aktivasi ulang menolak snapshot yang
+sama. Untuk latihan live, sediakan D1 sementara dan namespace koordinator baru, gunakan data
+sintetis serta rute uji terpisah, lalu cocokkan ID akun/resource sebelum membuat perubahan.
+Jangan jalankan latihan ini melalui gateway kasir yang sedang melayani transaksi.
+
+- **Bukti lokal:** `pnpm test:shift-workerd` mensimulasikan batas D1, membuktikan rollback
+  menolak antrean yang belum terproyeksi, lalu memverifikasi sinkronisasi dan pembukaan
+  kembali jalur lama di Workerd. `pnpm test:branch-account-compiled` juga memakai tiga D1
+  disposable untuk latihan Balikpapan: pagar di sumber, replay snapshot ke backend tujuan,
+  satu transaksi melalui gateway, antrean kosong, lalu paritas snapshot tujuan pada salinan
+  rollback sebelum jalur lama dibuka di salinan saja. Ini latihan lokal, bukan bukti
+  perpindahan rute atau backup produksi di Cloudflare.
+- **Latihan rute live:** mode `branch_route_drill=true` memindahkan satu gateway khusus
+  latihan dari service binding lokal ke backend lintas akun dan kembali lagi. Fase jeda
+  harus teramati dari URL latihan yang sama. Worker sementara tidak punya D1, R2, atau sesi
+  pengguna, dan dibersihkan setelah latihan. Hasil ini membuktikan rute, bukan migrasi data.
+- **Bukti live yang masih diperlukan:** uji satu cabang pada resource sementara dari backup
+  dan baseline awal. Setelah aktivasi tujuan, buktikan sumber tidak menerima penjualan;
+  kirim satu transaksi sintetis dua kali di tujuan, tutup shift, dan verifikasi D1, stok, struk,
+  nomor pesanan, serta status antrean. Rollback setelah transaksi memerlukan rekonsiliasi ke
+  salinan sumber. Buka kembali hanya satu jalur setelah saldo dan jumlah transaksi cocok.
+- **Pemeliharaan:** respons aktivasi alarm saat deploy membuktikan jadwal tersimpan, bukan
+  pekerjaan selesai. Cek event `[audit-maintenance]` dan hasil audit/retensi per backend pada
+  tick pertama sebelum menilai pemeliharaan staging lulus.
+
+### 2.5 Restore sungguhan
+
+Jangan pakai `d1:restore --live`, `rollback-migration --live`, atau CLI arsip dari
+checkout lama untuk D1 aktif tiga akun: konfigurasi bawaan masih menunjuk shard legacy.
+Restore penuh produksi memerlukan prosedur terpisah yang membuktikan identitas akun dan
+D1 tujuan, membekukan penulis/koordinator yang relevan, dan melindungi transaksi setelah snapshot.
+
+Untuk arsip JSON, pakai `node scripts/restore-archive.mjs --file <archive.json> --dry-run`.
+Apply yang tersedia hanya untuk Workerd lokal dengan skema mutakhir dan `--expect-sha256`
+yang disetujui. `--remote --apply` ditolak; kompatibilitas CLI dengan `0051` tidak berarti
+jalur restore produksi sudah disertifikasi.
 
 ## 3. Migrasi schema
 
-Migrasi tidak pernah ikut deploy. Tabel `d1_migrations` di ketiga shard produksi mencatat
-migrasi yang sudah diterapkan (0000–0044 per 22 Oktober 2026), jadi jalur utama memakai
-ledger itu:
+Migrasi tidak pernah ikut deploy. Sumber rilis topologi tiga akun adalah
+`release/branch-account-staging`; produksi aktif sudah mencatat `0051`–`0053` di ketiga
+D1. Jangan jalankan migrasi dari checkout yang tidak memuat riwayat tersebut. Ledger
+`d1_migrations` tetap menjadi sumber versi tiap target:
 
 1. Backup dan verifikasi (§1).
 2. Tinjau isi SQL migrasi baru. Pastikan aditif atau punya rencana rollback.
@@ -102,20 +368,17 @@ ledger itu:
    node scripts/migrate-production.mjs
    ```
    Tanpa `--apply` skrip hanya memvalidasi. `pnpm d1:migrate` menerapkan ke D1 lokal.
-4. Terapkan migrasi yang belum tercatat ke ketiga shard, berurutan, berhenti di kegagalan pertama:
-   ```powershell
-   pnpm d1:migrate:live
-   ```
+4. Terapkan hanya migrasi yang sudah ditinjau dan belum tercatat ke tiga D1 aktif, dengan
+   inventaris aktif per akun, satu D1 sekali jalan. Catat SQL dan nama migrasi dalam batch
+   D1 yang sama, readback tiap target, dan berhenti pada kegagalan pertama. `pnpm
+d1:migrate:live` bawaan mengacu ke konfigurasi legacy, bukan runner tiga akun.
 5. Verifikasi tabel/kolom baru dengan `SELECT`/`PRAGMA table_info` per shard, dan pastikan
    `SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1` menunjuk migrasi terbaru.
 6. Baru deploy aplikasi yang membutuhkan schema itu.
 
-Jangan menerapkan file migrasi dengan `wrangler d1 execute --file`: cara itu tidak mencatat ke
-`d1_migrations`, sehingga `d1:migrate:live` berikutnya akan mencoba menerapkannya ulang.
-Bila terpaksa (darurat), catat nama file itu ke `d1_migrations` di shard yang sama sesudahnya.
-
-Rollback schema memakai `node scripts/rollback-migration.mjs --shard <BINDING> --backup-manifest <manifest> --expect-baseline <baseline.json> --expect-baseline-sha256 <hash> --dry-run`
-(default dry-run; `--live --apply` hanya dengan persetujuan).
+Jangan terapkan `wrangler d1 execute --file` yang tidak mencatat `d1_migrations` di batch
+sama. Untuk rollback D1 aktif, ikuti prosedur khusus migrasi yang sudah diuji; jangan
+menimpa penjualan baru dengan snapshot lama.
 
 ### 3.1 Kesehatan data sebelum migrasi enforcement
 
@@ -185,91 +448,109 @@ Bandingkan ulang seluruh baris dan trigger. Rollback tidak menghapus catatan `d1
 rencanakan forward-fix secara terpisah dan jangan mengaktifkan kembali penulisan sampai verifikasi
 selesai.
 
+### 3.4 Migrasi 0052: hapus indeks path telemetri
+
+`0052` hanya menghapus `idx_request_metrics_branch_path`. Kolom, baris, kebijakan
+retensi, dan indeks monitoring `idx_request_metrics_branch_created` tetap. Halaman
+indeks dapat dipakai ulang; jangan menganggap ukuran file D1 langsung mengecil.
+
+Sebelum rilis: pastikan tidak ada konsumen eksternal yang mengandalkan indeks path,
+verifikasi perubahan di D1 staging, dan ambil backup baru ketiga D1 aktif. Cek bahwa
+`0051` adalah migrasi terakhir dan indeks path serta indeks waktu ada di setiap target.
+Terapkan ke satu D1 aktif pada satu waktu; catat `0052` dalam `d1_migrations` di batch yang
+sama. Verifikasi indeks path tidak ada, indeks waktu masih ada, monitoring berjalan, dan
+hentikan rollout jika salah satu target gagal. Jangan arahkan migrasi ke shard legacy.
+
+Jika indeks ternyata masih dibutuhkan, pulihkan lewat migrasi lanjutan yang menjalankan
+`CREATE INDEX idx_request_metrics_branch_path ON request_metrics(cabang_id, path);`.
+Jangan restore seluruh D1 atau hapus catatan `0052` hanya untuk mengembalikan indeks.
+
+### 3.5 Migrasi 0053: hapus indeks duplikat ringkasan penjualan
+
+`0053` hanya menghapus `idx_daily_sales_branch_date_range`. Indeks unik
+`idx_daily_sales_branch_date` tetap melayani rentang tanggal dan menjaga satu ringkasan
+per cabang/tanggal untuk upsert POS. Tidak ada perubahan baris atau kontrak laporan.
+
+Sesudah `0052`, verifikasi kedua indeks mempunyai key `(cabang_id, tanggal_penjualan)` dan
+indeks yang dipertahankan unik; uji laporan rentang tanggal dan upsert POS di D1 staging.
+Gunakan backup baru dan verifikasi setiap target aktif. Bila perlu pulihkan indeks lewat
+migrasi lanjutan, gunakan:
+
+```sql
+CREATE INDEX idx_daily_sales_branch_date_range
+ON ringkasan_penjualan_harian(cabang_id, tanggal_penjualan);
+```
+
 ## 4. Deploy aplikasi
 
-1. Pastikan CI hijau pada commit HEAD `main`. Workflow Deploy menolak SHA selain HEAD.
-2. GitHub Actions → **Deploy** → `workflow_dispatch` dengan SHA, `ci_run_id` (run CI hijau
-   pemilik artifact), dan `dry_run=true`.
-3. Bila verifikasi manifest lulus, jalankan lagi dengan `dry_run=false` (perlu approval
-   environment `production`).
-4. Catat deployment ID Worker realtime dan Pages; keduanya harus dari SHA yang sama.
-5. Smoke (§5).
+1. Siapkan SHA release dan CI hijau pada SHA yang sama. Gunakan **Deploy** dari
+   `release/branch-account-staging` dengan `target=branch-account-staging`,
+   `staging_ref=release/branch-account-staging`, SHA dan `ci_run_id`. Verifikasi dengan
+   `dry_run=true` sebelum menerapkan.
+2. Untuk deploy staging tiga akun, jangan aktifkan opsi produksi. Jalankan smoke
+   di staging (§5).
+3. Untuk update produksi biasa, pilih `branch_production_candidate=refresh`.
+   Validasi identitas tiga D1 aktif dan status shift/antrean; hentikan rollout pada
+   kegagalan. Opsi cutover dan target legacy bukan jalur update aplikasi rutin.
+4. Setelah refresh backend, jalankan `branch_production_pages_paused=refresh` dengan
+   artefak **yang sama** untuk menyinkronkan aset Pages dalam mode buka. Backend baru
+   bisa merujuk pada JS/CSS yang tidak ada di Pages lama meski `/login` HTTP 200. Mode
+   refresh menolak artefak yang kehilangan aset rujukan backend dan membaca kembali
+   hash aset publik sesudah deploy. Gunakan waktu sepi untuk pasangan deploy ini.
+5. Catat versi backend/Pages sebelum dan sesudah rilis. Uji login browser dan pastikan
+   `/pos` termuat tanpa aset hilang atau error JavaScript di tiga cabang. Pastikan GET
+   dan POST `/operasional` mengembalikan 404 tanpa pengalihan.
 
-Manifest wajib memiliki inventori checksum config Cloudflare dan metadata migrasi
-yang lengkap. Grup yang hilang/kosong atau hash file yang dihapus tetap ditolak,
-meskipun SHA dan byte bundle cocok. Ambil ulang artefak dari CI yang benar atau
-bangun ulang melalui CI; jangan mengisi inventori secara manual untuk melewati gate.
-
-Commit dokumentasi yang di-push sesudah CI membuat SHA lama gagal "Assert Release SHA";
-deploy HEAD terbaru dengan run CI miliknya.
-
-Jangan merangkai build dan deploy manual dari laptop: build parsial pernah menghasilkan
-worker baru dengan aset basi (semua JS/CSS 404). Artifact CI memuat seluruh
-`.svelte-kit/cloudflare`, `.svelte-kit/cloudflare-tmp`, dan `.svelte-kit/output/server`.
-
-Verifikasi artifact membandingkan hash byte. Checkout Windows lama yang masih CRLF gagal
-dengan pesan "Hanya beda akhir baris CRLF"; perbaiki dengan checkout ulang setelah
-memastikan tidak ada perubahan lokal: `git rm --cached -r . && git reset --hard`.
-
-**Rollback kode**: revert commit rilis, tunggu CI hijau, lalu deploy seperti di atas.
-Darurat: pilih deployment Pages dan versi Worker sebelumnya di dashboard Cloudflare
-dan catat ID-nya.
+Gunakan artefak CI utuh dengan inventori config dan migrasi terverifikasi, bukan build
+parsial dari laptop. SHA deploy harus tetap HEAD ref yang dipilih. Jika harus rollback
+update rutin, pulihkan versi Worker terdampak yang dicatat pada ringkasan deploy. Jangan
+aktifkan penulis legacy, timpa D1 dari snapshot lama, atau rollback Pages untuk update
+yang tidak menyentuh Pages.
 
 ## 4a. Staging
 
-Staging memakai resource terpisah yang semuanya berakhiran `-staging`: tiga D1
-(`zatiaras-*-group-staging`), bucket R2 `zatiaras-assets-staging`, Worker
-`zatiaraspos-realtime-staging`, dan proyek Pages `zatiaraspos-staging`
-(`https://zatiaraspos-staging.pages.dev`). Config-nya ada di `staging/`; config produksi tidak
-dipakai. `test:staging` gagal bila config staging menunjuk resource produksi.
+Alamat publik staging adalah **https://zatiaraspos-staging.pages.dev**. Pages hanya
+meneruskan request ke `zpos-gateway-staging` lewat service binding; tidak memiliki D1
+atau R2. Alamat `workers.dev` lama mengalihkan navigasi ke Pages. Browser memakai sesi
+per origin, jadi login ulang saat berpindah alamat.
 
-**Setup sekali jalan (pemilik akun Cloudflare):**
+Gateway tetap melayani tiga Worker/D1 `zpos-{samarinda,balikpapan,berau}-staging`,
+masing-masing di akun cabangnya. R2 `zpos-shared-assets-staging` terpisah dari bucket
+produksi. Gunakan fixture sintetis, bukan akun atau data pelanggan produksi. Staging
+masih berbagi kuota akun dengan produksi di cabang masing-masing.
 
-1. Buat resource dan isi ID D1 ke `staging/*.jsonc` (idempoten, aman diulang):
-   ```powershell
-   pnpm staging:setup
-   ```
-   Commit perubahan `staging/*.jsonc` yang dihasilkan.
-2. Isi data. Pilihan A, salinan produksi: ambil backup (§1), lalu muat tiap shard ke D1 staging
-   yang masih kosong:
-   ```powershell
-   pnpm exec wrangler d1 execute DB_SAMARINDA_GROUP --remote --config staging/wrangler.realtime.jsonc --file <output-dir><run-id>db_samarinda_group.sql --yes
-   ```
-   Ulangi untuk `DB_BALIKPAPAN_GROUP` dan `DB_BERAU_GROUP`. Akun dan katalog ikut tersalin, jadi
-   login staging sama dengan produksi. Pilihan B, database kosong: `pnpm d1:migrate:staging`, lalu
-   seed UAT `scripts/seed-uat-samarinda.sql` ke `DB_SAMARINDA_GROUP` dengan perintah yang sama.
-3. Secret Pages staging (kunci harga berbeda dari produksi):
-   ```powershell
-   pnpm exec wrangler pages secret put POS_PRICE_SIGNING_KEY --project-name zatiaraspos-staging
-   ```
-   `OPENROUTER_API_KEY` opsional, dengan cara yang sama.
-4. GitHub → Settings → Environments → buat environment `staging` (tanpa reviewer), lalu isi
-   secret `CLOUDFLARE_API_TOKEN`. Secret produksi tersimpan di environment `production`, bukan
-   level repository, jadi staging tidak mewarisinya. Dari token di `.env` tanpa menampilkannya:
-   ```powershell
-   grep '^CLOUDFLARE_API_TOKEN=' .env | cut -d= -f2- | gh secret set CLOUDFLARE_API_TOKEN --env staging
-   ```
-   VAPID staging opsional.
-
-**Setiap rilis:**
-
-1. Migrasi baru ke staging dulu: `pnpm d1:migrate:staging`.
-2. Workflow **Deploy** dengan `target=staging` (dry-run tidak perlu; artifact diverifikasi di job
-   verify). `staging_ref` boleh `main` (default) atau branch `release/*`. Untuk preview branch,
-   jalankan workflow dari ref yang memuat perubahan workflow dan isi `staging_ref` dengan nama
-   branch release itu. SHA wajib HEAD ref terpilih, dan `ci_run_id` wajib menunjuk workflow CI
-   hijau pada SHA yang sama. Ref lain, SHA yang sudah bergeser, dan CI yang belum hijau ditolak
-   sebelum deploy. Produksi tetap wajib HEAD `main`; `staging_ref` diabaikan untuk produksi.
-3. Smoke di staging (§5). Bila lolos, migrasi produksi (§3) dan Deploy `target=production`.
-
-Staging berbagi kuota akun Cloudflare dengan produksi; pantau pemakaian D1/Workers di dashboard.
+Nama Pages lama dipakai ulang hanya sebagai pintu masuk. Worker realtime dan D1 staging
+satu akun (`zatiaraspos-realtime-staging` dan `zatiaras-*-group-staging`) tetap dipensiunkan.
+Jangan jalankan setup atau deploy legacy. Setelah deploy, periksa login, CSRF, aset dan
+redirect; bila cutover URL perlu dibatalkan, rilis revert lewat CI untuk memulihkan origin
+Worker sebelumnya tanpa mengubah data cabang.
 
 ## 5. Smoke per cabang
+
+Untuk cabang yang dikelola kios, uji **Buka/Tutup Sesi** dari dashboard pemilik.
+Status dan tindakan harus dikonfirmasi oleh koordinator, walaupun laporan D1 masih
+menyusul. Gunakan PIN toko jika diminta. Jangan menutup salinan shift di D1 atau
+menghapus penanda alih jalur untuk mengatasi konflik. Jika PIN shift terlupa, pemilik
+cabang memilih **Lupa PIN?** di modal yang sama, memverifikasi password akunnya, lalu
+menetapkan PIN baru. Reset tidak membuka/tutup shift, tidak mengubah PIN halaman lain,
+dan tidak membolehkan kasir melewati PIN. Jangan mengirim PIN/password lewat chat.
 
 Login valid/invalid; kunci PIN; buka/tutup sesi; checkout tunai dan non-tunai (total,
 kembalian, ledger, stok, ringkasan, struk); satu replay offline tanpa duplikat; void dan
 ubah metode bayar; laporan dan pajak; realtime di dua browser; cetak struk di printer
 yang dipakai cabang.
+
+### Verifikasi transaksi nyata per cabang
+
+Gunakan penjualan yang memang terjadi, bukan penjualan diagnostik di produksi. Cek
+baris POS, nomor dan snapshot struk, detail, serta tautan ke shift yang sudah ditutup
+secara baca-saja di D1 aktif cabang. Cek antrean koordinator lewat pemeriksaan kesiapan
+backup. Catat tanggal, cabang, dan hasil tanpa membagikan isi struk atau data pelanggan.
+
+Operator cabang mengonfirmasi struk fisik, kas, stok fisik, dan antrean offline di semua
+HP; tidak ada bukti server yang menggantikan pemeriksaan itu. Cocokkan penjualan POS
+sementara terhadap kas, struk, dan stok sebelum re-entry; jangan gandakan transaksi.
+Jika tidak ada penjualan pasca-cutover, catat _belum bisa diverifikasi_, bukan _lulus_.
 
 ### Pemeriksaan struk
 
@@ -336,6 +617,56 @@ menghapus file unduhan. Jika terputus, pilih rentang yang sama untuk melanjutkan
 bila tidak ada transaksi aktif tersisa, bagian arsip rentang yang sama tersedia
 untuk diunduh ulang. Arsip lama berbasis batas tahun tetap dapat dipulihkan.
 
+#### Persiapan retensi arsip (tanpa penghapusan)
+
+Gunakan backup R2 lengkap yang disimpan di luar bucket dan di luar workspace. Proses
+`verify` mencocokkan byte salinan, checksum SHA-256, cabang, dan kontrak restore, lalu
+menyimpan bukti pertama. `preview` memeriksa ulang salinan; 24 jam dihitung sejak bukti
+itu dibuat, bukan sejak arsip dibuat atau diunduh.
+
+```powershell
+rtk pnpm r2:archive-retention verify "<ABSOLUTE_BACKUP_PATH>\manifest.r2.json"
+rtk pnpm r2:archive-retention preview "<ABSOLUTE_BACKUP_PATH>\manifest.r2.json"
+```
+
+Manifest backup yang diterima berskema `zatiaraspos-r2-backup-v1` dan memerlukan `COMPLETE`
+tanpa `FAILED.json`. Jangan edit manifest atau `archive-retention-proof.json`. Bukti lokal
+ini hanya menandai arsip untuk review dan tidak menambah jadwal Windows atau Cloudflare.
+Pembanding untuk smoke R2 staging membaca metadata sebelum dan sesudah membaca byte.
+Key, ukuran, ETag, waktu modifikasi, dan SHA-256 harus cocok. Objek yang berubah atau
+hilang, kegagalan baca, dan bukti sebelum 24 jam tidak menghasilkan kecocokan. Ini tetap
+bukan izin menghapus: saat penghapusan diterapkan, versi juga harus terlindungi dari
+pergantian **setelah** pemeriksaan terakhir, dan salinan terpisah harus masih dapat
+dipulihkan.
+
+**Jangan gunakan `DELETE` REST R2 dengan `If-Match` sebagai pengaman.** Pada uji bucket
+staging, objek sintetis ditimpa dengan payload berukuran sama dan ETag berbeda. `DELETE`
+dengan ETag lama mengembalikan HTTP 200 dan menghapus objek pengganti. Uji hanya memakai satu
+key sintetis yang unik dan memastikan key tersebut tidak tersisa; produksi tidak disentuh.
+Daftar [operasi kondisional R2 S3](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)
+juga tidak mencantumkan `DeleteObject`. Jangan menggantinya dengan pola `HEAD` lalu `DELETE`:
+penulisan masih bisa terjadi di antaranya. Sebelum menambah hapus manual, buktikan bahwa
+jalur penulisan dan penghapusan dikendalikan bersama dan tidak ada jalur tulis lain yang
+bisa mengganti objek yang sedang diproses.
+
+Untuk jalur aplikasi, snapshot baru dibuat dengan syarat atomik bahwa key belum ada.
+Relay menolak overwrite, termasuk upload dengan byte yang sama, dan tetap melarang hapus
+arsip. Tabrakan key membatalkan chunk tanpa menghapus detail transaksi dari D1. Perlindungan
+ini tidak mengunci dashboard/API R2 bagi admin, tidak mencegah penggunaan ulang key setelah
+objek dihapus di luar aplikasi, dan belum menjadi prosedur hapus manual. Saat perubahan ini
+dirilis, perbarui relay R2 sebelum backend cabang agar backend dengan adapter tidak bergantung
+pada relay lama yang masih mengizinkan overwrite.
+
+Untuk relay produksi yang **sudah aktif**, jalankan **Deploy** dari artifact CI yang hijau
+pada `release/branch-account-staging`, dengan `target=branch-account-staging` dan
+`branch_production_storage_writes=harden`. Jalankan dry-run dahulu. Mode ini memeriksa kasir
+`branch-open`, bucket dan mode relay, serta mencatat ID versi relay lama di ringkasan run
+sebelum update. Mode ini tidak menulis atau menghapus objek R2, tidak mengganti secret,
+dan tidak men-deploy Worker kasir, Pages, atau D1. Jika pemeriksaan sesudah deploy gagal
+setelah versi berubah, cek kesehatan relay dan pulihkan versi sebelumnya di **Workers →
+`zatiaraspos-storage` → Deployments**; jangan rollback gateway kasir atau mengaktifkan
+penulis legacy. Jangan jalankan deploy relay lain bersamaan.
+
 ### Dashboard saat PWA dibuka kembali
 
 Dashboard meminta data terbaru saat halaman kembali terlihat/fokus, dipulihkan browser,
@@ -361,6 +692,12 @@ gagal; login atau isolasi cabang gagal; selisih uang/pajak/stok/ringkasan/struk;
 duplikat; event realtime lintas cabang.
 
 ## 7. Monitoring stok per cabang
+
+Pembersihan `request_metrics` tetap menghapus metrik cabang yang lebih tua dari 90 hari,
+FIFO menurut `rowid`, maksimal 5.000 per giliran. Pemilihan tetap memakai indeks waktu
+per cabang; langkah `DELETE` mengambil `rowid` terpilih langsung agar tidak memindai
+indeks cabang untuk kedua kalinya. Ini tidak mengubah pembacaan monitor/alert atau
+menambah indeks. Seleksi tetap menafsirkan offset waktu dengan `julianday`.
 
 - Diubah pemilik di `/pengaturan/pemilik/stok`. Tersedia untuk semua cabang; gate pilot
   `stock_feature_rollout` sudah dihapus (migrasi 0047).
@@ -418,10 +755,11 @@ duplikat; event realtime lintas cabang.
 
 ## 9. Wipe riwayat transaksi uji (satu cabang)
 
-Destruktif; rollback satu-satunya adalah restore dari backup.
+Destruktif; rollback satu-satunya adalah restore dari backup. Perintah berikut hanya
+untuk konfigurasi lama; jangan jalankan pada D1 aktif lintas akun.
 
 ```powershell
-pnpm d1:backup -- --output-dir "<ABSOLUTE_PATH_OUTSIDE_WORKSPACE>" --env-file .env
+rtk pnpm d1:backup -- --legacy-source --output-dir "<ABSOLUTE_PATH_OUTSIDE_WORKSPACE>" --env-file .env
 pnpm d1:backup -- --verify-manifest <output-dir>\<run-id>\manifest.sha256.json
 pnpm d1:wipe-history --branch <cabang> --backup-manifest <manifest> --expect-baseline <baseline.json> --expect-baseline-sha256 <hash> --dry-run
 # Sesudah persetujuan pemilik:

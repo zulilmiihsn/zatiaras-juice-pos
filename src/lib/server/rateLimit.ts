@@ -90,15 +90,6 @@ export async function consumeRateLimit(
 	windowMs: number,
 	platform?: App.Platform
 ): Promise<RateLimitResult> {
-	const durableResult = await consumeDurableRateLimit(
-		platform,
-		branch,
-		identifier,
-		limit,
-		windowMs
-	);
-	if (durableResult) return durableResult;
-
 	const now = Date.now();
 	const resetAt = now + windowMs;
 	const id = rateLimitId(branch, identifier);
@@ -114,6 +105,15 @@ export async function consumeRateLimit(
 			resetAt: now + windowMs
 		};
 	}
+
+	const durableResult = await consumeDurableRateLimit(
+		platform,
+		branch,
+		identifier,
+		limit,
+		windowMs
+	);
+	if (durableResult) return durableResult;
 
 	try {
 		// Satu UPSERT atomik: reset window atau increment dalam satu statement.
@@ -142,7 +142,7 @@ export async function consumeRateLimit(
 			backend: 'd1',
 			limit,
 			count,
-			retryAfterSeconds: allowed ? 0 : Math.max(0, Math.ceil((rowResetAt - now) / 1000)),
+			retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((rowResetAt - now) / 1000)),
 			resetAt: rowResetAt
 		};
 	} catch (error) {

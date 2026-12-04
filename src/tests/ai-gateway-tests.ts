@@ -693,6 +693,46 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 	const error = await callAiChat(KEY, URL, MESSAGES, BASE, quota.fetchImpl).catch((e) => e);
 	assert.equal(error?.code, 'UPSTREAM_ERROR');
 	assert.equal(error?.status, 429);
+
+	// Primary timeout atau network error -> fallback tetap dicoba.
+	const afterTimeout = scripted([(signal) => hang(signal), okContent('cadangan-timeout')]);
+	assert.equal(
+		await callAiChat(KEY, URL, MESSAGES, { ...BASE, timeoutMs: 40 }, afterTimeout.fetchImpl),
+		'cadangan-timeout'
+	);
+	assert.equal(afterTimeout.calls.length, 2);
+
+	const afterNetwork = scripted([
+		async () => {
+			throw new Error('network reset');
+		},
+		okContent('cadangan-network')
+	]);
+	assert.equal(
+		await callAiChat(KEY, URL, MESSAGES, BASE, afterNetwork.fetchImpl),
+		'cadangan-network'
+	);
+	assert.equal(afterNetwork.calls.length, 2);
+
+	// Stream resilient dengan client abort setelah status non-2xx harus melempar CLIENT_ABORTED.
+	const abortCtrl = new AbortController();
+	const streamAbort = scripted([
+		async () => {
+			abortCtrl.abort();
+			return status(503);
+		},
+		new Response('should-not-run', { status: 200 })
+	]);
+	const abortErr = await requestAiStreamResilient(
+		KEY,
+		URL,
+		MESSAGES,
+		{ ...BASE, clientSignal: abortCtrl.signal },
+		streamAbort.fetchImpl
+	).catch((e) => e);
+	assert.ok(abortErr instanceof AiGatewayError);
+	assert.equal(abortErr.code, 'CLIENT_ABORTED');
+	assert.equal(streamAbort.calls.length, 1);
 }
 
 console.log('ai-gateway-tests: all assertions passed');

@@ -2,7 +2,8 @@ import type { D1PreparedStatement } from '@cloudflare/workers-types';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
-import { loadStockPolicy } from '$lib/server/stockPolicy';
+import { loadStockPolicy } from '$lib/server/stock/stockPolicy';
+import { DomainError } from '$lib/server/domainError';
 
 export type SessionUser = App.Locals['authSession'];
 
@@ -35,13 +36,10 @@ export interface SaveAtomicBody {
 	resep?: AtomicRecipeInput[];
 }
 
-export class SaveAtomicError extends Error {
-	readonly status: number;
-
+export class SaveAtomicError extends DomainError {
 	constructor(status: number, message: string) {
-		super(message);
+		super(status, message);
 		this.name = 'SaveAtomicError';
-		this.status = status;
 	}
 }
 

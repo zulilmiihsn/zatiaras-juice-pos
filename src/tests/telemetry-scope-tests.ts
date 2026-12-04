@@ -3,7 +3,8 @@ import { createTestD1 } from './helpers/testD1';
 import {
 	branchFromObservation,
 	recordErrorEvent,
-	recordRequestMetric
+	recordRequestMetric,
+	shouldSampleRequestMetric
 } from '../lib/server/observability';
 
 const { db, close } = await createTestD1();
@@ -89,3 +90,74 @@ try {
 } finally {
 	await close();
 }
+
+// Sampling request_metrics: error dan request lambat selalu dicatat, 2xx/3xx cepat disampel.
+assert.equal(
+	shouldSampleRequestMetric({ status: 400, durationMs: 1, sampleRate: 0, roll: 0.99 }),
+	true
+);
+assert.equal(
+	shouldSampleRequestMetric({ status: 500, durationMs: 5, sampleRate: 0, roll: 0.99 }),
+	true
+);
+assert.equal(
+	shouldSampleRequestMetric({ status: 200, durationMs: 1000, sampleRate: 0, roll: 0.99 }),
+	true
+);
+assert.equal(
+	shouldSampleRequestMetric({ status: 304, durationMs: 1500, sampleRate: '0', roll: 0.99 }),
+	true
+);
+
+// Default 10% untuk 2xx/3xx cepat (< 1000 ms).
+assert.equal(shouldSampleRequestMetric({ status: 200, durationMs: 50, roll: 0 }), true);
+assert.equal(shouldSampleRequestMetric({ status: 200, durationMs: 999, roll: 0.099 }), true);
+assert.equal(shouldSampleRequestMetric({ status: 302, durationMs: 50, roll: 0.1 }), false);
+assert.equal(shouldSampleRequestMetric({ status: 200, durationMs: 50, roll: 0.95 }), false);
+
+// Konfigurasi env string & clamping [0, 1] + fallback aman pada nilai rusak.
+assert.equal(
+	shouldSampleRequestMetric({ status: 200, durationMs: 10, sampleRate: '0.25', roll: 0.24 }),
+	true
+);
+assert.equal(
+	shouldSampleRequestMetric({ status: 200, durationMs: 10, sampleRate: '0.25', roll: 0.25 }),
+	false
+);
+assert.equal(
+	shouldSampleRequestMetric({ status: 200, durationMs: 10, sampleRate: '-0.5', roll: 0 }),
+	false
+);
+assert.equal(
+	shouldSampleRequestMetric({ status: 200, durationMs: 10, sampleRate: '0', roll: 0 }),
+	false
+);
+assert.equal(
+	shouldSampleRequestMetric({ status: 200, durationMs: 10, sampleRate: '1.5', roll: 0.999 }),
+	true
+);
+assert.equal(
+	shouldSampleRequestMetric({ status: 200, durationMs: 10, sampleRate: 2, roll: 0.999 }),
+	true
+);
+for (const invalidRate of ['', '   ', 'invalid', 'Infinity', Number.NaN, null, undefined]) {
+	assert.equal(
+		shouldSampleRequestMetric({
+			status: 200,
+			durationMs: 10,
+			sampleRate: invalidRate,
+			roll: 0.05
+		}),
+		true
+	);
+	assert.equal(
+		shouldSampleRequestMetric({
+			status: 200,
+			durationMs: 10,
+			sampleRate: invalidRate,
+			roll: 0.1
+		}),
+		false
+	);
+}
+console.log('telemetry-scope-tests: shouldSampleRequestMetric sampling & clamping passed');

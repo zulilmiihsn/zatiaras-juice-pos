@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { getTableColumns, getTableName } from 'drizzle-orm';
+import * as drizzleSchema from '../lib/database/schema';
 
 /**
  * Migration Matrix & Schema Verification Tests (DB-002 / QA-002)
@@ -83,6 +85,21 @@ for (const file of files) {
 		file === '0042_archive_restore_staging.sql'
 			? JSON.stringify(db.prepare('SELECT * FROM buku_kas ORDER BY id').all())
 			: null;
+	const metricsUpgrade = file === '0052_drop_request_metrics_branch_path_index.sql';
+	if (metricsUpgrade)
+		db.exec(`INSERT INTO request_metrics (id, cabang_id, method, path, status, duration_ms, created_at)
+			VALUES ('metrics-a','samarinda','GET','/api/produk',200,2,'2026-11-01T00:00:00.000Z'),
+			       ('metrics-b','berau','POST','/api/pos',503,51,'2026-11-01T00:00:01.000Z');`);
+	const beforeMetrics = metricsUpgrade
+		? db.prepare('SELECT * FROM request_metrics ORDER BY id').all()
+		: null;
+	const summaryUpgrade = file === '0053_drop_duplicate_daily_sales_index.sql';
+	if (summaryUpgrade)
+		db.exec(`INSERT INTO ringkasan_penjualan_harian (id,cabang_id,tanggal_penjualan,penjualan_kotor)
+			VALUES ('summary-a','samarinda','2026-11-01',3000),('summary-b','berau','2026-11-01',7000);`);
+	const reportRange = `SELECT id, penjualan_kotor FROM ringkasan_penjualan_harian
+		WHERE cabang_id='samarinda' AND tanggal_penjualan BETWEEN '2026-11-01' AND '2026-11-30' ORDER BY tanggal_penjualan`;
+	const beforeSummary = summaryUpgrade ? db.prepare(reportRange).all() : null;
 	const content = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
 	const statements = content
 		.split('--> statement-breakpoint')
@@ -102,7 +119,51 @@ for (const file of files) {
 		assert.equal(db.prepare('SELECT COUNT(*) AS n FROM archive_restore_rows').get()?.n, 0);
 		db.exec("DELETE FROM buku_kas WHERE id='upgrade-staging-history'");
 	}
+	if (beforeMetrics) {
+		assert.deepEqual(db.prepare('SELECT * FROM request_metrics ORDER BY id').all(), beforeMetrics);
+		const indexes = db
+			.prepare('PRAGMA index_list(request_metrics)')
+			.all()
+			.map((row) => row.name);
+		assert.ok(indexes.includes('idx_request_metrics_branch_created'));
+		assert.ok(!indexes.includes('idx_request_metrics_branch_path'));
+		db.exec("DELETE FROM request_metrics WHERE id IN ('metrics-a','metrics-b')");
+	}
+	if (beforeSummary) {
+		assert.deepEqual(db.prepare(reportRange).all(), beforeSummary);
+		const indexes = db.prepare('PRAGMA index_list(ringkasan_penjualan_harian)').all();
+		assert.ok(
+			indexes.some((row) => row.name === 'idx_daily_sales_branch_date' && row.unique === 1)
+		);
+		assert.ok(!indexes.some((row) => row.name === 'idx_daily_sales_branch_date_range'));
+		db.exec(`INSERT INTO ringkasan_penjualan_harian (id,cabang_id,tanggal_penjualan,penjualan_kotor)
+			VALUES ('summary-retry','samarinda','2026-11-01',2000)
+			ON CONFLICT(cabang_id,tanggal_penjualan) DO UPDATE SET penjualan_kotor=penjualan_kotor+excluded.penjualan_kotor;`);
+		assert.deepEqual(
+			db
+				.prepare(reportRange)
+				.all()
+				.map((row) => ({ ...row })),
+			[{ id: 'summary-a', penjualan_kotor: 5000 }]
+		);
+		assert.equal(
+			db
+				.prepare("SELECT penjualan_kotor FROM ringkasan_penjualan_harian WHERE id='summary-b'")
+				.get()?.penjualan_kotor,
+			7000
+		);
+		db.exec("DELETE FROM ringkasan_penjualan_harian WHERE id IN ('summary-a','summary-b')");
+	}
 }
+
+assert.deepEqual(
+	db
+		.prepare('PRAGMA table_info(archive_restore_rows)')
+		.all()
+		.map(({ name }) => name),
+	['job_id', 'kind', 'row_id', 'data_json'],
+	'Ownership of restore staging rows is derived from the job'
+);
 
 const legacyPurchase = db
 	.prepare(
@@ -630,6 +691,43 @@ assert.throws(
 			WHERE cabang_id = 'samarinda' AND idempotency_key = 'matrix-review'`),
 	/INVALID_OFFLINE_STOCK_REVIEW_TRANSITION/
 );
+
+// 4. Schema-vs-migration parity: setiap tabel dan kolom hasil replay migrasi harus ada di barrel schema.ts.
+const sqlSchemaTables = new Map<string, string[]>();
+for (const tableRow of db
+	.prepare(
+		"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+	)
+	.all() as Array<{ name: string }>) {
+	const cols = (db.prepare(`PRAGMA table_info(${tableRow.name})`).all() as Array<{ name: string }>)
+		.map((c) => c.name)
+		.sort();
+	sqlSchemaTables.set(tableRow.name, cols);
+}
+
+const tsSchemaTables = new Map<string, string[]>();
+for (const exported of Object.values(drizzleSchema)) {
+	if (exported && typeof exported === 'object' && Symbol.for('drizzle:Name') in exported) {
+		const tableObj = exported as Parameters<typeof getTableName>[0];
+		tsSchemaTables.set(getTableName(tableObj), Object.keys(getTableColumns(tableObj)).sort());
+	}
+}
+
+assert.deepEqual(
+	[...tsSchemaTables.keys()].sort(),
+	[...sqlSchemaTables.keys()].sort(),
+	'Tabel di barrel schema.ts harus cocok 1:1 dengan seluruh migrasi SQL'
+);
+for (const [tableName, sqlCols] of sqlSchemaTables.entries()) {
+	assert.deepEqual(
+		tsSchemaTables.get(tableName),
+		sqlCols,
+		`Kolom tabel ${tableName} di schema.ts harus cocok dengan hasil migrasi SQL`
+	);
+}
+assert.ok(tsSchemaTables.has('kiosk_shift_cutover'));
+assert.ok(tsSchemaTables.has('kiosk_inventory_projection_permit'));
+assert.ok(tsSchemaTables.get('sesi_toko')?.includes('kiosk_managed'));
 
 console.log(
 	`migration-matrix-tests: Verified ${files.length}/${files.length} migrations against journal & manifest + Real SQLite PRAGMA quick_check: ok (100% integrity)`

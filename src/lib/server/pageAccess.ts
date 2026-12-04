@@ -33,8 +33,8 @@ export async function requirePageAccess(
 	rawDb: D1Database,
 	session: AuthSession,
 	page: ProtectedPage
-): Promise<void> {
-	if (session.role === 'pemilik' || session.role === 'admin') return;
+): Promise<{ offlineSummary: boolean }> {
+	if (session.role === 'pemilik' || session.role === 'admin') return { offlineSummary: true };
 
 	const settings = (await rawDb
 		.prepare(
@@ -47,12 +47,12 @@ export async function requirePageAccess(
 		halaman_terkunci?: unknown;
 	} | null;
 
-	if (!settings) return;
+	if (!settings) return { offlineSummary: true };
 
 	const pinConfigured = Boolean(settings.pin_hash || (settings.pin && settings.pin !== '1234'));
 	if (!pinConfigured) {
 		// PIN belum dikonfigurasi pemilik: auto-bypass agar operasional kasir tidak terblokir
-		return;
+		return { offlineSummary: true };
 	}
 
 	let lockedPages: string[];
@@ -61,11 +61,10 @@ export async function requirePageAccess(
 	} catch {
 		throw kitError(500, 'Konfigurasi halaman terkunci tidak valid');
 	}
-	if (!lockedPages.includes(page)) return;
+	if (!lockedPages.includes(page)) return { offlineSummary: true };
 
-	if (getPageUnlockExpiresAt(session, [page])) {
-		return;
-	}
+	// A temporary online PIN unlock never authorizes a persistent offline copy.
+	if (getPageUnlockExpiresAt(session, [page])) return { offlineSummary: false };
 
 	throw kitError(403, 'PIN_REQUIRED');
 }
@@ -99,6 +98,6 @@ export function requirePageAccessForBranch(
 	branch: BranchContext,
 	session: AuthSession,
 	page: ProtectedPage
-): Promise<void> {
+) {
 	return requirePageAccess(getRawDb(platform, branch), session, page);
 }

@@ -1,3 +1,5 @@
+import { DomainError } from './domainError';
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const TOKEN_VERSION = 1;
@@ -16,18 +18,20 @@ interface PosPricingTokenEnvelope<T> {
 	data: T;
 }
 
-export class PosPricingTokenError extends Error {
-	constructor(
-		message: string,
-		readonly code:
-			| 'SIGNING_KEY_UNAVAILABLE'
-			| 'TOKEN_INVALID'
-			| 'TOKEN_EXPIRED'
-			| 'TOKEN_BRANCH_MISMATCH'
-			| 'TOKEN_KIND_MISMATCH'
-	) {
-		super(message);
+type PosPricingTokenErrorCode =
+	| 'SIGNING_KEY_UNAVAILABLE'
+	| 'TOKEN_INVALID'
+	| 'TOKEN_EXPIRED'
+	| 'TOKEN_BRANCH_MISMATCH'
+	| 'TOKEN_KIND_MISMATCH';
+
+export class PosPricingTokenError extends DomainError {
+	override readonly code: PosPricingTokenErrorCode;
+
+	constructor(message: string, code: PosPricingTokenErrorCode) {
+		super(code === 'SIGNING_KEY_UNAVAILABLE' ? 503 : 400, message, { code });
 		this.name = 'PosPricingTokenError';
+		this.code = code;
 	}
 }
 

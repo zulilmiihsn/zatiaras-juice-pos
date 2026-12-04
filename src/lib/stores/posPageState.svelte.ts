@@ -5,6 +5,7 @@ import { goto } from '$app/navigation';
 import { createPosState, type PosProduct, type PosAddOn } from '$lib/stores/posState.svelte';
 import { posCart } from '$lib/stores/posCart.svelte';
 import { userRole } from '$lib/stores/userRole.svelte';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { productService } from '$lib/services/productService';
 import { getSesiAktif } from '$lib/services/sesiTokoService';
 import {
@@ -23,9 +24,13 @@ import type { Ingredient } from '$lib/types/product';
 import type { TokoSession } from '$lib/types/store';
 import type { CartItem } from '$lib/types/cart';
 
+import { getKioskPos, kioskDisplayCatalog } from '$lib/services/kioskPosSession';
+import { readPendingKioskPayment } from '$lib/services/kioskPosPayment';
+
 export function createPosPageState() {
-	const pos = createPosState();
-	const cart = posCart;
+	const kiosk = getKioskPos();
+	const pos = createPosState((kiosk && kioskDisplayCatalog(kiosk.session.products)) || undefined);
+	const cart = kiosk?.cart ?? posCart;
 
 	const currentUserRole = $derived(userRole.value || '');
 
@@ -64,9 +69,25 @@ export function createPosPageState() {
 	}
 
 	let realtimeDisposers: Array<() => void> = [];
+	let pendingKioskPayment = $state(false);
+
+	function readPendingPayment() {
+		if (!kiosk) return;
+		try {
+			pendingKioskPayment = readPendingKioskPayment(kiosk.session) !== null;
+		} catch {
+			// A blocked store must not be mistaken for an empty payment queue.
+			pendingKioskPayment = true;
+		}
+	}
 
 	function mount(): void {
 		cart.reloadFromStorage();
+		if (kiosk) {
+			readPendingPayment();
+			window.addEventListener('storage', readPendingPayment);
+			return;
+		}
 		void stockPolicyState.refresh().finally(() => {
 			syncStrictStockPreference();
 			checkLowStock();
@@ -92,6 +113,7 @@ export function createPosPageState() {
 		if (browser) {
 			window.removeEventListener('openTokoModal', cekSesiTokoAktif);
 			window.removeEventListener('storage', syncStrictStockPreference);
+			window.removeEventListener('storage', readPendingPayment);
 			for (const unsub of realtimeDisposers) unsub();
 			realtimeDisposers = [];
 		}
@@ -285,7 +307,11 @@ export function createPosPageState() {
 			return;
 		}
 		// Blokir kasir jika sesi toko belum dibuka
-		if (isKasirRole(currentUserRole) && !sesiAktif) {
+		if (
+			kiosk
+				? kiosk.session.shiftStatus.state !== 'open'
+				: isKasirRole(currentUserRole) && !sesiAktif
+		) {
 			showErrorNotif('Toko belum dibuka. Silakan buka toko terlebih dahulu!');
 			return;
 		}
@@ -392,17 +418,11 @@ export function createPosPageState() {
 		if (jumlah > 1) jumlah--;
 	}
 
-	let showToast = $state(false);
-	let toastMessage = $state('');
-	let toastType = $state<'success' | 'error' | 'warning' | 'info'>('success');
-
 	function showToastNotif(
 		message: string,
 		type: 'success' | 'error' | 'warning' | 'info' = 'success'
 	) {
-		toastMessage = message;
-		toastType = type;
-		showToast = true;
+		showToast(message, type);
 	}
 
 	function clearCart() {
@@ -515,18 +535,6 @@ export function createPosPageState() {
 		set showCartModal(value) {
 			showCartModal = value;
 		},
-		get showToast() {
-			return showToast;
-		},
-		set showToast(value) {
-			showToast = value;
-		},
-		get toastMessage() {
-			return toastMessage;
-		},
-		get toastType() {
-			return toastType;
-		},
 		get skeletonCount() {
 			return skeletonCount;
 		},
@@ -556,6 +564,19 @@ export function createPosPageState() {
 		},
 		pos,
 		cart,
+		kiosk: kiosk?.session,
+		get kioskOffline() {
+			return kiosk?.offline() ?? false;
+		},
+		get canQueueKiosk() {
+			return kiosk?.queueReady() ?? false;
+		},
+		get kioskQueue() {
+			return kiosk?.queued();
+		},
+		get pendingKioskPayment() {
+			return pendingKioskPayment;
+		},
 		sugarOptions,
 		iceOptions,
 		handleSearchInput,

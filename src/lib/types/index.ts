@@ -1,39 +1,17 @@
 /**
- * 📚 TYPE DEFINITIONS INDEX
- *
- * Central export file untuk semua type definitions
- * Import semua types dari sini untuk konsistensi
+ * Central export barrel untuk seluruh definisi tipe domain ZatiarasPOS.
  */
 
-// ============================================================================
-// 🍹 PRODUCT TYPES
-// ============================================================================
-
-export * from './product';
+export * from './ai';
 export * from './cart';
-
-// ============================================================================
-// 📊 LAPORAN & REPORT TYPES
-// ============================================================================
-
 export * from './laporan';
+export * from './orderNotifications';
 export * from './pajak';
-
-// ============================================================================
-// 🏪 STORE & SESSION TYPES
-// ============================================================================
-
+export * from './posCatalog';
+export * from './product';
 export * from './store';
 
-// ============================================================================
-// 🔔 NOTIFICATION & MODAL TYPES
-// ============================================================================
-
 export type NotifModalType = 'warning' | 'success' | 'error';
-
-// ============================================================================
-// 🎯 ERROR & EXCEPTION TYPES
-// ============================================================================
 
 export interface AppError {
 	code: string;

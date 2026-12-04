@@ -1,7 +1,7 @@
 import { json, error as kitError } from '@sveltejs/kit';
-import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
+import { requireSessionBranch, requireAnyRole, requireExactRole } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
-import { parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
 import {
 	requirePageAccessForBranch,
 	requireSessionReadAccessForBranch
@@ -13,7 +13,38 @@ import {
 	insertSesiTokoRowsForBranch,
 	updateSesiTokoRowForBranch
 } from '$lib/server/services/sesiTokoService';
+import {
+	changeOwnerKioskShift,
+	getOwnerShiftControl,
+	recoverOwnerShiftPin
+} from '$lib/server/kiosk/ownerKioskShift';
+import { readJsonBody } from '$lib/server/requestBody';
 import type { RequestHandler } from './$types';
+
+const noStore = { headers: { 'Cache-Control': 'no-store' } };
+
+async function changeKioskShift(
+	{ request, platform, locals }: Parameters<RequestHandler>[0],
+	action: 'open' | 'close'
+) {
+	const branch = requireSessionBranch(locals, new URL(request.url).searchParams.get('branch'));
+	const session = locals.authSession!;
+	requireExactRole(session.role, ['pemilik']);
+	try {
+		return json(
+			await changeOwnerKioskShift(
+				platform,
+				branch,
+				session.userId,
+				action,
+				await parseBody<unknown>(request)
+			),
+			noStore
+		);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+}
 
 /**
  * /api/sesi-toko — Resource route controller untuk tabel `sesi_toko` (buka/tutup toko).
@@ -22,23 +53,40 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
-	if (url.searchParams.get('summary') === '1' || url.searchParams.get('summary') === 'true') {
-		const sid = url.searchParams.get('id');
-		if (!sid) throw kitError(400, 'id sesi diperlukan');
-		await requireSessionReadAccessForBranch(platform, branch, locals.authSession!, sid, 'beranda');
-		const summary = await getSesiSummaryForBranch(platform, branch, sid);
-		if (!summary) throw kitError(404, 'Sesi tidak ditemukan');
-		return json(summary);
-	}
-	const limit = parseDataLimit(url.searchParams.get('limit'));
-	const id = url.searchParams.get('id');
-	const active = url.searchParams.get('is_active');
+	try {
+		if (url.searchParams.get('control') === '1') {
+			requireExactRole(locals.authSession!.role, ['pemilik']);
+			return json(await getOwnerShiftControl(platform, branch), noStore);
+		}
+		if (url.searchParams.get('summary') === '1' || url.searchParams.get('summary') === 'true') {
+			const sid = url.searchParams.get('id');
+			if (!sid) throw kitError(400, 'id sesi diperlukan');
+			await requireSessionReadAccessForBranch(
+				platform,
+				branch,
+				locals.authSession!,
+				sid,
+				'beranda'
+			);
+			const summary = await getSesiSummaryForBranch(platform, branch, sid);
+			if (!summary) throw kitError(404, 'Sesi tidak ditemukan');
+			return json(summary);
+		}
+		const limit = parseDataLimit(url.searchParams.get('limit'));
+		const id = url.searchParams.get('id');
+		const active = url.searchParams.get('is_active');
 
-	const rows = await getSesiTokoListForBranch(platform, branch, id, active, limit);
-	return json(rows);
+		const rows = await getSesiTokoListForBranch(platform, branch, id, active, limit);
+		return json(rows);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
-export const POST: RequestHandler = async ({ request, platform, locals }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request, platform, locals } = event;
+	if (new URL(request.url).searchParams.get('control') === '1')
+		return changeKioskShift(event, 'open');
 	const branch = requireSessionBranch(locals);
 	const session = locals.authSession!;
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
@@ -48,12 +96,34 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 
 	await requirePageAccessForBranch(platform, branch, session, 'beranda');
 
-	const rows = payloadRows(body.payload, branch);
-	const result = await insertSesiTokoRowsForBranch(platform, branch, session, rows);
-	return json(result);
+	try {
+		const rows = payloadRows(body.payload, branch);
+		const result = await insertSesiTokoRowsForBranch(platform, branch, session, rows);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
-export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
+export const PUT: RequestHandler = async ({ url, request, locals, platform }) => {
+	if (url.searchParams.get('control') !== '1') throw kitError(404, 'Aksi tidak tersedia.');
+	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
+	const session = locals.authSession!;
+	requireExactRole(session.role, ['pemilik']);
+	try {
+		return json(
+			await recoverOwnerShiftPin(platform, branch, session, await readJsonBody(request, 2048)),
+			noStore
+		);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+};
+
+export const PATCH: RequestHandler = async (event) => {
+	const { request, platform, locals } = event;
+	if (new URL(request.url).searchParams.get('control') === '1')
+		return changeKioskShift(event, 'close');
 	const branch = requireSessionBranch(locals);
 	const session = locals.authSession!;
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
@@ -63,12 +133,16 @@ export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
 
 	await requirePageAccessForBranch(platform, branch, session, 'beranda');
 
-	const result = await updateSesiTokoRowForBranch(
-		platform,
-		branch,
-		session,
-		String(body.where.id),
-		body.payload as Record<string, unknown>
-	);
-	return json(result);
+	try {
+		const result = await updateSesiTokoRowForBranch(
+			platform,
+			branch,
+			session,
+			String(body.where.id),
+			body.payload as Record<string, unknown>
+		);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

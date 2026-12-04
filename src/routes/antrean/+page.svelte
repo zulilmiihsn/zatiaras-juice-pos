@@ -99,8 +99,6 @@
 
 <svelte:window
 	onkeydown={(event) => {
-		// Fokus sheet dipasang setelah animasi; Escape tetap harus bekerja sebelum fokus berpindah.
-		if (event.key === 'Escape' && selectedCard && s.activeTab === 'done') selectedKey = null;
 		// Tutup panel cari bila dialog detail tidak terbuka.
 		if (event.key === 'Escape' && searchOpen && !selectedCard) toggleSearch(false);
 	}}
@@ -140,7 +138,6 @@
 					aria-label="Masuk"
 					aria-describedby={s.tabCounts?.pending ? 'queue-count-pending' : undefined}
 					aria-selected={s.activeTab === 'pending'}
-					aria-current={s.activeTab === 'pending' ? 'page' : undefined}
 					class="z-10 flex h-9 min-h-0 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-xs font-bold transition-all duration-200 focus:outline-none max-[379px]:h-12 max-[379px]:flex-col max-[379px]:gap-0.5 md:h-10 md:text-sm {s.activeTab ===
 					'pending'
 						? 'text-pink-700'
@@ -165,7 +162,6 @@
 					aria-label="Diproses"
 					aria-describedby={s.tabCounts?.processing ? 'queue-count-processing' : undefined}
 					aria-selected={s.activeTab === 'processing'}
-					aria-current={s.activeTab === 'processing' ? 'page' : undefined}
 					class="z-10 flex h-9 min-h-0 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-xs font-bold transition-all duration-200 focus:outline-none max-[379px]:h-12 max-[379px]:flex-col max-[379px]:gap-0.5 md:h-10 md:text-sm {s.activeTab ===
 					'processing'
 						? 'text-pink-700'
@@ -190,7 +186,6 @@
 					role="tab"
 					aria-label="Selesai"
 					aria-selected={s.activeTab === 'done'}
-					aria-current={s.activeTab === 'done' ? 'page' : undefined}
 					class="z-10 flex h-9 min-h-0 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-xs font-bold transition-all duration-200 focus:outline-none max-[379px]:h-12 max-[379px]:flex-col max-[379px]:gap-0.5 md:h-10 md:text-sm {s.activeTab ===
 					'done'
 						? 'text-pink-700'
@@ -315,7 +310,7 @@
 		{/if}
 		{#if s.loading && s.items.length === 0}
 			<div class="space-y-3">
-				{#each [1, 2, 3] as i}
+				{#each [1, 2, 3] as _i}
 					<div class="animate-pulse rounded-[24px] border border-white/60 bg-white/80 p-4 md:p-5">
 						<div class="h-4 w-1/3 rounded-full bg-slate-200"></div>
 						<div class="mt-3 h-3 w-2/3 rounded-full bg-slate-100"></div>

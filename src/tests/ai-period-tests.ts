@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolveAiPeriod, hasPeriodQualifier, detectAiIntent } from '../lib/server/aiPeriod.js';
 
-// R11: qualifier eksplisit dihormati; ambigu/tak dikenal -> null (analyzer).
+// Qualifier eksplisit dihormati; ambigu/tak dikenal -> null (analyzer).
 const ref = '2026-09-15';
 assert.deepEqual(resolveAiPeriod('menu terlaris bulan lalu', ref), {
 	start: '2026-08-01',
@@ -187,4 +187,4 @@ assert.deepEqual(resolveAiPeriod('laporan Januari 2026', '2026-01-10'), {
 	end: '2026-01-10',
 	type: 'monthly'
 });
-console.log('ai-period-tests: future rejection and boundary consistency passed (AUD-036)');
+console.log('ai-period-tests: future rejection and boundary consistency passed');

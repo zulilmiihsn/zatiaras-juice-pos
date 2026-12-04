@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from '../lib/server/realtimeWorker.js';
+import { BranchMaintenanceAlarm } from '../lib/server/branchMaintenanceAlarm';
 import { createTestD1 } from './helpers/testD1';
 import { flushAuditLogOutbox as flushCanonicalOutbox } from '../lib/server/auditLog';
-import { RETENTION_ROWS_PER_TABLE } from '../lib/server/technicalRetention';
+import { cleanTechnicalRows, RETENTION_ROWS_PER_TABLE } from '../lib/server/technicalRetention';
+import { branchContext } from '../lib/server/branchResolver';
 import { AUDIT_SINK_CONFLICT_ATTEMPTS } from '../lib/server/auditDrain';
 
 const NOW = Date.UTC(2026, 6, 3, 3);
@@ -80,7 +82,7 @@ async function tick(
 	await worker.scheduled({ cron, scheduledTime: NOW }, env);
 }
 
-await test('legacy cutover pause retains the audit outbox and skips the scheduled writer', async () => {
+await test('legacy cutover pause retains audit and skips the scheduled writer', async () => {
 	const f = await fixture();
 	try {
 		await enqueue(f.sam, 'pause-audit');
@@ -290,6 +292,37 @@ await test('distinct shard scopes retain misplaced tenant rows and drain backlog
 	}
 });
 
+await test('metric deletion keeps actual instants, unknown dates and other branches scoped', async () => {
+	const { db, close } = await createTestD1();
+	try {
+		const cutoff = NOW - 90 * 86400000;
+		const shifted = (hours: number, offset: string) =>
+			new Date(cutoff + hours * 3600000).toISOString().replace('Z', offset);
+		const insert = `INSERT INTO request_metrics(id,cabang_id,method,path,status,duration_ms,created_at)
+			VALUES(?,?,'GET','/fixture',200,5,?)`;
+		await db.batch([
+			db.prepare(insert).bind('old-offset', 'samarinda', shifted(1, '+02:00')),
+			db.prepare(insert).bind('new-offset', 'samarinda', shifted(-1, '-02:00')),
+			db.prepare(insert).bind('boundary', 'samarinda', new Date(cutoff).toISOString()),
+			db.prepare(insert).bind('invalid', 'samarinda', 'not-a-date'),
+			db.prepare(insert).bind('missing', 'samarinda', null),
+			db.prepare(insert).bind('foreign', 'berau', OLD)
+		]);
+		const budget = { remaining: 2, used: 0 };
+		assert.equal(await cleanTechnicalRows(db, branchContext('samarinda'), NOW, budget), 1);
+		assert.deepEqual(budget, { remaining: 0, used: 2 });
+		const { results } = await db
+			.prepare('SELECT id FROM request_metrics ORDER BY id')
+			.all<{ id: string }>();
+		assert.deepEqual(
+			results.map((row) => row.id),
+			['boundary', 'foreign', 'invalid', 'missing', 'new-offset']
+		);
+	} finally {
+		await close();
+	}
+});
+
 await test('bounded technical retention preserves exact cutoff, active references, registry tenant routing and business data', async () => {
 	const f = await fixture();
 	try {
@@ -372,6 +405,107 @@ await test('bounded technical retention preserves exact cutoff, active reference
 		await f.close();
 	}
 });
+await test('backend maintenance only drains and retains its own branch, including its local notification registry', async () => {
+	const f = await fixture();
+	try {
+		const env = { ...f.env, BRANCH_ACCOUNT_MODE: 'backend', BRANCH_ACCOUNT_IDENTITY: 'balikpapan' };
+		await enqueue(f.bal, 'local-audit', 'balikpapan');
+		await enqueue(f.bal, 'foreign-audit', 'berau');
+		await enqueue(f.sam, 'other-database-audit', 'samarinda');
+		for (const [id, branch] of [
+			['local-dead', 'balikpapan'],
+			['foreign-dead', 'berau']
+		]) {
+			await f.bal
+				.prepare(
+					`INSERT INTO antrean_notification_devices
+				(device_id,token_hash,cabang_id,user_id,session_id,context_id,active,sound_enabled,expires_at,baseline_cursor,seen_cursor,delivered_cursor,dispatch_cursor,updated_at)
+				VALUES(?,'hash',?,'operator','session','context',0,1,?,0,0,0,0,?)`
+				)
+				.bind(id, branch, OLD_MS, OLD_MS)
+				.run();
+		}
+		await assert.rejects(() =>
+			worker.scheduled(
+				{ cron: '0 3 * * *', scheduledTime: NOW },
+				{ ...env, BRANCH_ACCOUNT_IDENTITY: 'unknown' }
+			)
+		);
+		assert.equal(await count(f.bal, 'audit_log_outbox'), 2);
+		const result = await worker.scheduled({ cron: '0 3 * * *', scheduledTime: NOW }, env);
+		assert.equal(result?.missingBindings, 0);
+		assert.equal(result?.delivered, 1);
+		assert.equal(await count(f.bal, 'audit_logs', "id='local-audit'"), 1);
+		assert.equal(await count(f.bal, 'audit_log_outbox', "id='foreign-audit'"), 1);
+		assert.equal(await count(f.sam, 'audit_log_outbox'), 1);
+		assert.equal(await count(f.bal, 'antrean_notification_devices', "device_id='local-dead'"), 0);
+		assert.equal(await count(f.bal, 'antrean_notification_devices', "device_id='foreign-dead'"), 1);
+	} finally {
+		await f.close();
+	}
+});
+
+await test('maintenance alarm arms once, re-arms on tick, and only runs daily cleanup once per day', async () => {
+	const f = await fixture();
+	const originalNow = Date.now;
+	let now = NOW;
+	let next: number | null = null;
+	const data = new Map<string, unknown>();
+	const HOUR = 3_600_000;
+	const alarm = new BranchMaintenanceAlarm(
+		{
+			storage: {
+				async get<T>(key: string) {
+					return data.get(key) as T | undefined;
+				},
+				async put<T>(key: string, value: T) {
+					data.set(key, value);
+				},
+				async getAlarm() {
+					return next;
+				},
+				async setAlarm(time: number | Date) {
+					next = Number(time);
+				}
+			}
+		},
+		{ ...f.env, BRANCH_ACCOUNT_MODE: 'backend', BRANCH_ACCOUNT_IDENTITY: 'balikpapan' }
+	);
+	const start = () =>
+		alarm.fetch(new Request('https://maintenance.internal/start', { method: 'POST' }));
+	try {
+		Date.now = () => now;
+		assert.equal((await start()).status, 204);
+		assert.equal(next, NOW + HOUR);
+		now += HOUR;
+		assert.equal((await start()).status, 204);
+		assert.equal(next, now);
+		const oldError = () =>
+			f.bal
+				.prepare(
+					"INSERT INTO error_events(id,cabang_id,source,message,created_at) VALUES('old','balikpapan','owned','old',?)"
+				)
+				.bind(OLD)
+				.run();
+		await oldError();
+		await alarm.alarm();
+		assert.equal(next, now + HOUR);
+		assert.equal(await count(f.bal, 'error_events'), 0);
+		await oldError();
+		await enqueue(f.bal, 'hourly', 'balikpapan');
+		now += HOUR;
+		await alarm.alarm();
+		assert.equal(await count(f.bal, 'error_events'), 1);
+		assert.equal(await count(f.bal, 'audit_logs', "id='hourly'"), 1);
+		now += 24 * HOUR;
+		await alarm.alarm();
+		assert.equal(await count(f.bal, 'error_events'), 0);
+	} finally {
+		Date.now = originalNow;
+		await f.close();
+	}
+});
+
 await test('minute audit recovery bypasses an entire failed quota without running daily retention', async () => {
 	const f = await fixture();
 	try {
@@ -684,6 +818,32 @@ await test('legacy SQL UTC timestamp and explicit offsets respect exact retentio
 			3,
 			'Exact/after cutoff must survive regardless of persisted timestamp representation'
 		);
+	} finally {
+		await f.close();
+	}
+});
+await test('daily technical retention prunes expired rate_limits rows and preserves active windows', async () => {
+	const f = await fixture();
+	try {
+		await f.sam
+			.prepare(
+				'INSERT INTO rate_limits(id,cabang_id,identifier,count,reset_at,updated_at) VALUES(?,?,?,?,?,?)'
+			)
+			.bind('sam:expired', 'samarinda', 'expired-ip', 5, NOW - 1000, NOW - 2000)
+			.run();
+		await f.sam
+			.prepare(
+				'INSERT INTO rate_limits(id,cabang_id,identifier,count,reset_at,updated_at) VALUES(?,?,?,?,?,?)'
+			)
+			.bind('sam:active', 'samarinda', 'active-ip', 2, NOW + 60_000, NOW - 1000)
+			.run();
+		await tick(f.env);
+		assert.equal(await count(f.sam, 'rate_limits'), 1);
+		const remaining = await f.sam
+			.prepare('SELECT id FROM rate_limits WHERE cabang_id=?')
+			.bind('samarinda')
+			.first<{ id: string }>();
+		assert.equal(remaining?.id, 'sam:active');
 	} finally {
 		await f.close();
 	}

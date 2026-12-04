@@ -5,8 +5,8 @@ import {
 	mapReconciliationError,
 	parseCreateReconciliationBody,
 	requireReconciliationOwner
-} from '$lib/server/stockReconciliationApi';
-import { cancelBranchStockReconciliation } from '$lib/server/stockReconciliation';
+} from '$lib/server/stock/stockReconciliationApi';
+import { cancelBranchStockReconciliation } from '$lib/server/stock/stockReconciliation';
 import type { RequestHandler } from './$types';
 
 export const DELETE: RequestHandler = async ({ request, params, platform, locals }) => {

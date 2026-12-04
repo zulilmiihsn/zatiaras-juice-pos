@@ -15,9 +15,7 @@
 	<!-- Header Kartu Kredensial -->
 	<div class="mb-4 flex items-center justify-between border-b border-pink-100/80 pb-3.5">
 		<div class="flex items-center gap-3">
-			<div
-				class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 md:h-11 md:w-11"
-			>
+			<div class="icon-badge-pink">
 				<User class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" />
 			</div>
 			<div>
@@ -187,7 +185,7 @@
 					<button
 						type="button"
 						onclick={() => (s.showOldPassword = !s.showOldPassword)}
-						class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 transition-colors hover:text-pink-600"
+						class="input-icon-trailing"
 						aria-label={s.showOldPassword ? 'Sembunyikan password' : 'Lihat password'}
 					>
 						{#if s.showOldPassword}
@@ -221,7 +219,7 @@
 							<button
 								type="button"
 								onclick={() => (s.showNewPassword = !s.showNewPassword)}
-								class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 transition-colors hover:text-pink-600"
+								class="input-icon-trailing"
 								aria-label={s.showNewPassword ? 'Sembunyikan password' : 'Lihat password'}
 							>
 								{#if s.showNewPassword}
@@ -252,7 +250,7 @@
 							<button
 								type="button"
 								onclick={() => (s.showConfirmPassword = !s.showConfirmPassword)}
-								class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 transition-colors hover:text-pink-600"
+								class="input-icon-trailing"
 								aria-label={s.showConfirmPassword ? 'Sembunyikan password' : 'Lihat password'}
 							>
 								{#if s.showConfirmPassword}
@@ -267,9 +265,7 @@
 			{/if}
 
 			{#if s.userPassError}
-				<div
-					class="flex items-center gap-2 rounded-xl border border-rose-100 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-600"
-				>
+				<div class="alert-error-inline">
 					<AlertCircle class="h-4 w-4 shrink-0" />
 					<span>{s.userPassError}</span>
 				</div>
@@ -371,7 +367,7 @@
 					<button
 						type="button"
 						onclick={() => (s.showKasirOldPassword = !s.showKasirOldPassword)}
-						class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 transition-colors hover:text-pink-600"
+						class="input-icon-trailing"
 						aria-label={s.showKasirOldPassword ? 'Sembunyikan password' : 'Lihat password'}
 					>
 						{#if s.showKasirOldPassword}
@@ -405,7 +401,7 @@
 							<button
 								type="button"
 								onclick={() => (s.showKasirNewPassword = !s.showKasirNewPassword)}
-								class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 transition-colors hover:text-pink-600"
+								class="input-icon-trailing"
 								aria-label={s.showKasirNewPassword ? 'Sembunyikan password' : 'Lihat password'}
 							>
 								{#if s.showKasirNewPassword}
@@ -436,7 +432,7 @@
 							<button
 								type="button"
 								onclick={() => (s.showKasirConfirmPassword = !s.showKasirConfirmPassword)}
-								class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 transition-colors hover:text-pink-600"
+								class="input-icon-trailing"
 								aria-label={s.showKasirConfirmPassword ? 'Sembunyikan password' : 'Lihat password'}
 							>
 								{#if s.showKasirConfirmPassword}
@@ -451,9 +447,7 @@
 			{/if}
 
 			{#if s.kasirUserPassError}
-				<div
-					class="flex items-center gap-2 rounded-xl border border-rose-100 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-600"
-				>
+				<div class="alert-error-inline">
 					<AlertCircle class="h-4 w-4 shrink-0" />
 					<span>{s.kasirUserPassError}</span>
 				</div>

@@ -25,7 +25,7 @@ import { consumePosRateLimit } from './posRateLimit';
 import { buildOrderCreatedStatement } from '../orderNotifications/repository';
 import { resolveCheckoutNotificationOrigin } from '../orderNotifications/useCase';
 import { kickOrderNotifications } from '../orderNotifications/delivery';
-import { loadStockPolicy } from '../stockPolicy';
+import { loadStockPolicy, type StockPolicyMode } from '../stock/stockPolicy';
 import type {
 	CheckoutCapabilities,
 	CheckoutResult,
@@ -41,6 +41,7 @@ import {
 	checkoutItemCountError,
 	normalizeMoney,
 	normalizePaymentMethod,
+	roundMoney,
 	sanitizeShortText,
 	summarizeD1Meta,
 	uniqueStrings
@@ -75,7 +76,7 @@ interface CheckoutInput {
 	session: CheckoutSession;
 	platform: App.Platform | undefined;
 	rawBody: unknown;
-	kioskProjection?: { orderNumber: number; orderDate: string };
+	kioskProjection?: { orderNumber: number; orderDate: string; inventoryMode?: StockPolicyMode };
 }
 
 function fail(status: number, message: string): never {
@@ -231,12 +232,17 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 	}
 
 	const stockPolicy = await loadStockPolicy(db, branch);
+	const coordinatedMode = input.kioskProjection?.inventoryMode;
+	if (coordinatedMode && coordinatedMode !== stockPolicy.mode)
+		fail(409, 'Kebijakan stok transaksi kios belum sinkron.');
 	const { inventoryApplication, replayDisposition } = await resolveStockReplay({
 		db,
 		branch,
 		platform,
 		body,
-		mode,
+		// A coordinator-accepted sale is ordered after its policy change in the trusted outbox.
+		// Old records without a committed mode retain the previous epoch checks.
+		mode: coordinatedMode ? 'online' : mode,
 		stockPolicy,
 		idempotencyKey,
 		requestFingerprint
@@ -307,7 +313,7 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 
 	const totalAmount = items.reduce((sum, item) => sum + item.nominal, 0);
 	const totalQty = items.reduce((sum, item) => sum + item.jumlah, 0);
-	const totalHpp = items.reduce((sum, item) => sum + (item.nominal_hpp || 0), 0);
+	const totalHpp = roundMoney(items.reduce((sum, item) => sum + (item.nominal_hpp || 0), 0));
 	if (totalAmount !== normalizeMoney(quote.total_amount) || totalQty !== quote.total_qty) {
 		fail(409, 'Total quote berubah. Verifikasi ulang pembayaran.');
 	}

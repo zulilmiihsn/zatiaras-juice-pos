@@ -53,7 +53,7 @@
 			transition:slide={{ duration: 250 }}
 		>
 			{#if isLoadingProducts}
-				{#each Array(skeletonCount) as _, i}
+				{#each Array(skeletonCount) as _, _i}
 					<div
 						class="flex h-20 w-full animate-pulse items-center justify-between rounded-2xl bg-white/70 p-3.5 shadow-xs"
 					></div>
@@ -157,7 +157,7 @@
 			transition:slide={{ duration: 250 }}
 		>
 			{#if isLoadingProducts}
-				{#each Array(skeletonCount) as _, i}
+				{#each Array(skeletonCount) as _, _i}
 					<div
 						class="flex aspect-[4/5] animate-pulse flex-col items-center justify-between rounded-3xl bg-white/70 p-3.5 shadow-xs"
 					></div>

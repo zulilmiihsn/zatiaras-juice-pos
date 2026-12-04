@@ -19,8 +19,8 @@ import { productService } from '$lib/services/productService';
 import type {
 	StockReconciliationItem,
 	StockReconciliationJob
-} from '$lib/server/stockReconciliation';
-import type { OfflineReviewRow } from '$lib/server/stockOfflineReview';
+} from '$lib/server/stock/stockReconciliation';
+import type { OfflineReviewRow } from '$lib/server/stock/stockOfflineReview';
 
 export function createOwnerStockState() {
 	let soundEnabled = $state(true);
@@ -36,33 +36,6 @@ export function createOwnerStockState() {
 	let policyToggling = $state(false);
 	let showDisableConfirm = $state(false);
 	let showEnableConfirm = $state(false);
-	let cancelDisableButton = $state<HTMLButtonElement | null>(null);
-	let cancelEnableButton = $state<HTMLButtonElement | null>(null);
-
-	$effect(() => {
-		if (showDisableConfirm) {
-			cancelDisableButton?.focus();
-		}
-		if (showEnableConfirm) {
-			cancelEnableButton?.focus();
-		}
-	});
-
-	function handleModalKeydown(event: KeyboardEvent) {
-		if (event.key !== 'Escape' || policyToggling || reconLoading) return;
-		if (showDisableConfirm) showDisableConfirm = false;
-		if (showEnableConfirm) showEnableConfirm = false;
-		if (showReconModal) showReconModal = false;
-	}
-
-	if (browser) {
-		window.addEventListener('keydown', handleModalKeydown);
-	}
-	function destroy(): void {
-		if (browser) {
-			window.removeEventListener('keydown', handleModalKeydown);
-		}
-	}
 
 	let enableError = $state('');
 
@@ -583,18 +556,6 @@ export function createOwnerStockState() {
 		set showEnableConfirm(value) {
 			showEnableConfirm = value;
 		},
-		get cancelDisableButton() {
-			return cancelDisableButton;
-		},
-		set cancelDisableButton(value) {
-			cancelDisableButton = value;
-		},
-		get cancelEnableButton() {
-			return cancelEnableButton;
-		},
-		set cancelEnableButton(value) {
-			cancelEnableButton = value;
-		},
 		get enableError() {
 			return enableError;
 		},
@@ -668,8 +629,7 @@ export function createOwnerStockState() {
 		saveReconCounts,
 		cancelReconciliation,
 		finalizeReconciliation,
-		mount,
-		destroy
+		mount
 	};
 }
 

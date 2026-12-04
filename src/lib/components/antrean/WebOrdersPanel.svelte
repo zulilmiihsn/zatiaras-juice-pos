@@ -1,29 +1,13 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Globe from '@lucide/svelte/icons/globe';
-	import { fetchWithCsrfRetry } from '$lib/utils/csrf';
-	import { parseApiError } from '$lib/utils/errorHandling';
+	import {
+		actOnWebOrder,
+		fetchWebOrders,
+		type WebItem,
+		type WebOrder
+	} from '$lib/services/webOrderService';
 	import { formatRupiah } from '$lib/utils/currency';
-
-	interface WebItem {
-		menuItemId: string;
-		name?: string;
-		qty: number;
-		size?: 'REG' | 'JUMBO';
-		sweet?: string;
-		ice?: string;
-	}
-	interface WebOrder {
-		id: string;
-		name: string;
-		pickupNote: string | null;
-		note: string | null;
-		total: number;
-		uniqueCode: number;
-		payTotal: number;
-		items: WebItem[];
-		createdAt: number;
-	}
 
 	/** Dipanggil setelah Terima berhasil agar daftar Diproses memuat kartu barunya. */
 	let { onAccepted }: { onAccepted?: () => void } = $props();
@@ -54,20 +38,17 @@
 
 	async function load() {
 		try {
-			const response = await fetch('/api/antrean/web', { cache: 'no-store' });
-			if (!response.ok) {
+			const data = await fetchWebOrders();
+			if (!data) {
 				unavailable = true;
 				return;
 			}
-			const body = (await response.json()) as {
-				data: { enabled: boolean; unavailable: boolean; orders: WebOrder[] };
-			};
-			enabled = body.data.enabled;
-			unavailable = body.data.unavailable;
-			if (!body.data.unavailable) {
-				if (body.data.orders.length > lastCount) beep();
-				lastCount = body.data.orders.length;
-				orders = body.data.orders;
+			enabled = data.enabled;
+			unavailable = data.unavailable;
+			if (!data.unavailable) {
+				if (data.orders.length > lastCount) beep();
+				lastCount = data.orders.length;
+				orders = data.orders;
 			}
 		} catch (error) {
 			console.warn('[antrean-web] gagal memuat pesanan web', error);
@@ -80,11 +61,9 @@
 		busyId = order.id;
 		message = null;
 		try {
-			const response = await fetchWithCsrfRetry(`/api/antrean/web/${order.id}/${action}`, {
-				method: 'POST'
-			});
-			if (!response.ok) {
-				message = await parseApiError(response, 'Gagal memproses pesanan web');
+			const result = await actOnWebOrder(order.id, action);
+			if (!result.ok) {
+				message = result.message;
 				return;
 			}
 			orders = orders.filter((candidate) => candidate.id !== order.id);

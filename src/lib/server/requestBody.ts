@@ -5,17 +5,24 @@
  * sesuai tier kontraknya.
  */
 
+import { DomainError } from './domainError';
+
 /** Cukup untuk checkout 100 item bertoken harga dan riwayat chat AI; jauh di bawah batas Cloudflare. */
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 
-export class RequestBodyError extends Error {
+export class RequestBodyError extends DomainError {
+	override readonly status: 400 | 413;
+	override readonly code: 'INVALID_JSON' | 'PAYLOAD_TOO_LARGE' | 'VALIDATION_ERROR';
+
 	constructor(
-		readonly status: 400 | 413,
-		readonly code: 'INVALID_JSON' | 'PAYLOAD_TOO_LARGE' | 'VALIDATION_ERROR',
+		status: 400 | 413,
+		code: 'INVALID_JSON' | 'PAYLOAD_TOO_LARGE' | 'VALIDATION_ERROR',
 		message: string
 	) {
-		super(message);
+		super(status, message, { code });
 		this.name = 'RequestBodyError';
+		this.status = status;
+		this.code = code;
 	}
 }
 
@@ -70,6 +77,22 @@ export async function readJsonBody(
 	} catch {
 		throw invalid();
 	}
+}
+
+export async function readBinaryBody(request: Request, maxBytes: number): Promise<Uint8Array> {
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	for await (const chunk of readBoundedChunks(request, maxBytes)) {
+		chunks.push(chunk);
+		total += chunk.byteLength;
+	}
+	const bytes = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return bytes;
 }
 
 /** Batas berlaku sebelum parser multipart mengalokasikan seluruh form dan File. */

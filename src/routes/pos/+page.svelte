@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import LowStockAlertBanner from '$lib/components/shared/LowStockAlertBanner.svelte';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
 	import ProductGrid from '$lib/components/pos/ProductGrid.svelte';
 	import CustomItemModal from '$lib/components/pos/CustomItemModal.svelte';
@@ -17,6 +16,10 @@
 	import PosCartPanel from '$lib/components/pos/PosCartPanel.svelte';
 	import PosCartSheet from '$lib/components/pos/PosCartSheet.svelte';
 	import PosProductSheet from '$lib/components/pos/PosProductSheet.svelte';
+	import PosStatusCard from '$lib/components/pos/PosStatusCard.svelte';
+	import WifiOff from '@lucide/svelte/icons/wifi-off';
+	import Clock3 from '@lucide/svelte/icons/clock-3';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
 	const s = createPosPageState();
 	onMount(s.mount);
@@ -41,8 +44,9 @@
 						<input
 							class="w-full rounded-full border border-white/80 bg-white/95 py-2.5 pr-4 pl-11 text-sm text-slate-900 shadow-md backdrop-blur-md transition-all duration-200 outline-none placeholder:text-slate-400 focus:border-pink-500 focus:ring-4 focus:ring-pink-500/20 md:text-base"
 							type="text"
+							aria-label="Cari menu jus buah atau tambahan"
 							placeholder="Cari menu jus buah, topping..."
-							bind:value={s.search}
+							value={s.search}
 							autocomplete="off"
 							oninput={(e) => s.handleSearchInput((e.target as HTMLInputElement).value)}
 						/>
@@ -76,12 +80,12 @@
 					onclick={s.handleSelectCategoryAll}>Semua</button
 				>
 				{#if (s.categories ?? []).length === 0 && s.pos.isLoadingProducts}
-					{#each Array(4) as _, i}
+					{#each Array(4) as _, _i}
 						<div
-							class="h-[44px] min-w-[96px] shrink-0 animate-pulse rounded-full bg-white/80"
+							class="pos-skeleton-pulse h-[44px] min-w-[96px] shrink-0 rounded-full bg-white/80"
 						></div>
 					{/each}
-				{:else if (s.categories ?? []).length === 0}
+				{:else if (s.categories ?? []).length === 0 && !s.kiosk}
 					<!-- Button Custom Item di samping 'Semua' jika tidak ada kategori -->
 					<button
 						class="flex min-h-[44px] min-w-[48px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-gradient-to-r from-pink-500 to-rose-400 px-4 py-2.5 text-white shadow-sm shadow-pink-500/15 transition-colors duration-150"
@@ -102,18 +106,75 @@
 							onclick={() => s.handleSelectCategory(c.id)}>{c.nama}</button
 						>
 					{/each}
-					<!-- Button Custom Item di paling kanan -->
-					<button
-						class="flex min-h-[44px] min-w-[105px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-500 to-rose-400 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-pink-500/15 transition-colors duration-150"
-						type="button"
-						onclick={s.handleShowCustomItemModal}
-					>
-						<Plus class="h-4.5 w-4.5 stroke-[2.5]" />
-						<span>Kustom</span>
-					</button>
+					{#if !s.kiosk}
+						<button
+							class="flex min-h-[44px] min-w-[105px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-500 to-rose-400 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-pink-500/15 transition-colors duration-150"
+							type="button"
+							onclick={s.handleShowCustomItemModal}
+						>
+							<Plus class="h-4.5 w-4.5 stroke-[2.5]" />
+							<span>Kustom</span>
+						</button>
+					{/if}
 				{/if}
 			</div>
 		</div>
+
+		{#if s.kioskOffline || s.kioskQueue?.pending || s.kioskQueue?.review.length || s.pendingKioskPayment}
+			<div class="grid gap-2 px-4 pb-3 md:px-5">
+				{#if s.kioskOffline}
+					<PosStatusCard
+						icon={WifiOff}
+						tone={s.canQueueKiosk ? 'neutral' : 'attention'}
+						title="Tanpa koneksi"
+						description={s.canQueueKiosk
+							? 'Tunai tersedia. QRIS perlu internet.'
+							: 'Sambungkan internet untuk menyiapkan pembayaran.'}
+					/>
+				{/if}
+				{#if s.kioskQueue?.pending}
+					<PosStatusCard
+						icon={Clock3}
+						title={`${s.kioskQueue.pending} transaksi tersimpan di HP`}
+						description="Menunggu konfirmasi server. Belum masuk laporan."
+					/>
+				{/if}
+				{#if s.kioskQueue?.review.length}
+					<PosStatusCard
+						icon={TriangleAlert}
+						tone="attention"
+						title={`${s.kioskQueue.review.length} transaksi perlu diperiksa`}
+					>
+						<details class="text-xs">
+							<summary
+								class="flex min-h-9 cursor-pointer list-none items-center font-semibold underline underline-offset-4"
+								>Lihat alasan</summary
+							>
+							<ul class="grid gap-2 border-t border-amber-200 pt-2">
+								{#each s.kioskQueue.review as entry (entry.id)}
+									<li class="wrap-break-word">
+										<span class="font-mono font-semibold">{entry.id.slice(0, 8)}</span> · {entry.message}
+									</li>
+								{/each}
+							</ul>
+						</details>
+					</PosStatusCard>
+				{/if}
+				{#if s.pendingKioskPayment}
+					<PosStatusCard
+						icon={TriangleAlert}
+						tone="attention"
+						title="Pembayaran belum terkonfirmasi"
+					>
+						<a
+							href="/pos/bayar"
+							class="inline-flex min-h-9 items-center text-xs font-semibold underline underline-offset-4"
+							>Periksa pembayaran</a
+						>
+					</PosStatusCard>
+				{/if}
+			</div>
+		{/if}
 
 		<div class="flex min-w-0 flex-1 flex-col">
 			<ProductGrid
@@ -140,13 +201,6 @@
 
 		<PosCartSheet {s} />
 
-		<ToastNotification
-			bind:show={s.showToast}
-			message={s.toastMessage}
-			type={s.toastType}
-			position="top"
-		/>
-
 		<PosProductSheet {s} />
 	</main>
 
@@ -162,10 +216,10 @@
 </div>
 
 <style>
-	.animate-pulse {
-		animation: pulse 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+	.pos-skeleton-pulse {
+		animation: pos-skeleton-pulse 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 	}
-	@keyframes pulse {
+	@keyframes pos-skeleton-pulse {
 		0%,
 		100% {
 			opacity: 1;

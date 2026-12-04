@@ -39,19 +39,32 @@ UI (src/routes, src/lib/components)
   (dijaga `test:tenant-scope`).
 - Kode domain tidak mengimpor route, store Svelte, atau global browser.
 
-| Area               | Lokasi                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------ |
-| Checkout POS       | `src/lib/server/checkout/` (`checkoutUseCase.ts`, loader, statement builder)                                 |
-| Auth dan sesi      | `src/hooks.server.ts`, `src/lib/server/{apiAuth,sessionStore,pageAccess}.ts`                                 |
-| Resource CRUD      | `src/lib/server/resourceRouteHelpers.ts` (`makeResourceRoute`)                                               |
-| Ledger dan stok    | `src/lib/server/services/`, `purchaseUseCase.ts`, `stockReconciliation.ts`                                   |
-| Antrean/notifikasi | `src/lib/server/orderQueue/`, `src/lib/server/orderNotifications/`                                           |
-| Arsip/restore      | `src/lib/server/archiveUseCase.ts`, `archiveSnapshot.ts`, `archiveService.ts`, `scripts/restore-archive.mjs` |
-| Laporan dan pajak  | `src/lib/server/reportQueries.ts`, `src/lib/tax/engine.ts`, `src/lib/services/taxService.ts`                 |
-| AI                 | `src/lib/server/aiGateway.ts`, `src/lib/server/ai/`                                                          |
-| Offline            | `src/sw.ts`, `src/lib/services/offlineSync.ts`, `src/lib/utils/offlineQueue.ts`                              |
-| Realtime           | `src/lib/server/realtimeWorker.js`, `realtimeDurableObject.js`, `src/lib/realtime/`                          |
-| Skema              | `src/lib/database/schema.ts`, migrasi SQL di `drizzle/`                                                      |
+| Area                  | Lokasi                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Checkout POS          | `src/lib/server/checkout/` (`checkoutUseCase.ts`, loader, statement builder)                                                                    |
+| Auth, error, sesi     | `src/hooks.server.ts`, `src/lib/server/{apiAuth,domainError,sessionStore,pageAccess}.ts`                                                        |
+| Resource & Katalog    | `src/lib/server/resourceRouteHelpers.ts`, `src/lib/server/services/catalogService.ts`                                                           |
+| Ledger dan stok       | `src/lib/server/services/`, `src/lib/server/stock/` (`purchaseUseCase`, `stockReconciliation`, `stockPolicy`, `stockOfflineReview`)             |
+| Antrean & Web Orders  | `src/lib/server/orderQueue/`, `src/lib/server/orderNotifications/`, `src/lib/server/webOrders/` (`/api/antrean/web/**`, `/api/public/menu`)     |
+| Kiosk multi-perangkat | `src/lib/server/kiosk/` (`cashierRealtimeHub.ts`, `coordinatedShift.ts`, `kioskD1Projection.ts`), `/api/perangkat-kasir`, `/operasional`        |
+| Arsip/restore         | `src/lib/server/archive/` (`archiveUseCase.ts`, `archiveSnapshot.ts`, `archiveService.ts`, `archiveChunkJob.ts`), `scripts/restore-archive.mjs` |
+| Laporan dan pajak     | `src/lib/server/reportQueries.ts`, `src/lib/tax/engine.ts`, `src/lib/services/taxService.ts`, `src/lib/services/reportPdfTables.ts`             |
+| AI                    | `src/lib/server/aiGateway.ts`, `src/lib/server/ai/`                                                                                             |
+| UI & State bersama    | `src/lib/stores/toastState.svelte.ts`, `src/lib/services/sessionService.ts`, `RiwayatPageView.svelte`, `BahanFormDialog.svelte`                 |
+| Offline               | `src/sw.ts`, `src/lib/services/offlineSync.ts`, `src/lib/utils/offlineQueue.ts`                                                                 |
+| Realtime              | `src/lib/server/realtimeWorker.js`, `realtimeDurableObject.js`, `src/lib/realtime/`                                                             |
+| Skema                 | `src/lib/database/schema.ts` + `src/lib/database/schema/`, migrasi SQL di `drizzle/`                                                            |
+
+### 2.1 Kosakata kanonik tambahan/add-on
+
+Untuk menjaga konsistensi antara DB, API, UI, dan kode TypeScript tanpa memecah kontrak lama:
+
+| Lapisan                    | Istilah kanonik                                           | Contoh                                                                 |
+| -------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Database & migrasi SQL     | `tambahan` (tabel), `ekstra_ids` (kolom produk legacy)    | `tambahan`, `total_tambahan`, `snapshot_tambahan`, `produk.ekstra_ids` |
+| Route HTTP API             | `tambahan`                                                | `/api/tambahan`                                                        |
+| Kode TypeScript domain/POS | `addOn` / `AddOn`                                         | `addOnIds`, `addOnsById`, `AddOnRow`, `PosAddOn`                       |
+| Label UI kasir & manajemen | `Tambahan` atau `Ekstra` (hindari `topping` di kode baru) | `EkstraTab`, `EkstraFormModal`                                         |
 
 ## 3. Alur kritis
 
@@ -240,6 +253,24 @@ Semua panggilan lewat `aiGateway.ts`: timeout, deadline stream, pesan error per 
 dan log teredaksi. Hanya model OpenRouter `:free` yang diizinkan; model diatur env
 `AI_MODEL`.
 
+### 3.10 Pesanan web (Web Orders)
+
+`src/lib/server/webOrders/` menghubungkan situs pemesanan pelanggan dengan tab Masuk di Antrean.
+`GET /api/public/menu` melayani katalog publik; kasir melihat pesanan masuk melalui
+`WebOrdersPanel.svelte` (`src/lib/services/webOrderService.ts`) dan menerima/menolak lewat
+`/api/antrean/web/[id]/terima` serta `/api/antrean/web/[id]/tolak`. Saat diterima, pesanan
+masuk ke alur transaksi POS kanonik dan progresnya (`processing`/`done`) disinkronkan kembali
+ke situs pesanan secara best-effort.
+
+### 3.11 Mode kios multi-perangkat (Coordinated Shift)
+
+Ringkasan keputusan di [ADR 0005](docs/adr/0005-operasional-multi-perangkat.md). Modul di
+`src/lib/server/kiosk/` (`cashierRealtimeHub.ts`, `coordinatedShift.ts`, `kioskD1Projection.ts`,
+`kioskCatalog.ts`, `kioskInventory.ts`) memungkinkan pendaftaran perangkat kasir
+(`/api/perangkat-kasir`, `/operasional`) dan pencatatan shift/penjualan terkoordinasi pada
+Durable Object saat D1 harian habis, lalu memproyeksikan jurnal kembali ke D1 via cron
+`scheduledKioskProjection.ts`.
+
 ## 4. Konvensi kode
 
 - **Svelte 5 runes** (`$state`, `$derived`, `$effect`, `$props`). Jangan menyalin store
@@ -259,7 +290,8 @@ dan log teredaksi. Hanya model OpenRouter `:free` yang diizinkan; model diatur e
 - **Input**: rapikan dengan `trimInput`. Jangan memfilter teks dengan blocklist; Svelte
   sudah meng-escape output dan server tidak memercayai klien.
 - **Body request API**: baca hanya lewat `readJsonBody` (`$lib/server/requestBody`), atau
-  `parseBody` untuk route tier A. JSON rusak dijawab 400 `INVALID_JSON`, body di atas
+  `parseBody` untuk route CRUD resource (route tier A = resource CRUD via `makeResourceRoute`;
+  route tier B = endpoint use-case langsung). JSON rusak dijawab 400 `INVALID_JSON`, body di atas
   1 MB dijawab 413 `PAYLOAD_TOO_LARGE`. Jangan memanggil `request.json()` langsung.
   Upload multipart memakai `readFormDataBody` sebelum parsing: batas request 5 MiB
   ditambah overhead multipart 256 KiB; berkas gambar tetap maksimal 5 MiB.

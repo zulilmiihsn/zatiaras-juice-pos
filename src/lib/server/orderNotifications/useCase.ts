@@ -16,12 +16,11 @@ import {
 	type NotificationEnv
 } from './repository';
 import { notificationConfig, validateSubscription } from './webPush';
-export class NotificationError extends Error {
-	constructor(
-		public readonly status: number,
-		message: string
-	) {
-		super(message);
+import { DomainError } from '../domainError';
+
+export class NotificationError extends DomainError {
+	constructor(status: number, message: string) {
+		super(status, message);
 		this.name = 'NotificationError';
 	}
 }

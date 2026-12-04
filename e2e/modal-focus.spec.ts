@@ -1,40 +1,10 @@
-import { expect, test, type Page, type Locator } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
 	backgroundScrollProbe,
 	gotoHydrated,
-	ownerUsernameForTest,
+	loginAsOwner,
 	prepareBackgroundScrollProbe
 } from './helpers';
-
-function readUatPassword(): string {
-	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
-	const password = existsSync('.env')
-		? readFileSync('.env', 'utf8')
-				.split(/\r?\n/)
-				.find((line) => line.startsWith('UAT_PASSWORD='))
-				?.slice('UAT_PASSWORD='.length)
-				.trim()
-		: '';
-	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
-	return password;
-}
-
-async function loginAsOwner(page: Page) {
-	await page.goto('/login');
-	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
-	await page.getByLabel('Pilih Cabang').selectOption('samarinda');
-	await page.getByPlaceholder('Masukkan username').fill(ownerUsernameForTest(test.info().title));
-	await page.getByPlaceholder('Masukkan password').fill(readUatPassword());
-	const loginResponse = page.waitForResponse(
-		(response) =>
-			response.url().endsWith('/api/veriflogin') && response.request().method() === 'POST'
-	);
-	await page.getByRole('button', { name: 'Masuk', exact: true }).click();
-	const response = await loginResponse;
-	expect(response.ok()).toBe(true);
-	await expect(page).toHaveURL(/\/$/);
-}
 
 async function dialogContainsFocus(page: Page, dialogName: string): Promise<boolean> {
 	return page.evaluate((name) => {
@@ -318,8 +288,10 @@ for (const viewport of [
 			.getByRole('link', { name: 'Kasir', exact: true })
 			.click();
 		await expect(page).toHaveURL(/\/pos$/);
+		const product = page.getByRole('button', { name: /(?:Pilih|Tambah) Es Teh UAT/ });
+		await expect(product).toBeVisible();
 		await prepareScrollableBackground(page);
-		await page.getByRole('button', { name: /(?:Pilih|Tambah) Es Teh UAT/ }).click();
+		await product.click();
 		const dialog = page.getByRole('dialog', { name: 'Es Teh UAT', exact: true });
 		await expect(dialog).toBeVisible();
 
@@ -528,13 +500,18 @@ test('browser back and forward preserve page positions when leaving an open moda
 	await page
 		.getByRole('navigation', { name: 'Navigasi utama' })
 		.getByRole('link', { name: 'Laporan', exact: true })
-		.evaluate((node) => node.click());
+		.evaluate((node) => (node as HTMLElement).click());
 	await expect(page).toHaveURL(/\/laporan$/);
+	// URL changes before the report's async content necessarily makes the page scrollable.
+	await expect(page.getByRole('heading', { name: 'Laporan Keuangan' })).toBeVisible();
+	await expect
+		.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight))
+		.toBeGreaterThanOrEqual(300);
 	await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'auto' }));
 	expect(await page.evaluate(() => window.scrollY)).toBe(300);
 	await page
 		.getByRole('button', { name: 'Buka Asisten AI', exact: true })
-		.evaluate((node) => node.click());
+		.evaluate((node) => (node as HTMLElement).click());
 	await expect(
 		page.getByRole('dialog', { name: 'Asisten AI Zatiaras', exact: true })
 	).toBeVisible();

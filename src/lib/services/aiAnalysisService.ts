@@ -22,32 +22,28 @@ export class AiAnalysisService {
 	 * Menganalisis teks transaksi dari user
 	 */
 	async analyzeTransaction(text: string): Promise<TransactionAnalysis> {
-		try {
-			// Get current branch from store
-			const currentBranch = selectedBranch.value || 'default';
+		// Get current branch from store
+		const currentBranch = selectedBranch.value || 'default';
 
-			// Kirim ke backend AI untuk analisis
-			const response = await fetchWithCsrfRetry('/api/aichat?action=analyze', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					'x-branch': currentBranch
-				},
-				body: JSON.stringify({ text })
-			});
+		// Kirim ke backend AI untuk analisis
+		const response = await fetchWithCsrfRetry('/api/aichat?action=analyze', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'x-branch': currentBranch
+			},
+			body: JSON.stringify({ text })
+		});
 
-			if (!response.ok) {
-				await reportApiFailureFromResponse(response, '/api/aichat?action=analyze');
-				throw new Error(
-					await getApiErrorMessageFromResponse(response, 'Gagal menganalisis transaksi')
-				);
-			}
-
-			const data = await response.json();
-			return this.parseAnalysisResponse(data, text);
-		} catch (error) {
-			throw error;
+		if (!response.ok) {
+			await reportApiFailureFromResponse(response, '/api/aichat?action=analyze');
+			throw new Error(
+				await getApiErrorMessageFromResponse(response, 'Gagal menganalisis transaksi')
+			);
 		}
+
+		const data = await response.json();
+		return this.parseAnalysisResponse(data, text);
 	}
 
 	/**

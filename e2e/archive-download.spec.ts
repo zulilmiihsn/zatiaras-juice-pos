@@ -1,35 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync, promises as fs, readFileSync } from 'node:fs';
-import { csrfMutate, ownerUsernameForTest } from './helpers';
-
-function readUatPassword(): string {
-	if (process.env.UAT_PASSWORD) return process.env.UAT_PASSWORD;
-	const password = existsSync('.env')
-		? readFileSync('.env', 'utf8')
-				.split(/\r?\n/)
-				.find((line) => line.startsWith('UAT_PASSWORD='))
-				?.slice('UAT_PASSWORD='.length)
-				.trim()
-		: '';
-	if (!password) throw new Error('UAT_PASSWORD tidak tersedia');
-	return password;
-}
-
-async function loginAsOwner(page: Page, title: string) {
-	await page.goto('/login');
-	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
-	await page.getByLabel('Pilih Cabang').selectOption('samarinda');
-	await page.getByPlaceholder('Masukkan username').fill(ownerUsernameForTest(title));
-	await page.getByPlaceholder('Masukkan password').fill(readUatPassword());
-	const loginResponse = page.waitForResponse(
-		(response) =>
-			response.url().endsWith('/api/veriflogin') && response.request().method() === 'POST'
-	);
-	await page.getByRole('button', { name: 'Masuk', exact: true }).click();
-	const response = await loginResponse;
-	expect(response.ok()).toBe(true);
-	await expect(page).toHaveURL(/\/$/, { timeout: 60_000 });
-}
+import { promises as fs } from 'node:fs';
+import { csrfMutate, loginAsOwner } from './helpers';
 
 async function readDownload(download: import('@playwright/test').Download): Promise<string> {
 	const path = await download.path();
@@ -40,15 +11,21 @@ async function readDownload(download: import('@playwright/test').Download): Prom
 // Wait for hydration before changing dates; SSR controls do not yet own state.
 async function openArchiveConfirm(page: Page) {
 	await page.goto('/pengaturan/pemilik/arsip');
-	await expect(page.getByRole('button', { name: 'Periksa Periode Arsip' })).toBeVisible({
+	await expect(page.getByRole('button', { name: 'Tinjau periode' })).toBeVisible({
 		timeout: 60_000
 	});
 	await expect(page.locator('.page-content[data-hydrated="true"]')).toBeVisible();
 	await page.locator('#thn').selectOption('2024');
-	await expect(page.getByLabel('Tanggal mulai')).toHaveValue('2024-01-01');
-	await expect(page.getByLabel('Tanggal akhir')).toHaveValue('2024-12-31');
-	await page.getByRole('button', { name: 'Periksa Periode Arsip' }).click();
+	await expect(page.getByLabel('Tanggal mulai')).toHaveCount(0);
+	await expect(page.getByLabel('Tanggal akhir')).toHaveCount(0);
+	await expect(page.getByText('Rentang: 2024-01-01 sampai 2024-12-31 (WITA)')).toBeVisible();
+	await page.getByRole('button', { name: 'Tinjau periode' }).click();
 	await expect(page.getByText(/Periode.*sampai.*WITA/)).toBeVisible({ timeout: 10_000 });
+	await expect(page.getByRole('heading', { name: 'Tinjau arsip' })).toBeFocused();
+	await expect(page.locator('#archive-confirm-retention')).toContainText('24 jam setelah diunggah');
+	await expect(
+		page.getByRole('button', { name: 'Arsipkan transaksi' })
+	).toHaveAccessibleDescription(/hilang permanen/);
 }
 
 // Tutup sesi toko seed agar prekondisi arsip lolos.
@@ -100,15 +77,21 @@ test('archive retry download returns identical bytes', async ({ page }) => {
 	await seedOldRow(page, 'dl-seed-1', 12000);
 	await openArchiveConfirm(page);
 	await page.getByRole('button', { name: 'Batal', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Tinjau periode' })).toBeFocused();
+	await page.getByLabel('Periode', { exact: true }).selectOption('custom');
 	await page.getByLabel('Tanggal mulai').fill('2024-06-01');
 	await page.getByLabel('Tanggal akhir').fill('2024-06-01');
-	await page.getByRole('button', { name: 'Periksa Periode Arsip' }).click();
+	await page.getByRole('button', { name: 'Tinjau periode' }).click();
 	await expect(page.getByText(/Periode.*2024-06-01 sampai 2024-06-01/)).toBeVisible();
 	for (const width of [390, 1280]) {
 		await page.setViewportSize({ width, height: 844 });
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
 			true
 		);
+		for (const name of ['Batal', 'Arsipkan transaksi']) {
+			const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+			expect(box?.height).toBeGreaterThanOrEqual(44);
+		}
 		await page.screenshot({
 			path: test.info().outputPath(`archive-period-${width}.png`),
 			fullPage: true
@@ -121,7 +104,7 @@ test('archive retry download returns identical bytes', async ({ page }) => {
 	const nativeDownload = page.waitForResponse((response) =>
 		response.url().includes('/api/archive/download?')
 	);
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	const committedResponse = await committed;
 	expect(committedResponse.request().postDataJSON()).toEqual({
 		from: '2024-06-01',
@@ -153,14 +136,14 @@ test('lost response recovers via resumed download', async ({ page }) => {
 	await closeOpenSession(page);
 	await seedOldRow(page, 'dl-seed-2', 13000);
 	await openArchiveConfirm(page);
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	await expect(page.getByText(/baris.*berhasil diarsipkan/).first()).toBeVisible({
 		timeout: 120000
 	});
 
 	await page.reload();
 	await openArchiveConfirm(page);
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	await expect(page.getByText(/baris.*berhasil diarsipkan/).first()).toBeVisible({
 		timeout: 120000
 	});
@@ -181,7 +164,7 @@ test('failed download is labeled failed, not downloaded', async ({ page }) => {
 		initialDownloadAttempts++;
 		return route.abort();
 	});
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	await expect(page.getByText(/baris.*berhasil diarsipkan/).first()).toBeVisible({
 		timeout: 120000
 	});
@@ -190,7 +173,8 @@ test('failed download is labeled failed, not downloaded', async ({ page }) => {
 	await expect(page.getByText(/baris.*berhasil diarsipkan/).first()).not.toContainText('diunduh');
 	await page.getByRole('button', { name: /Unduh/ }).first().click();
 	await expect.poll(() => initialDownloadAttempts).toBe(2);
-	await expect(page.getByText('Unduhan selesai.')).toHaveCount(0);
+	const downloadSent = page.getByText('File dikirim ke unduhan browser. Pastikan file tersimpan.');
+	await expect(downloadSent).toHaveCount(0);
 	await page.unroute('**/api/archive/download?*');
 	// HTTP 200 is not completion: the actual UI consumer must fail when the streamed body fails.
 	await page.evaluate(() => {
@@ -235,7 +219,7 @@ test('failed download is labeled failed, not downloaded', async ({ page }) => {
 			timeout: 10000
 		})
 		.toBe('headers-held');
-	await expect(page.getByText('Unduhan selesai.')).toHaveCount(0);
+	await expect(downloadSent).toHaveCount(0);
 	await page.evaluate(() => window.dispatchEvent(new Event('zatiaras-test-r2-headers-release')));
 	await expect
 		.poll(() => page.evaluate(() => document.documentElement.dataset.archiveTailPhase), {
@@ -244,12 +228,12 @@ test('failed download is labeled failed, not downloaded', async ({ page }) => {
 		.toBe('stream-ready');
 	await page.evaluate(() => window.dispatchEvent(new Event('zatiaras-test-r2-tail-failure')));
 	await expect(page.getByText(/Unduhan arsip gagal/).first()).toBeVisible();
-	await expect(page.getByText('Unduhan selesai.')).toHaveCount(0);
+	await expect(downloadSent).toHaveCount(0);
 	const recovered = page.waitForEvent('download', { timeout: 60000 });
 	await page.getByRole('button', { name: /Unduh/ }).first().click();
 	const recoveredBytes = await readDownload(await recovered);
 	expect(JSON.parse(recoveredBytes).meta.branch).toBe('samarinda');
-	await expect(page.getByText('Unduhan selesai.')).toBeVisible();
+	await expect(downloadSent).toBeVisible();
 });
 
 // Arsip setahun butuh beberapa panggilan; halaman melanjutkan sendiri
@@ -297,7 +281,7 @@ test('archive auto-continues partial calls and downloads every part', async ({ p
 		await route.fulfill({ body: JSON.stringify({ job: jobId }), contentType: 'application/json' });
 	});
 	await openArchiveConfirm(page);
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	await expect(page.getByText('3500 baris', { exact: false })).toBeVisible({ timeout: 60_000 });
 	expect(calls).toBe(3);
 	expect(downloaded).toEqual(['j1', 'j2', 'j3', 'j4']);
@@ -330,7 +314,7 @@ test('archive mid-loop failure keeps archived parts visible', async ({ page }) =
 		route.fulfill({ body: '{}', contentType: 'application/json' })
 	);
 	await openArchiveConfirm(page);
-	await page.getByRole('button', { name: 'Ya, Lanjutkan' }).click();
+	await page.getByRole('button', { name: 'Arsipkan transaksi' }).click();
 	await expect(page.getByText('2000 baris', { exact: false })).toBeVisible({ timeout: 60_000 });
 	await expect(
 		page.getByRole('alert').filter({ hasText: 'Lease arsip sedang dipakai.' })

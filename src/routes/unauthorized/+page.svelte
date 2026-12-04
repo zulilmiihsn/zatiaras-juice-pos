@@ -46,6 +46,7 @@
 			<!-- Action Buttons -->
 			<div class="space-y-3">
 				<button
+					type="button"
 					onclick={goBack}
 					class="w-full rounded-lg bg-slate-600 px-4 py-3 font-medium text-white transition-colors hover:bg-slate-700"
 				>
@@ -53,6 +54,7 @@
 				</button>
 
 				<button
+					type="button"
 					onclick={goToLogin}
 					class="w-full rounded-lg bg-red-600 px-4 py-3 font-medium text-white transition-colors hover:bg-red-700"
 				>
