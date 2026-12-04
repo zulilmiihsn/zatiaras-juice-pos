@@ -1,7 +1,7 @@
 import { isOwnerRole, isKasirRole } from '$lib/utils/roles';
 import { goto } from '$app/navigation';
 import { validateNumber } from '$lib/utils/validation';
-import { buildCartItemKey } from '$lib/utils/cartKey';
+import { calculateCartTotal } from '$lib/utils/cartPricing';
 import { securityUtils } from '$lib/utils/security';
 import { userRole } from '$lib/stores/userRole.svelte';
 import { posCart } from '$lib/stores/posCart.svelte';
@@ -85,23 +85,9 @@ export function createBayarState() {
 
 	const currentUserRole = $derived(userRole.value || '');
 
-	const totalQty = $derived(cart.reduce((sum, item) => sum + item.jumlah, 0));
-	const cartTotalHarga = $derived(
-		cart.reduce((sum, item) => {
-			const isJumbo = item.porsi === 'jumbo';
-			const basePrice = isJumbo
-				? (item.product.harga_jumbo ?? item.product.harga ?? 0)
-				: (item.product.harga ?? 0);
-			let itemTotal = item.jumlah * basePrice;
-			if (item.addOns) {
-				itemTotal += item.addOns.reduce(
-					(total, addOn) => total + (addOn.harga ?? 0) * item.jumlah,
-					0
-				);
-			}
-			return sum + itemTotal;
-		}, 0)
-	);
+	const cartTotals = $derived(calculateCartTotal(cart));
+	const totalQty = $derived(cartTotals.items);
+	const cartTotalHarga = $derived(cartTotals.total);
 	const totalHarga = $derived(quotedTotal ?? cartTotalHarga);
 	const kembalian = $derived(
 		committedReceipt?.change ?? (parseInt(cashReceived) || 0) - totalHarga
@@ -117,16 +103,7 @@ export function createBayarState() {
 		)
 	);
 
-	function cartItemKey(item: CartItem): string {
-		return buildCartItemKey({
-			productId: item.product.id,
-			porsi: item.porsi || 'reguler',
-			addOnIds: item.addOns.map((addOn) => addOn.id),
-			gula: item.gula,
-			es: item.es,
-			catatan: item.catatan
-		});
-	}
+	const { cartItemKey } = cartStore;
 
 	function notify(message: string, type: NotifModalType) {
 		notifModalMsg = message;

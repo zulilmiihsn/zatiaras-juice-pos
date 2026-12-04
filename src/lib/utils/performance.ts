@@ -24,29 +24,6 @@ export function throttle<T extends (...args: never[]) => unknown>(
 	};
 }
 
-// Cart calculations (without memoization)
-export const calculateCartTotal = <T>(cart: T[]) => {
-	let items = 0;
-	let total = 0;
-	for (const item of cart) {
-		const record = item as Record<string, unknown>;
-		const product = record.product as Record<string, unknown> | undefined;
-		const isJumbo = record.porsi === 'jumbo';
-		const basePrice = isJumbo
-			? ((product?.harga_jumbo as number) ?? (product?.harga as number) ?? 0)
-			: ((product?.harga as number) ?? 0);
-		const itemTotal = basePrice * ((record.jumlah as number) ?? 1);
-		const addOnsTotal =
-			((record.addOns as Array<Record<string, unknown>>) || []).reduce(
-				(sum: number, addon: Record<string, unknown>) => sum + ((addon.harga as number) ?? 0),
-				0
-			) * ((record.jumlah as number) ?? 1);
-		total += itemTotal + addOnsTotal;
-		items += (record.jumlah as number | null | undefined) ?? 1;
-	}
-	return { items, total };
-};
-
 // Fuzzy search dengan hasil lebih relevan
 export function fuzzySearch<T>(query: string, items: T[], key: string = 'nama'): T[] {
 	if (!query.trim()) return items;

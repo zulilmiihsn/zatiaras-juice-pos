@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer, type ViteDevServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { calculateCartTotal } from '../lib/utils/performance.js';
+import { calculateCartTotal } from '../lib/utils/cartPricing.js';
 
 interface HarnessProps {
 	emptyCart?: boolean;

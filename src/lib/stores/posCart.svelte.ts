@@ -1,5 +1,5 @@
 import { browser } from '$app/environment';
-import { calculateCartTotal } from '$lib/utils/performance';
+import { calculateCartTotal } from '$lib/utils/cartPricing';
 import { buildCartItemKey } from '$lib/utils/cartKey';
 import type { CartItem } from '$lib/types/cart';
 import type { PosProduct, PosAddOn } from '$lib/stores/posState.svelte';
