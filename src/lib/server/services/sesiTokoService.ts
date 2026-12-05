@@ -9,6 +9,18 @@ import { normalizeMoney } from '$lib/server/checkout/utils';
 export type Database = ReturnType<typeof getDb>;
 export type SessionUser = App.Locals['authSession'];
 
+const SESI_TOKO_SELECT_COLUMNS = {
+	id: sesiToko.id,
+	cabang_id: sesiToko.cabang_id,
+	kas_awal: sesiToko.kas_awal,
+	waktu_buka: sesiToko.waktu_buka,
+	waktu_tutup: sesiToko.waktu_tutup,
+	is_active: sesiToko.is_active,
+	kiosk_managed: sesiToko.kiosk_managed,
+	created_at: sesiToko.created_at,
+	updated_at: sesiToko.updated_at
+};
+
 /**
  * Mengambil daftar sesi toko berdasarkan cabang dan filter aktif.
  */
@@ -25,7 +37,7 @@ export async function getSesiTokoList(
 	if (active === 'false') filters.push(eq(sesiToko.is_active, false));
 
 	return db
-		.select()
+		.select(SESI_TOKO_SELECT_COLUMNS)
 		.from(sesiToko)
 		.where(and(...filters))
 		.orderBy(desc(sesiToko.created_at))

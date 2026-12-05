@@ -25,6 +25,40 @@ function yieldPercent(value: unknown): number {
 	return Math.min(100, Math.max(1, parsed));
 }
 
+const BAHAN_SELECT_COLUMNS = {
+	id: bahan.id,
+	cabang_id: bahan.cabang_id,
+	nama: bahan.nama,
+	satuan: bahan.satuan,
+	tipe_satuan: bahan.tipe_satuan,
+	isi_per_kemasan: bahan.isi_per_kemasan,
+	satuan_beli: bahan.satuan_beli,
+	kategori: bahan.kategori,
+	stok_saat_ini: bahan.stok_saat_ini,
+	ambang_stok: bahan.ambang_stok,
+	yield_persen: bahan.yield_persen,
+	biaya_per_satuan: bahan.biaya_per_satuan,
+	jumlah_beli_terakhir: bahan.jumlah_beli_terakhir,
+	biaya_beli_terakhir: bahan.biaya_beli_terakhir,
+	is_active: bahan.is_active,
+	created_at: bahan.created_at,
+	updated_at: bahan.updated_at
+};
+
+// Kolom idempotency internal (operation_key, request_fingerprint) hanya dipakai oleh purchaseUseCase.
+const BAHAN_MUTASI_SELECT_COLUMNS = {
+	id: bahanMutasi.id,
+	cabang_id: bahanMutasi.cabang_id,
+	bahan_id: bahanMutasi.bahan_id,
+	delta_jumlah: bahanMutasi.delta_jumlah,
+	stok_setelah: bahanMutasi.stok_setelah,
+	sumber: bahanMutasi.sumber,
+	referensi_id: bahanMutasi.referensi_id,
+	catatan: bahanMutasi.catatan,
+	dibuat_oleh: bahanMutasi.dibuat_oleh,
+	created_at: bahanMutasi.created_at
+};
+
 /** Kolom bahan yang boleh diisi form; biaya per satuan dihitung server. */
 const BAHAN_INPUT_COLUMNS = [
 	'id',
@@ -55,7 +89,7 @@ function bahanName(value: unknown): string {
  */
 export async function getBahanList(db: Database, branch: string, limit: number) {
 	return db
-		.select()
+		.select(BAHAN_SELECT_COLUMNS)
 		.from(bahan)
 		.where(eq(bahan.cabang_id, branch))
 		.orderBy(asc(bahan.nama))
@@ -265,7 +299,7 @@ export async function getBahanMutasiList(
 	if (bahanId) filters.push(eq(bahanMutasi.bahan_id, bahanId));
 
 	return db
-		.select()
+		.select(BAHAN_MUTASI_SELECT_COLUMNS)
 		.from(bahanMutasi)
 		.where(and(...filters))
 		.orderBy(desc(bahanMutasi.created_at))

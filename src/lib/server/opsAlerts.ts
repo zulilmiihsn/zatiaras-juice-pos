@@ -7,7 +7,12 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { getD1Database, type BranchContext } from './branchResolver';
 import { consumeRateLimit } from './rateLimit';
-import { registryDb, type DeviceRow, type NotificationEnv } from './orderNotifications/repository';
+import {
+	NOTIFICATION_DEVICE_COLUMNS,
+	registryDb,
+	type DeviceRow,
+	type NotificationEnv
+} from './orderNotifications/repository';
 import { notificationConfig, sendWebPush } from './orderNotifications/webPush';
 import type { OpsAlertPushMessage, OrderPushSubscription } from '../types/orderNotifications';
 // Path relatif: modul ini ikut dibundel Worker realtime (wrangler tidak mengenal alias $lib).
@@ -75,7 +80,7 @@ async function ownerDevices(
 ): Promise<DeviceRow[]> {
 	const devices = await registryDb(env)
 		.prepare(
-			`SELECT * FROM antrean_notification_devices
+			`SELECT ${NOTIFICATION_DEVICE_COLUMNS} FROM antrean_notification_devices
 			 WHERE cabang_id = ? AND active = 1 AND subscription IS NOT NULL AND expires_at > ?
 			 ORDER BY device_id LIMIT 100`
 		)
