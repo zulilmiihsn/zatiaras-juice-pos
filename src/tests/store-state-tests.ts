@@ -161,6 +161,7 @@ export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
 				{ product: { id: 'p-float', nama: 'Pecahan', harga: 10_000 }, jumlah: 1.5 },
 				{ product: { id: 'p-str', nama: 'Teks', harga: 10_000 }, jumlah: 'dua' },
 				{ product: { id: 'p-bad-price', nama: 'Harga Rusak', harga: -100 }, jumlah: 1 },
+				{ product: { id: 'p-num-name', nama: 123, harga: 10_000 }, jumlah: 1 },
 				{ jumlah: 1 }
 			]
 		});
@@ -168,6 +169,14 @@ export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
 		assert.equal(envelopeNormalized[0].product.id, 'p-ok');
 		assert.equal(envelopeNormalized[0].jumlah, 1);
 		assert.deepEqual(calculateCartTotal(envelopeNormalized), { items: 1, total: 12_000 });
+
+		const minimalKioskNormalized = normalizeStoredCartItems([
+			{ product: { id: 'juice', harga: 10_000 }, jumlah: 1, addOns: [] }
+		]);
+		assert.equal(minimalKioskNormalized.length, 1);
+		assert.equal(minimalKioskNormalized[0].product.id, 'juice');
+		assert.equal(minimalKioskNormalized[0].product.nama, '');
+		assert.deepEqual(calculateCartTotal(minimalKioskNormalized), { items: 1, total: 10_000 });
 	});
 
 	await test('getCartItemKey produces canonical keys across add-on order, default porsi, and note casing', () => {
@@ -259,6 +268,11 @@ export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
 			scoped.addItem({ id: 'p-kiosk', nama: 'Jus', harga: 10_000 }, [], 'reguler', '', '', 1, '');
 			assert.equal(harness.matchesStoredCart(scopedKey, scoped.items, scoped.revision), true);
 			assert.equal(harness.matchesStoredCart(scopedKey, scoped.items, 'wrong-revision'), false);
+			// Item kios minimal tanpa product.nama juga dipertahankan dan cocok dengan revisi tersimpan.
+			scoped.items = [{ product: { id: 'juice', harga: 10_000 }, jumlah: 1, addOns: [] }];
+			const reloaded = harness.createPosCart(scopedKey);
+			assert.equal(reloaded.items.length, 1);
+			assert.equal(harness.matchesStoredCart(scopedKey, reloaded.items, reloaded.revision), true);
 			scoped.clearCart();
 		} finally {
 			failWrites = false;

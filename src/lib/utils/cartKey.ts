@@ -76,12 +76,10 @@ export function normalizeStoredCartItems(raw: unknown): CartItem[] {
 		const rawProduct = record.product;
 		if (!rawProduct || typeof rawProduct !== 'object') continue;
 		const product = rawProduct as Record<string, unknown>;
-		if (
-			!isValidEntityId(product.id) ||
-			typeof product.nama !== 'string' ||
-			product.nama.trim().length === 0 ||
-			!isNonNegativeNumber(product.harga)
-		) {
+		if (!isValidEntityId(product.id) || !isNonNegativeNumber(product.harga)) {
+			continue;
+		}
+		if (product.nama !== undefined && product.nama !== null && typeof product.nama !== 'string') {
 			continue;
 		}
 		if (
@@ -114,15 +112,19 @@ export function normalizeStoredCartItems(raw: unknown): CartItem[] {
 					const addOn = rawAddOn as Record<string, unknown>;
 					return (
 						isValidEntityId(addOn.id) &&
-						typeof addOn.nama === 'string' &&
-						isNonNegativeNumber(addOn.harga)
+						isNonNegativeNumber(addOn.harga) &&
+						(addOn.nama === undefined || addOn.nama === null || typeof addOn.nama === 'string')
 					);
 				})
-				.map((addOn) => ({ ...addOn }));
+				.map((addOn) => ({
+					...addOn,
+					nama: typeof addOn.nama === 'string' ? addOn.nama : ''
+				}));
 		}
 
 		const normalizedProduct: CartProduct = {
 			...(product as unknown as CartProduct),
+			nama: typeof product.nama === 'string' ? product.nama : '',
 			tipe: typeof product.tipe === 'string' ? (product.tipe as CartProduct['tipe']) : 'minuman'
 		};
 
