@@ -12,8 +12,8 @@ overrides:
   '@humanfs/node@<0.16.8': 0.16.8
   browserslist@<=4.28.6: 4.28.7
   cookie@<0.7.0: 0.7.2
-  # Pertahankan lini v7 untuk ESLint dan build PWA; 7.1.0 menutup GHSA-ghv9-86vm-4v8m.
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.0
+  # Pertahankan lini v7 untuk ESLint dan build PWA; 7.1.1 menutup GHSA-w3gc-668g-rf8f.
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.1
   # fast-uri dinaikkan ke 3.1.8 (GHSA-qw65-cvwx-89v3 + GHSA-58mr-gqgx-xq4g, gate audit CI).
   fast-uri@<3.1.8: 3.1.8
   # undici dinaikkan ke 7.30.1 (GHSA-xjj6-f33q-929c + GHSA-rfgv-xxqx-mfg5 + GHSA-w293-vg96-wgc3, gate audit CI).
@@ -24,8 +24,10 @@ overrides:
   postcss-selector-parser@<7.1.6: 7.1.6
   # source-map-js dinaikkan (GHSA-68fv-2mgg-jv7q event-loop DoS via postcss/vite build).
   source-map-js@<1.2.2: 1.2.2
-  # dompurify dinaikkan (GHSA-p98j-92pf-mc4p + GHSA-6688-9rhm-gjv2, via jspdf client-side).
-  dompurify@<3.4.17: 3.4.17
+  # dompurify dinaikkan (GHSA-hrxw-jjj6-2g2j, via jspdf client-side).
+  dompurify@<3.5.0: 3.5.0
+  # ws dinaikkan (GHSA-37g9-w4hg-h9qr, via miniflare/wrangler dev tooling).
+  ws@>=8.0.0 <8.23.0: 8.23.0
   serialize-javascript@<7.0.5: 7.0.5
   # devalue dinaikkan ke 5.9.4 (GHSA-j22f-vq7h-c4qm + GHSA-mcm9-63f2-9j32 +
   # GHSA-x5rw-q4pp-hg5g, gate audit CI). Tetap lini v5 sesuai svelte 5.
