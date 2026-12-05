@@ -13,8 +13,12 @@ async function installAggregateCounter(page: Page): Promise<{ calls: () => numbe
 async function applyFilterType(page: Page, typeName: string): Promise<void> {
 	await page.getByLabel('Filter laporan').click();
 	await page.getByRole('button', { name: typeName, exact: true }).click();
-	await page.getByRole('button', { name: 'Terapkan', exact: true }).click();
-	// Tunggu sheet filter tertutup = apply selesai diproses.
+	// Sheet closes before the request: do not count the last filter as a tax refresh.
+	const [report] = await Promise.all([
+		page.waitForResponse('**/api/reports/aggregate?*'),
+		page.getByRole('button', { name: 'Terapkan', exact: true }).click()
+	]);
+	expect(report.ok()).toBe(true);
 	await expect(page.getByRole('button', { name: 'Terapkan', exact: true })).toBeHidden({
 		timeout: 15000
 	});

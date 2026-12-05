@@ -118,13 +118,8 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 			return;
 		hasPrefetchedOwnerInsights = true;
 		try {
-			const today = new Date();
-			const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-			await Promise.all([
-				dashboardService.getBestSellers(),
-				dashboardService.getWeeklyIncome(),
-				dashboardService.getReportData(currentMonth, 'monthly')
-			]);
+			// Laporan loads its selected range; no page consumes a speculative monthly report.
+			await Promise.all([dashboardService.getBestSellers(), dashboardService.getWeeklyIncome()]);
 		} catch {
 			// Prefetch is opportunistic; route rendering loads required data on demand.
 		}

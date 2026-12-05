@@ -599,7 +599,7 @@ export class DashboardService {
 					end_date: endDate
 				}).toString();
 				const scope = readOfflineSummaryScope();
-				// Background monthly prefetch must not replace the last period viewed in Laporan.
+				// Only an explicit report range can replace the last period viewed in Laporan.
 				const read = type === 'daily' ? ++this.reportRead : null;
 				const aggRes = await fetch(`/api/reports/aggregate?${aggParams}`, {
 					cache: 'no-store'
