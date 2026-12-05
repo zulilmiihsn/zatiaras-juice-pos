@@ -43,11 +43,14 @@ try {
 						return `import {render} from 'svelte/server';
 import Harness from '/src/tests/StoreStateHarness.svelte';
 import {smartCache} from '$lib/utils/cache';
+import {posCart} from '$lib/stores/posCart.svelte';
+import {setBrowser} from '$app/environment';
 export function run(props) { return render(Harness, {props}).body; }
-export function dispose() { smartCache.destroy(); }`;
+export function dispose() { smartCache.destroy(); }
+export {posCart, setBrowser};`;
 					}
 					if (id === '\0store-test:$app/environment')
-						return 'export const browser=false, dev=false, building=false;';
+						return 'export let browser=false; export const dev=false, building=false; export function setBrowser(v){ browser=v; }';
 					if (id === '\0store-test:$app/navigation')
 						return 'export function goto() { throw new Error("Unexpected navigation in state contract"); }';
 				}
@@ -62,6 +65,14 @@ export function dispose() { smartCache.destroy(); }`;
 	const harness = (await server.ssrLoadModule('state-test-render')) as {
 		run: (props: HarnessProps) => string;
 		dispose: () => void;
+		posCart: {
+			items: unknown[];
+			totalItems: number;
+			totalHarga: number;
+			reloadFromStorage: () => void;
+			clearCart: () => void;
+		};
+		setBrowser: (value: boolean) => void;
 	};
 	dispose = harness.dispose;
 	function state(props: HarnessProps = {}): Record<string, string> {
@@ -173,6 +184,69 @@ export function dispose() { smartCache.destroy(); }`;
 			catatan: 'tanpa sedotan'
 		});
 		assert.equal(keyA, keyB);
+	});
+
+	await test('legacy pos_cart migration retains original draft across reloads when storage is full, and removes legacy key only after write succeeds', () => {
+		const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+		const backing = new Map<string, string>([
+			['selectedBranch', 'samarinda'],
+			[
+				'pos_cart',
+				JSON.stringify([
+					{ product: { id: 'p-1', nama: 'Es Teh', harga: 10_000 } },
+					{ product: { id: 'p-2', nama: 'Jus Jeruk', harga: 12_000 }, jumlah: 2 }
+				])
+			]
+		]);
+		let failWrites = true;
+		const mockStorage = {
+			getItem: (k: string) => backing.get(k) ?? null,
+			setItem: (k: string, v: string) => {
+				if (failWrites) throw new Error('QuotaExceededError');
+				backing.set(k, v);
+			},
+			removeItem: (k: string) => {
+				backing.delete(k);
+			}
+		};
+		Object.defineProperty(globalThis, 'localStorage', {
+			configurable: true,
+			writable: true,
+			value: mockStorage
+		});
+		harness.setBrowser(true);
+		try {
+			// Percobaan pertama saat storage HP penuh: keranjang tetap terbuka dan key lama tetap utuh.
+			harness.posCart.reloadFromStorage();
+			assert.equal(harness.posCart.items.length, 2);
+			assert.equal(harness.posCart.totalItems, 3);
+			assert.equal(harness.posCart.totalHarga, 34_000);
+			assert.notEqual(mockStorage.getItem('pos_cart'), null);
+			assert.equal(mockStorage.getItem('pos_cart_samarinda'), null);
+
+			// Reload ulang saat storage masih penuh: draf asli tetap utuh dan dapat dibuka kembali.
+			harness.posCart.reloadFromStorage();
+			assert.equal(harness.posCart.totalItems, 3);
+			assert.equal(harness.posCart.totalHarga, 34_000);
+			assert.notEqual(mockStorage.getItem('pos_cart'), null);
+
+			// Setelah storage longgar: salinan cabang tersimpan, baru key warisan dihapus.
+			failWrites = false;
+			harness.posCart.reloadFromStorage();
+			assert.equal(harness.posCart.totalItems, 3);
+			assert.equal(harness.posCart.totalHarga, 34_000);
+			assert.equal(mockStorage.getItem('pos_cart'), null);
+			assert.notEqual(mockStorage.getItem('pos_cart_samarinda'), null);
+		} finally {
+			failWrites = false;
+			harness.posCart.clearCart();
+			harness.setBrowser(false);
+			if (originalStorage) {
+				Object.defineProperty(globalThis, 'localStorage', originalStorage);
+			} else {
+				Reflect.deleteProperty(globalThis, 'localStorage');
+			}
+		}
 	});
 
 	await test('actual canPay rejects empty cart, missing customer, and missing payment', () => {
