@@ -27,7 +27,7 @@ const CEILINGS: Record<string, number> = {
 	canvasHex: 0,
 	neutralNonSlate: 0,
 	roleLiteralUI: 0,
-	e2eWaitForTimeout: 14
+	e2eWaitForTimeout: 13
 };
 
 const { metrics, details, parseFailures } = computeMetrics();

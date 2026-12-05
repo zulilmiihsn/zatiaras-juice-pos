@@ -50,142 +50,161 @@ function totalOf(sale: KioskSaleIntent) {
 	return roundMoney(sale.lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0));
 }
 
-export async function payKiosk(
-	session: KioskPosSession,
-	cart: CartItem[],
-	payment: 'tunai' | 'qris',
-	cash: number,
-	customerName: string,
-	clearCart: () => void,
-	options: {
-		retryOnly: boolean;
-		offline: boolean;
-		canQueue: () => boolean;
-		cartRevision: string | null;
+type NewPayment = {
+	action: 'new';
+	cart: CartItem[];
+	cartRevision: string | null;
+	payment: KioskSaleIntent['payment'];
+	cash: number;
+	customerName: string;
+	offline: boolean;
+	canQueue: () => boolean;
+};
+
+export type KioskPaymentCommand = NewPayment | { action: 'retry' };
+
+function createPaymentIntent(session: KioskPosSession, draft: NewPayment): PendingPayment {
+	const { shiftStatus, branch, userId } = session;
+	if (shiftStatus.state !== 'open') throw new Error('Toko belum buka.');
+	const { cart, cartRevision, payment } = draft;
+	const offline = draft.offline || !navigator.onLine;
+	if (offline && (payment !== 'tunai' || !draft.canQueue()))
+		throw new Error('Sambungkan internet untuk menyiapkan pembayaran tunai di HP ini.');
+	if (
+		!cartRevision ||
+		!matchesStoredCart(kioskPosCartKey(branch, userId, shiftStatus.id), cart, cartRevision)
+	)
+		throw new Error(
+			'Keranjang berubah di tab lain. Buka kembali keranjang sebelum menerima pembayaran.'
+		);
+
+	const intent: PendingPayment = {
+		id: crypto.randomUUID(),
+		shiftId: shiftStatus.id,
+		payment,
+		cash: roundMoney(draft.cash),
+		customerName: draft.customerName.trim(),
+		qrisConfirmed: payment === 'qris',
+		lines: kioskPaymentLines(cart),
+		cartRevision,
+		...(offline ? { queuedAt: Date.now() } : {})
+	};
+	parseKioskSale(intent);
+	const total = totalOf(intent);
+	if (
+		!Number.isSafeInteger(total) ||
+		total <= 0 ||
+		(payment === 'tunai' && !(intent.cash >= total))
+	)
+		throw new Error('Nominal pembayaran tidak sesuai dengan keranjang.');
+	return intent;
+}
+
+function selectPaymentIntent(session: KioskPosSession, command: KioskPaymentCommand) {
+	const pending = readPendingKioskPayment(session);
+	if (command.action === 'retry') {
+		if (!pending) throw new Error('Tidak ada pembayaran yang perlu dikirim ulang.');
+		return pending;
 	}
+	if (pending)
+		throw new Error('Ada pembayaran belum terkonfirmasi. Periksa pembayaran sebelum melanjutkan.');
+
+	const intent = createPaymentIntent(session, command);
+	// Persist the ID before writing the outbox or contacting the server.
+	localStorage.setItem(pendingKey(session), JSON.stringify(intent));
+	return intent;
+}
+
+function completePayment(session: KioskPosSession, intent: PendingPayment, clearCart: () => void) {
+	const { shiftStatus, branch, userId } = session;
+	const { shiftId, cartRevision } = intent;
+	// Identical items cannot establish ownership for pre-revision payments.
+	if (shiftStatus.state === 'open' && shiftStatus.id === shiftId && cartRevision !== undefined) {
+		const cartKey = kioskPosCartKey(branch, userId, shiftId);
+		if (storedCartRevision(cartKey) === cartRevision) {
+			clearCart();
+			if (storedCartRevision(cartKey) === cartRevision && hasScopedCart(cartKey))
+				throw new Error(
+					'Penjualan tersimpan, tetapi keranjang belum bisa dibersihkan. Ulangi pembayaran yang sama.'
+				);
+		}
+	}
+	localStorage.removeItem(pendingKey(session));
+}
+
+async function submitPaymentIntent(
+	session: KioskPosSession,
+	intent: PendingPayment,
+	action: KioskPaymentCommand['action'],
+	clearCart: () => void
 ) {
-	const key = pendingKey(session);
-	const submit = async () => {
-		let pending = readPendingKioskPayment(session);
-		const isRetry = pending !== null;
-		if (isRetry && !options.retryOnly)
+	const { queuedAt, cartRevision, review, ...sale } = intent;
+	const legacyDraft = cartRevision === undefined;
+	const complete = () => completePayment(session, intent, clearCart);
+	const handOffForReview = async (reason: string) => {
+		try {
+			await storeKioskSaleForReview(session, sale, reason);
+		} catch (cause) {
 			throw new Error(
-				'Ada pembayaran belum terkonfirmasi. Periksa pembayaran sebelum melanjutkan.'
+				'Catatan pemeriksaan belum tersimpan. Jangan tagih ulang. Coba simpan lagi.',
+				{ cause }
 			);
-		if (!pending) {
-			if (options.retryOnly) throw new Error('Tidak ada pembayaran yang perlu dikirim ulang.');
-			if (session.shiftStatus.state !== 'open') throw new Error('Toko belum buka.');
-			const offline = options.offline || !navigator.onLine;
-			if (offline && (payment !== 'tunai' || !options.canQueue()))
-				throw new Error('Sambungkan internet untuk menyiapkan pembayaran tunai di HP ini.');
-			if (
-				!options.cartRevision ||
-				!matchesStoredCart(
-					kioskPosCartKey(session.branch, session.userId, session.shiftStatus.id),
-					cart,
-					options.cartRevision
-				)
-			)
-				throw new Error(
-					'Keranjang berubah di tab lain. Buka kembali keranjang sebelum menerima pembayaran.'
-				);
-			pending = {
-				id: crypto.randomUUID(),
-				shiftId: session.shiftStatus.id,
-				payment,
-				cash: roundMoney(cash),
-				customerName: customerName.trim(),
-				qrisConfirmed: payment === 'qris',
-				lines: kioskPaymentLines(cart),
-				cartRevision: options.cartRevision,
-				...(offline ? { queuedAt: Date.now() } : {})
-			};
-			parseKioskSale(pending);
-			const total = totalOf(pending);
-			if (
-				!Number.isSafeInteger(total) ||
-				total <= 0 ||
-				(payment === 'tunai' && !(pending.cash >= total))
-			)
-				throw new Error('Nominal pembayaran tidak sesuai dengan keranjang.');
-			// The same ID survives a crash between writing the outbox and clearing the cart.
-			localStorage.setItem(key, JSON.stringify(pending));
-		}
-		const { queuedAt, cartRevision, review, ...sale } = pending;
-		const complete = () => {
-			if (session.shiftStatus.state === 'open' && session.shiftStatus.id === sale.shiftId) {
-				const cartKey = kioskPosCartKey(session.branch, session.userId, sale.shiftId);
-				// Equal items cannot prove ownership for pre-revision payments.
-				if (cartRevision !== undefined && storedCartRevision(cartKey) === cartRevision) {
-					clearCart();
-					if (storedCartRevision(cartKey) === cartRevision && hasScopedCart(cartKey))
-						throw new Error(
-							'Penjualan tersimpan, tetapi keranjang belum bisa dibersihkan. Ulangi pembayaran yang sama.'
-						);
-				}
-			}
-			localStorage.removeItem(key);
-		};
-		const handOffForReview = async (reason: string) => {
-			try {
-				await storeKioskSaleForReview(session, sale, reason);
-			} catch (cause) {
-				throw new Error(
-					'Catatan pemeriksaan belum tersimpan. Jangan tagih ulang. Coba simpan lagi.',
-					{ cause }
-				);
-			}
-			complete();
-			window.dispatchEvent(new Event('kiosk-outbox-changed'));
-			return { review: true } as const;
-		};
-		if (review) return handOffForReview(review);
-		if (queuedAt !== undefined) {
-			try {
-				await queueKioskSale(session, sale, queuedAt);
-			} catch (cause) {
-				throw new Error('Pembayaran belum tersimpan di HP. Coba simpan pembayaran yang sama.', {
-					cause
-				});
-			}
-			complete();
-			window.dispatchEvent(new Event('kiosk-outbox-changed'));
-			return {
-				queued: true,
-				sale,
-				total: totalOf(sale),
-				legacyDraft: cartRevision === undefined
-			} as const;
-		}
-		const result = await deliverKioskSale(session, sale).catch(() => {
-			throw new Error('Status pembayaran belum terkonfirmasi. Ulangi pembayaran yang sama.');
-		});
-		if (!result.ok) {
-			// Only the authenticated coordinator can identify the rejected sale. An unrelated
-			// 409 or lost reply is not enough to retire an uncertain payment.
-			if (isRetry && result.coordinatorRejected) {
-				const reason =
-					result.message + ' Jangan tagih ulang. Cocokkan pembayaran dan riwayat dengan pemilik.';
-				// Persist the decision before moving stores: on quota failure/reload only retry the local write.
-				localStorage.setItem(key, JSON.stringify({ ...pending, review: reason }));
-				return handOffForReview(reason);
-			}
-			if (!isRetry && (result.status === 400 || result.status === 409))
-				localStorage.removeItem(key);
-			throw new Error(result.message);
 		}
 		complete();
-		return {
-			queued: false,
-			legacyDraft: cartRevision === undefined,
-			receipt: result.receipt,
-			orderNumber: result.orderNumber,
-			sale
-		} as const;
+		window.dispatchEvent(new Event('kiosk-outbox-changed'));
+		return { review: true } as const;
 	};
+
+	if (review) return handOffForReview(review);
+	if (queuedAt !== undefined) {
+		try {
+			await queueKioskSale(session, sale, queuedAt);
+		} catch (cause) {
+			throw new Error('Pembayaran belum tersimpan di HP. Coba simpan pembayaran yang sama.', {
+				cause
+			});
+		}
+		complete();
+		window.dispatchEvent(new Event('kiosk-outbox-changed'));
+		return { queued: true, sale, total: totalOf(sale), legacyDraft } as const;
+	}
+
+	const result = await deliverKioskSale(session, sale).catch(() => {
+		throw new Error('Status pembayaran belum terkonfirmasi. Ulangi pembayaran yang sama.');
+	});
+	if (!result.ok) {
+		// An unrelated 409 or lost reply cannot retire an uncertain payment.
+		if (action === 'retry' && result.coordinatorRejected) {
+			const reason =
+				result.message + ' Jangan tagih ulang. Cocokkan pembayaran dan riwayat dengan pemilik.';
+			// If IndexedDB is full, resume the local handoff without contacting the coordinator again.
+			localStorage.setItem(pendingKey(session), JSON.stringify({ ...intent, review: reason }));
+			return handOffForReview(reason);
+		}
+		if (action === 'new' && (result.status === 400 || result.status === 409))
+			localStorage.removeItem(pendingKey(session));
+		throw new Error(result.message);
+	}
+
+	complete();
+	return {
+		queued: false,
+		legacyDraft,
+		receipt: result.receipt,
+		orderNumber: result.orderNumber,
+		sale
+	} as const;
+}
+
+export async function payKiosk(
+	session: KioskPosSession,
+	command: KioskPaymentCommand,
+	clearCart: () => void
+) {
 	if (!navigator.locks) throw new Error('Browser tidak dapat mengunci pembayaran antartab.');
-	return navigator.locks.request(key, { ifAvailable: true }, (lock) => {
+	return navigator.locks.request(pendingKey(session), { ifAvailable: true }, (lock) => {
 		if (!lock) throw new Error('Pembayaran sedang diproses di tab lain.');
-		return submit();
+		const intent = selectPaymentIntent(session, command);
+		return submitPaymentIntent(session, intent, command.action, clearCart);
 	});
 }

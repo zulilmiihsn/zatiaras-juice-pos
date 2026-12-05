@@ -521,15 +521,7 @@ test('legacy offline retry keeps an identical replacement draft', async ({ page 
 			store.items = [line];
 			const replacement = store.revision;
 			const retryView = createPosCart(key);
-			await payKiosk(
-				scope,
-				[...retryView.items],
-				'tunai',
-				12000,
-				'Uji',
-				() => retryView.clearCart(),
-				{ offline: true, retryOnly: true, canQueue: () => true, cartRevision: retryView.revision }
-			);
+			await payKiosk(scope, { action: 'retry' }, () => retryView.clearCart());
 			return {
 				sameQueued: (await readKioskSales(scope)).filter(
 					(row: { sale: { id: string } }) => row.sale.id === oldSale.id
@@ -653,12 +645,20 @@ for (const scenario of ['replaced-cart', 'oversized-offline', 'valid-offline'] a
 			let message = '';
 			try {
 				const submit = () =>
-					payKiosk(scope, viewed, 'tunai', 25000, 'Uji', () => checkout.clearCart(), {
-						offline: scenario !== 'replaced-cart',
-						retryOnly: false,
-						canQueue: () => true,
-						cartRevision: checkout.revision
-					});
+					payKiosk(
+						scope,
+						{
+							action: 'new',
+							cart: viewed,
+							payment: 'tunai',
+							cash: 25000,
+							customerName: 'Uji',
+							offline: scenario !== 'replaced-cart',
+							canQueue: () => true,
+							cartRevision: checkout.revision
+						},
+						() => checkout.clearCart()
+					);
 				await submit();
 				if (scenario === 'valid-offline') {
 					checkout.items = viewed;
@@ -963,11 +963,14 @@ for (const viewport of [
 			const settingsRequestsBeforePrint = currentSettingsRequests;
 			await historyCard.click();
 			await expect(page.getByRole('dialog')).toBeVisible();
-			await page
-				.getByRole('button', { name: 'Cetak Struk', exact: true })
-				.click({ noWaitAfter: true });
-			// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
-			await page.waitForTimeout(500);
+			const reprint = page
+				.getByRole('dialog')
+				.getByRole('button', { name: 'Cetak Struk', exact: true });
+			await reprint.click();
+			// This desktop fixture selects the Android printer. The toast marks completion,
+			// including any reads that a snapshot reprint must not perform.
+			await expect(page.getByText('Gagal mencetak struk', { exact: true })).toBeVisible();
+			await expect(reprint).toBeEnabled();
 			expect(
 				historyDetailRequests,
 				'snapshot reprint must not query current transaction details'

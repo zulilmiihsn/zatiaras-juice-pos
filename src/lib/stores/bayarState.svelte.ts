@@ -408,22 +408,24 @@ export function createBayarState() {
 		}
 	}
 
-	async function recordKioskPayment(retryOnly = false): Promise<boolean> {
+	async function recordKioskPayment(action: 'new' | 'retry'): Promise<boolean> {
 		if (!kiosk) return false;
 		try {
 			const result = await payKiosk(
 				kiosk.session,
-				cart,
-				paymentMethod === 'qris' ? 'qris' : 'tunai',
-				Number(cashReceived),
-				customerName,
-				clearCartStorage,
-				{
-					retryOnly,
-					offline: coordinatedOffline,
-					canQueue: kiosk.queueReady,
-					cartRevision: viewedRevision
-				}
+				action === 'retry'
+					? { action }
+					: {
+							action,
+							cart,
+							payment: paymentMethod === 'qris' ? 'qris' : 'tunai',
+							cash: Number(cashReceived),
+							customerName,
+							offline: coordinatedOffline,
+							canQueue: kiosk.queueReady,
+							cartRevision: viewedRevision
+						},
+				clearCartStorage
 			);
 			if ('review' in result) {
 				readPendingPayment();
@@ -460,7 +462,7 @@ export function createBayarState() {
 		if (isProcessingPayment || !pendingKiosk) return;
 		isProcessingPayment = true;
 		try {
-			if (await recordKioskPayment(true)) {
+			if (await recordKioskPayment('retry')) {
 				showCashModal = false;
 				showSuccessModal = true;
 			}
@@ -470,7 +472,7 @@ export function createBayarState() {
 	}
 
 	async function catatTransaksiKeLaporan(): Promise<boolean> {
-		if (kiosk) return recordKioskPayment();
+		if (kiosk) return recordKioskPayment('new');
 		transactionQueuedOffline = false;
 		await cekSesiTokoAktif();
 		if (!cart || cart.length === 0 || totalHarga <= 0) {
