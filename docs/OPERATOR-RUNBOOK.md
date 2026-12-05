@@ -140,7 +140,13 @@ cabang yang sama. Jika aplikasi ditutup atau ditangguhkan, buka kembali saat onl
 hapus data browser, tutup shift dari perangkat lain, atau buat transaksi pengganti sebelum
 antrean tiap HP diperiksa. **Perlu diperiksa** berarti server menolak
 transaksi lama, misalnya karena shift, harga, atau stok berubah; catatan di HP tetap ada.
-**Periksa pembayaran** untuk respons online yang tidak pasti juga memakai transaksi yang sama.
+**Periksa pembayaran** mengulang ID dan data semula, bukan membuat penjualan baru.
+Jika koordinator mengonfirmasi penolakan untuk ID itu, catatan dipindahkan ke
+**Perlu diperiksa**, bukan ke laporan. Cocokkan uang tunai atau bukti QRIS dengan riwayat
+bersama pemilik; jangan menagih ulang. Bila penyimpanan HP gagal, pilih **Simpan untuk
+diperiksa** setelah ruang tersedia: ini hanya menyimpan catatan, tidak mengirim pembayaran.
+Untuk pembayaran dari versi lama tanpa revisi keranjang, periksa isi keranjang setelah
+retry: draf dipertahankan karena isinya saja tidak membuktikan pesanan itu sama.
 Antrean di menu pemilik hanya menghitung transaksi yang sudah diterima koordinator, bukan
 antrean HP. Jika D1 belum tersedia, transaksi yang sudah diterima koordinator tetap sah dan
 laporan menunggu sinkronisasi.

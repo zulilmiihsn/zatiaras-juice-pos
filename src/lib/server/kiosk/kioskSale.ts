@@ -31,10 +31,10 @@ export async function acceptKioskSale(
 	}
 	if (!result || result.ok === false) throw new DomainError(401, 'Sesi kasir telah berakhir.');
 	if (result.status === 'rejected')
-		throw new DomainError(
-			409,
-			typeof result.message === 'string' ? result.message : 'Penjualan ditolak.'
-		);
+		return {
+			rejectedSaleId: sale.id,
+			message: typeof result.message === 'string' ? result.message : 'Penjualan ditolak.'
+		} as const;
 	if (result.status === 'recorded' || result.status === 'replayed') {
 		const receipt = decodeReceiptSnapshot(result.receipt);
 		const { orderNumber } = result;

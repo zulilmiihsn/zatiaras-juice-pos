@@ -654,6 +654,7 @@ try {
 			})
 		});
 		assert.equal(closedCheckout.status, 409);
+		assert.equal(closedCheckout.headers.get('X-Zpos-Rejected-Sale'), 'sale-while-closed');
 		assert.match((await closedCheckout.json()).message, /Shift aktif sudah berubah/);
 		const forbidden = await browser.fetch('/api/perangkat-kasir');
 		assert.equal(forbidden.status, rolling ? 401 : 403);

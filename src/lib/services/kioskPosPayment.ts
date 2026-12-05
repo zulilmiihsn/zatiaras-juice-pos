@@ -6,11 +6,16 @@ import { kioskPosCartKey, type KioskPosSession } from './kioskPosSession';
 import {
 	deliverKioskSale,
 	queueKioskSale,
+	storeKioskSaleForReview,
 	type KioskSaleIntent,
 	type KioskSaleScope
 } from './kioskSaleOutbox';
 
-type PendingPayment = KioskSaleIntent & { queuedAt?: number; cartRevision?: string };
+type PendingPayment = KioskSaleIntent & {
+	queuedAt?: number;
+	cartRevision?: string;
+	review?: string;
+};
 
 function cartLines(cart: CartItem[]) {
 	return cart.map((item) => ({
@@ -106,22 +111,14 @@ export async function payKiosk(
 			// The same ID survives a crash between writing the outbox and clearing the cart.
 			localStorage.setItem(key, JSON.stringify(pending));
 		}
-		const { queuedAt, cartRevision, ...sale } = pending;
+		const { queuedAt, cartRevision, review, ...sale } = pending;
 		const complete = () => {
 			if (session.shiftStatus.state === 'open' && session.shiftStatus.id === sale.shiftId) {
 				const cartKey = kioskPosCartKey(session.branch, session.userId, sale.shiftId);
-				// Older pending records have no revision; only clear a matching original cart.
-				const ownsCart =
-					cartRevision !== undefined
-						? storedCartRevision(cartKey) === cartRevision
-						: matchesStoredCart(cartKey, cart, options.cartRevision) &&
-							JSON.stringify(cartLines(cart)) === JSON.stringify(sale.lines);
-				if (ownsCart) {
+				// Equal items cannot prove ownership for pre-revision payments.
+				if (cartRevision !== undefined && storedCartRevision(cartKey) === cartRevision) {
 					clearCart();
-					if (
-						storedCartRevision(cartKey) === (cartRevision ?? options.cartRevision) &&
-						hasScopedCart(cartKey)
-					)
+					if (storedCartRevision(cartKey) === cartRevision && hasScopedCart(cartKey))
 						throw new Error(
 							'Penjualan tersimpan, tetapi keranjang belum bisa dibersihkan. Ulangi pembayaran yang sama.'
 						);
@@ -129,6 +126,20 @@ export async function payKiosk(
 			}
 			localStorage.removeItem(key);
 		};
+		const handOffForReview = async (reason: string) => {
+			try {
+				await storeKioskSaleForReview(session, sale, reason);
+			} catch (cause) {
+				throw new Error(
+					'Catatan pemeriksaan belum tersimpan. Jangan tagih ulang. Coba simpan lagi.',
+					{ cause }
+				);
+			}
+			complete();
+			window.dispatchEvent(new Event('kiosk-outbox-changed'));
+			return { review: true } as const;
+		};
+		if (review) return handOffForReview(review);
 		if (queuedAt !== undefined) {
 			try {
 				await queueKioskSale(session, sale, queuedAt);
@@ -139,13 +150,26 @@ export async function payKiosk(
 			}
 			complete();
 			window.dispatchEvent(new Event('kiosk-outbox-changed'));
-			return { queued: true, sale, total: totalOf(sale) } as const;
+			return {
+				queued: true,
+				sale,
+				total: totalOf(sale),
+				legacyDraft: cartRevision === undefined
+			} as const;
 		}
 		const result = await deliverKioskSale(session, sale).catch(() => {
 			throw new Error('Status pembayaran belum terkonfirmasi. Ulangi pembayaran yang sama.');
 		});
 		if (!result.ok) {
-			// A first explicit rejection leaves the cart intact; uncertain retries retain the same ID.
+			// Only the authenticated coordinator can identify the rejected sale. An unrelated
+			// 409 or lost reply is not enough to retire an uncertain payment.
+			if (isRetry && result.coordinatorRejected) {
+				const reason =
+					result.message + ' Jangan tagih ulang. Cocokkan pembayaran dan riwayat dengan pemilik.';
+				// Persist the decision before moving stores: on quota failure/reload only retry the local write.
+				localStorage.setItem(key, JSON.stringify({ ...pending, review: reason }));
+				return handOffForReview(reason);
+			}
 			if (!isRetry && (result.status === 400 || result.status === 409))
 				localStorage.removeItem(key);
 			throw new Error(result.message);
@@ -153,6 +177,7 @@ export async function payKiosk(
 		complete();
 		return {
 			queued: false,
+			legacyDraft: cartRevision === undefined,
 			receipt: result.receipt,
 			orderNumber: result.orderNumber,
 			sale

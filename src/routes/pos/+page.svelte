@@ -153,7 +153,7 @@
 							<ul class="grid gap-2 border-t border-amber-200 pt-2">
 								{#each s.kioskQueue.review as entry (entry.id)}
 									<li class="wrap-break-word">
-										<span class="font-mono font-semibold">{entry.id.slice(0, 8)}</span> · {entry.message}
+										<span class="font-mono font-semibold">{entry.id}</span> · {entry.message}
 									</li>
 								{/each}
 							</ul>

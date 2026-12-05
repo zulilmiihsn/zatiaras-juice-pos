@@ -75,7 +75,13 @@ export const POST: RequestHandler = async ({ request, cookies, platform, setHead
 		)
 			error(400, 'Data penjualan atau identitas kasir tidak valid.');
 		if (body.expectedBranch !== scope.branch) error(409, 'Cabang kasir sudah berubah.');
-		return json(await acceptKioskSale(platform, cookies, scope, body.sale, body.expectedUserId));
+		const result = await acceptKioskSale(platform, cookies, scope, body.sale, body.expectedUserId);
+		if (result.rejectedSaleId)
+			return json(
+				{ message: result.message },
+				{ status: 409, headers: { 'X-Zpos-Rejected-Sale': result.rejectedSaleId } }
+			);
+		return json(result);
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}

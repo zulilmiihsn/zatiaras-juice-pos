@@ -52,6 +52,24 @@ export async function queueKioskSale(
 	queuedAt: number
 ) {
 	if (sale.payment !== 'tunai') throw new Error('Pembayaran offline hanya menerima tunai.');
+	return storeKioskSale(scope, sale, queuedAt, null);
+}
+
+/** Review rows are evidence, not payable intents. The sync loop never submits them. */
+export function storeKioskSaleForReview(
+	scope: KioskSaleScope,
+	sale: KioskSaleIntent,
+	reason: string
+) {
+	return storeKioskSale(scope, sale, Date.now(), reason);
+}
+
+async function storeKioskSale(
+	scope: KioskSaleScope,
+	sale: KioskSaleIntent,
+	queuedAt: number,
+	review: string | null
+) {
 	await update<KioskPendingSale[]>(
 		keyFor(scope),
 		(previous) => {
@@ -60,11 +78,13 @@ export async function queueKioskSale(
 			if (prior) {
 				if (JSON.stringify(prior.sale) !== JSON.stringify(sale))
 					throw new Error('Data penjualan tersimpan tidak cocok.');
+				if (review && !prior.review)
+					return rows.map((row) => (row === prior ? { ...row, review } : row));
 				return rows;
 			}
 			if (rows.length >= MAX_SALES)
 				throw new Error('Antrean di HP penuh. Sambungkan internet untuk sinkronisasi.');
-			return [...rows, { sale, queuedAt, attempts: 0, retryAt: 0, review: null }];
+			return [...rows, { sale, queuedAt, attempts: 0, retryAt: 0, review }];
 		},
 		pendingTransactionStore
 	);
@@ -84,7 +104,7 @@ export async function probeKioskOutbox() {
 
 type Delivery =
 	| { ok: true; receipt: ReceiptSnapshot; orderNumber: number }
-	| { ok: false; status: number; message: string };
+	| { ok: false; status: number; message: string; coordinatorRejected: boolean };
 
 export async function deliverKioskSale(
 	scope: KioskSaleScope,
@@ -100,6 +120,8 @@ export async function deliverKioskSale(
 		return {
 			ok: false,
 			status: response.status,
+			coordinatorRejected:
+				response.status === 409 && response.headers.get('X-Zpos-Rejected-Sale') === sale.id,
 			message: await parseApiError(response, 'Pembayaran belum terkonfirmasi.')
 		};
 	const result = await response.json();

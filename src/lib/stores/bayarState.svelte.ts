@@ -4,7 +4,7 @@ import { validateNumber } from '$lib/utils/validation';
 import { calculateCartTotal } from '$lib/utils/cartPricing';
 import { securityUtils } from '$lib/utils/security';
 import { userRole } from '$lib/stores/userRole.svelte';
-import { posCart } from '$lib/stores/posCart.svelte';
+import { matchesStoredCart, posCart } from '$lib/stores/posCart.svelte';
 import {
 	buildOfflineReceipt,
 	buildSaleReceiptPrint,
@@ -42,7 +42,7 @@ import type { TokoSession } from '$lib/types/store';
 import type { CartItem } from '$lib/types/cart';
 import type { NotifModalType } from '$lib/types';
 
-import { getKioskPos } from '$lib/services/kioskPosSession';
+import { getKioskPos, kioskPosCartKey } from '$lib/services/kioskPosSession';
 import {
 	kioskPaymentLines,
 	payKiosk,
@@ -54,6 +54,9 @@ export function createBayarState() {
 	const cartStore = kiosk?.cart ?? posCart;
 	let pendingKiosk = $state(false);
 	let pendingKioskOffline = $state(false);
+	let pendingKioskReview = $state(false);
+	let legacyDraft = $state(false);
+	let viewedRevision: string | null = null;
 	let cart = $state<CartItem[]>([]);
 	let customerName = $state('');
 	let paymentMethod = $state('');
@@ -150,14 +153,17 @@ export function createBayarState() {
 			const pending = readPendingKioskPayment(kiosk.session);
 			pendingKiosk = pending !== null;
 			pendingKioskOffline = pending?.queuedAt !== undefined;
+			pendingKioskReview = Boolean(pending?.review);
 		} catch {
 			pendingKiosk = true;
 			pendingKioskOffline = false;
+			pendingKioskReview = false;
 		}
 	}
 
 	function init() {
 		cart = [...cartStore.items];
+		viewedRevision = cartStore.revision;
 		if (kiosk) {
 			readPendingPayment();
 			return;
@@ -179,7 +185,17 @@ export function createBayarState() {
 	}
 	function confirmCancel() {
 		showCancelModal = false;
-		clearCartStorage();
+		const session = kiosk?.session;
+		if (
+			!session ||
+			(session.shiftStatus.state === 'open' &&
+				matchesStoredCart(
+					kioskPosCartKey(session.branch, session.userId, session.shiftStatus.id),
+					cart,
+					viewedRevision
+				))
+		)
+			clearCartStorage();
 		goto('/pos');
 	}
 	function closeModal() {
@@ -406,9 +422,20 @@ export function createBayarState() {
 					retryOnly,
 					offline: coordinatedOffline,
 					canQueue: kiosk.queueReady,
-					cartRevision: cartStore.revision
+					cartRevision: viewedRevision
 				}
 			);
+			if ('review' in result) {
+				readPendingPayment();
+				showCashModal = false;
+				showToast(
+					'Transaksi perlu diperiksa. Jangan tagih ulang; lihat alasannya di Kasir.',
+					'warning'
+				);
+				await goto('/pos');
+				return false;
+			}
+			legacyDraft = result.legacyDraft;
 			transactionQueuedOffline = result.queued;
 			committedReceipt = result.queued ? null : result.receipt;
 			quotedTotal = result.queued ? result.total : result.receipt.total_amount;
@@ -423,6 +450,7 @@ export function createBayarState() {
 			return true;
 		} catch (error) {
 			readPendingPayment();
+			if (pendingKiosk) showCashModal = false;
 			notify(ErrorHandler.extractErrorMessage(error), 'error');
 			return false;
 		}
@@ -442,7 +470,7 @@ export function createBayarState() {
 	}
 
 	async function catatTransaksiKeLaporan(): Promise<boolean> {
-		if (kiosk) return recordKioskPayment(pendingKiosk);
+		if (kiosk) return recordKioskPayment();
 		transactionQueuedOffline = false;
 		await cekSesiTokoAktif();
 		if (!cart || cart.length === 0 || totalHarga <= 0) {
@@ -672,6 +700,12 @@ export function createBayarState() {
 		get pendingKiosk() {
 			return pendingKiosk;
 		},
+		get pendingKioskReview() {
+			return pendingKioskReview;
+		},
+		get legacyDraft() {
+			return legacyDraft;
+		},
 		get pendingKioskOffline() {
 			return pendingKioskOffline;
 		},
@@ -789,7 +823,6 @@ export function createBayarState() {
 		handleKeypadButton,
 		handleSetPaymentMethod,
 		handleBackToKasir,
-		handleGoToAntrean,
-		clearCartStorage
+		handleGoToAntrean
 	};
 }

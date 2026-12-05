@@ -329,8 +329,8 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 			await expect(tab.getByText(/Pembayaran belum tersimpan di HP/)).toBeVisible();
 			await expect(receipt).toHaveCount(0);
 			await tab.getByRole('button', { name: 'Mengerti', exact: true }).click();
-		}
-		await finish.click();
+			await tab.getByRole('button', { name: 'Simpan pembayaran yang sama' }).click();
+		} else await finish.click();
 		await expect(receipt).toContainText('Tersimpan di HP, belum masuk laporan.');
 		await expect(receipt.getByRole('button', { name: 'Cetak Struk' })).toHaveCount(0);
 	};

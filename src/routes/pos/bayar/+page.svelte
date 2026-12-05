@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
 	import AppModal from '$lib/components/shared/AppModal.svelte';
 	import ModalSheet from '$lib/components/shared/ModalSheet.svelte';
 	import NotifModal from '$lib/components/shared/NotifModal.svelte';
@@ -87,19 +86,24 @@
 			<PosStatusCard
 				icon={TriangleAlert}
 				tone="attention"
-				title={s.pendingKioskOffline
-					? 'Pembayaran belum tersimpan'
-					: 'Pembayaran belum terkonfirmasi'}
+				title={s.pendingKioskReview
+					? 'Pemeriksaan belum tersimpan'
+					: s.pendingKioskOffline
+						? 'Pembayaran belum tersimpan'
+						: 'Pembayaran belum terkonfirmasi'}
 				description="Jangan buat transaksi baru untuk pembayaran ini."
 			>
 				<button
 					type="button"
 					class="mt-2 min-h-10 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold disabled:opacity-50"
-					disabled={s.isProcessingPayment || (s.isOffline && !s.pendingKioskOffline)}
+					disabled={s.isProcessingPayment ||
+						(s.isOffline && !s.pendingKioskOffline && !s.pendingKioskReview)}
 					onclick={s.retryKioskPayment}
-					>{s.pendingKioskOffline
-						? 'Simpan pembayaran yang sama'
-						: 'Ulangi pembayaran yang sama'}</button
+					>{s.pendingKioskReview
+						? 'Simpan untuk diperiksa'
+						: s.pendingKioskOffline
+							? 'Simpan pembayaran yang sama'
+							: 'Ulangi pembayaran yang sama'}</button
 				>
 			</PosStatusCard>
 		{:else if s.cart.length === 0}
@@ -111,13 +115,9 @@
 				<div class="mb-5 max-w-xs text-xs font-medium text-slate-500">
 					Pilih menu dari layar kasir sebelum melanjutkan ke pembayaran.
 				</div>
-				<button
-					class="cursor-pointer rounded-full bg-gradient-to-r from-pink-600 to-rose-500 px-6 py-3 text-sm font-bold text-white shadow-md transition-all duration-200 active:scale-95"
-					type="button"
-					onclick={() => {
-						s.clearCartStorage();
-						goto('/pos');
-					}}>Kembali ke Kasir</button
+				<a
+					class="inline-block rounded-full bg-gradient-to-r from-pink-600 to-rose-500 px-6 py-3 text-sm font-bold text-white shadow-md transition-all duration-200 active:scale-95"
+					href="/pos">Kembali ke Kasir</a
 				>
 			</div>
 		{:else}
@@ -495,6 +495,10 @@
 			Pembayaran {s.paymentMethod === 'tunai' ? 'tunai' : s.paymentMethod.toUpperCase()} telah diterima.<br
 			/>
 		{/if}
+		{#if s.legacyDraft}<p>
+				Pembayaran lama telah diproses. Keranjang tidak dikosongkan. Periksa isinya agar tidak
+				menagih dua kali.
+			</p>{/if}
 		{#if s.customerName.trim()}
 			<span class="font-bold text-pink-600">{s.customerName.trim()}</span><br />
 		{/if}

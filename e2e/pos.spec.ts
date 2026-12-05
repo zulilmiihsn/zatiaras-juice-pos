@@ -434,6 +434,184 @@ test('scoped cashier POS retries the exact payment after reloading', async ({ pa
 	});
 });
 
+const auditScope = {
+	branch: 'samarinda',
+	userId: 'scoped-fixture',
+	shiftStatus: { state: 'open', id: 'shift-fixture', openingCash: 0 }
+};
+const key =
+	'pos_kiosk_cart:' +
+	JSON.stringify([auditScope.branch, auditScope.userId, auditScope.shiftStatus.id]);
+test('returning from an empty payment tab preserves another tab’s new draft', async ({
+	page,
+	context
+}) => {
+	await context.route('**/api/pos/kiosk', (r) =>
+		r.fulfill({
+			json: {
+				...auditScope,
+				scope: 'operasional',
+				username: 'Uji',
+				expiresAt: Date.now() + 600000,
+				pinRequired: false,
+				products: [
+					{
+						id: 'juice',
+						nama: 'Jus Uji',
+						harga: 10000,
+						hargaJumbo: 15000,
+						tipe: 'minuman',
+						addOns: []
+					}
+				]
+			}
+		})
+	);
+	await page.goto('/pos/bayar');
+	await expect(page.getByText('Keranjang Masih Kosong', { exact: true })).toBeVisible();
+	const edit = await context.newPage();
+	await edit.goto('/pos');
+	await edit.getByRole('button', { name: /^(?:Pilih|Tambah) Jus Uji/ }).click();
+	await edit.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
+	const read = () =>
+		edit.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null')?.items.length, key);
+	expect(await read()).toBe(1);
+	await page.getByRole('link', { name: 'Kembali ke Kasir', exact: true }).click();
+	await expect(page).toHaveURL(/\/pos$/);
+	expect(await read(), 'new cart must survive navigation from an empty tab').toBe(1);
+	await page.goto('/pos/bayar');
+	await page.getByRole('button', { name: 'Batalkan Transaksi' }).click();
+	await edit.getByRole('button', { name: /^(?:Pilih|Tambah) Jus Uji/ }).click();
+	await edit.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
+	const draft = await edit.evaluate((k) => localStorage.getItem(k), key);
+	expect(JSON.parse(draft!).items[0].jumlah).toBe(2);
+	await page.getByRole('button', { name: 'Ya, Batalkan' }).click();
+	await expect(page).toHaveURL(/\/pos$/);
+	expect(await edit.evaluate((k) => localStorage.getItem(k), key)).toBe(draft);
+});
+test('legacy offline retry keeps an identical replacement draft', async ({ page }) => {
+	await page.goto('/login');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible();
+	const r = await page.evaluate(
+		async ({ scope, key }) => {
+			const mods = [
+				'/src/lib/stores/posCart.svelte.ts',
+				'/src/lib/services/kioskPosPayment.ts',
+				'/src/lib/services/kioskSaleOutbox.ts'
+			];
+			const [{ createPosCart }, { payKiosk }, { readKioskSales }] = await Promise.all(
+				mods.map((url) => import(/* @vite-ignore */ url))
+			);
+			const store = createPosCart(key),
+				pending = 'pos_kiosk_pending:' + JSON.stringify([scope.branch, scope.userId]);
+			const line = { product: { id: 'juice', harga: 10000 }, jumlah: 1, addOns: [] };
+			const oldSale = {
+				id: crypto.randomUUID(),
+				shiftId: scope.shiftStatus.id,
+				payment: 'tunai',
+				cash: 12000,
+				customerName: 'Uji',
+				qrisConfirmed: false,
+				lines: [{ productId: 'juice', qty: 1, unitPrice: 10000, portion: 'reguler', addOnIds: [] }],
+				queuedAt: Date.now()
+			};
+			store.items = [line];
+			localStorage.setItem(pending, JSON.stringify(oldSale));
+			store.clearCart();
+			store.items = [line];
+			const replacement = store.revision;
+			const retryView = createPosCart(key);
+			await payKiosk(
+				scope,
+				[...retryView.items],
+				'tunai',
+				12000,
+				'Uji',
+				() => retryView.clearCart(),
+				{ offline: true, retryOnly: true, canQueue: () => true, cartRevision: retryView.revision }
+			);
+			return {
+				sameQueued: (await readKioskSales(scope)).filter(
+					(row: { sale: { id: string } }) => row.sale.id === oldSale.id
+				).length,
+				items: createPosCart(key).items.length,
+				keptRevision: createPosCart(key).revision === replacement
+			};
+		},
+		{ scope: auditScope, key }
+	);
+	expect(r).toEqual({ sameQueued: 1, items: 1, keptRevision: true });
+});
+test('a scoped rejection on uncertain retry goes to durable review, never a second sale', async ({
+	page
+}) => {
+	const sale = {
+		id: 'retry-audit-test',
+		shiftId: auditScope.shiftStatus.id,
+		payment: 'qris',
+		cash: 10000,
+		customerName: 'Uji',
+		qrisConfirmed: true,
+		lines: [{ productId: 'juice', qty: 1, unitPrice: 10000, portion: 'reguler', addOnIds: [] }]
+	};
+	let calls = 0;
+	await page.route('**/api/pos/kiosk', (r) => {
+		if (r.request().method() === 'GET')
+			return r.fulfill({
+				json: {
+					...auditScope,
+					scope: 'operasional',
+					username: 'Uji',
+					expiresAt: Date.now() + 600000,
+					pinRequired: false,
+					products: []
+				}
+			});
+		expect(r.request().postDataJSON().sale).toEqual(sale);
+		calls++;
+		return r.fulfill({
+			status: 409,
+			json: { message: 'Shift aktif sudah berubah.' },
+			headers: calls === 2 ? { 'X-Zpos-Rejected-Sale': sale.id } : {}
+		});
+	});
+	await page.goto('/login');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeVisible();
+	const pending = 'pos_kiosk_pending:' + JSON.stringify([auditScope.branch, auditScope.userId]);
+	await page.evaluate(({ pending, sale }) => localStorage.setItem(pending, JSON.stringify(sale)), {
+		pending,
+		sale
+	});
+	await page.goto('/pos/bayar');
+	const retry = page.getByRole('button', { name: 'Ulangi pembayaran yang sama' });
+	await retry.click();
+	await expect(page.getByText('Shift aktif sudah berubah.', { exact: true })).toBeVisible();
+	expect(await page.evaluate((k) => localStorage.getItem(k), pending)).toBeTruthy();
+	await page.getByRole('button', { name: 'Mengerti' }).click();
+	await page.evaluate(() => {
+		const put = IDBObjectStore.prototype.put;
+		IDBObjectStore.prototype.put = function (v, k) {
+			if (typeof k === 'string' && k.startsWith('kiosk-sales-v1:')) {
+				IDBObjectStore.prototype.put = put;
+				throw new DOMException('Fixture', 'QuotaExceededError');
+			}
+			return put.call(this, v, k);
+		};
+	});
+	await retry.click();
+	await expect(page.getByText(/Catatan pemeriksaan belum tersimpan/)).toBeVisible();
+	await page.reload();
+	await page.getByRole('button', { name: 'Simpan untuk diperiksa' }).click();
+	await expect(page).toHaveURL(/\/pos$/);
+	await expect(page.getByText('1 transaksi perlu diperiksa')).toBeVisible();
+	await page.getByText('Lihat alasan', { exact: true }).click();
+	await expect(page.getByText(/Shift aktif sudah berubah/)).toBeVisible();
+	expect(await page.evaluate((k) => localStorage.getItem(k), pending)).toBeNull();
+	await page.reload();
+	await expect(page.getByText('1 transaksi perlu diperiksa')).toBeVisible();
+	expect(calls).toBe(2);
+});
+
 // Exercise the payment service with real browser storage and Web Locks, without an actual charge.
 for (const scenario of ['replaced-cart', 'oversized-offline', 'valid-offline'] as const) {
 	test(`managed payment protects ${scenario}`, async ({ page }) => {
