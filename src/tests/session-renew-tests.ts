@@ -142,6 +142,8 @@ try {
 	await grantSessionPageUnlock(platform, await reload(), 'laporan', now + MS_PER_HOUR);
 	await grantSessionPageUnlock(platform, await reload(), ['stok', 'laporan'], now + MS_PER_HOUR);
 	assert.deepEqual((await reload()).unlockedPages, ['laporan', 'stok']);
+	await grantSessionPageUnlock(platform, await reload(), ['beranda', 'catat'], now + MS_PER_HOUR);
+	assert.deepEqual((await reload()).unlockedPages, ['laporan', 'stok', 'beranda', 'catat']);
 	await grantSessionPageUnlock(
 		platform,
 		{ ...(await reload()), unlockExpiresAt: now },
@@ -218,6 +220,27 @@ try {
 		null
 	);
 	assert.ok(await getAuthSession(platform, other.id), 'Logout preserves other branch sessions');
+	await deleteAuthSession(
+		{
+			env: {
+				DB_BALIKPAPAN_GROUP: db,
+				REALTIME_HUB: {
+					idFromName: (b: string) => b,
+					get: () => ({
+						fetch: async () => {
+							throw new Error('DO unreachable');
+						}
+					})
+				}
+			}
+		} as unknown as App.Platform,
+		other.id
+	);
+	assert.equal(
+		await getAuthSession(platform, other.id),
+		null,
+		'Logout succeeds even when realtime DO fails'
+	);
 	await deleteAuthSession(platform, created.id);
 	hubAvailable = true;
 	await deleteAuthSession(hubPlatform, other.id);

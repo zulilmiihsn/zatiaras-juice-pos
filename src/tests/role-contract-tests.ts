@@ -75,6 +75,10 @@ try {
 		isRedirect(error) && error.status === 303 && error.location === location;
 	await assert.rejects(reportPage(null), redirectedTo('/login?reason=unauthorized'));
 	await assert.rejects(archivePage(null), redirectedTo('/login?reason=unauthorized'));
+	assert.throws(
+		() => requireSessionBranch({ authSession: null }),
+		(error) => isHttpError(error, 401) && error.body.code === 'UNAUTHORIZED'
+	);
 
 	// Tiga role valid konsisten: sesi dibuat dan dibaca kembali sama.
 	for (const role of ['pemilik', 'kasir', 'admin'] as const) {
@@ -90,6 +94,10 @@ try {
 		assert.equal(reread?.role, role);
 		assert.equal(requireSessionBranch({ authSession: reread }), branch);
 		assert.equal(requireSessionBranch({ authSession: reread }, 'samarinda'), branch);
+		assert.throws(
+			() => requireSessionBranch({ authSession: reread }, 'cabang-palsu'),
+			(error) => isHttpError(error, 400) && error.body.code === 'INVALID_BRANCH'
+		);
 		if (role === 'admin') {
 			assert.equal(requireSessionBranch({ authSession: reread }, 'berau'), 'berau');
 			requireAnyRole(role, []);
