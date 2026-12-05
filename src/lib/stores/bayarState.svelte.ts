@@ -84,11 +84,12 @@ class BayarState {
 	);
 	readonly canPay = $derived(
 		Boolean(
-			(!this.#coordinatedOffline || (this.paymentMethod === 'tunai' && this.#kiosk?.queueReady())) &&
-				this.paymentMethod &&
-				this.customerName.trim() &&
-				this.cart.length > 0 &&
-				(!this.#isOffline || this.paymentMethod === 'tunai' || this.paymentMethod === 'qris')
+			(!this.#coordinatedOffline ||
+				(this.paymentMethod === 'tunai' && this.#kiosk?.queueReady())) &&
+			this.paymentMethod &&
+			this.customerName.trim() &&
+			this.cart.length > 0 &&
+			(!this.#isOffline || this.paymentMethod === 'tunai' || this.paymentMethod === 'qris')
 		)
 	);
 

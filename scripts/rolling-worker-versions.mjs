@@ -65,7 +65,9 @@ export async function rolloutWorkerVersions(plan, { active, promote, verify, fin
 			}
 		}
 		if (failures.length)
-			throw new AggregateError([cause, ...failures], 'Rollback Worker belum terverifikasi');
+			throw new AggregateError([cause, ...failures], 'Rollback Worker belum terverifikasi', {
+				cause
+			});
 		throw cause;
 	}
 }

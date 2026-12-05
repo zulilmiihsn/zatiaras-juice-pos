@@ -32,7 +32,9 @@ async function nearestExistingAncestor(targetPath, fs) {
 		} catch (error) {
 			if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error;
 			const parent = dirname(cursor);
-			if (parent === cursor) throw new Error('Tidak menemukan ancestor tujuan yang ada');
+			if (parent === cursor) {
+				throw new Error('Tidak menemukan ancestor tujuan yang ada', { cause: error });
+			}
 			suffix.push(cursor.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)));
 			cursor = parent;
 		}

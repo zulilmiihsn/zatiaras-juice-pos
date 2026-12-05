@@ -8,12 +8,10 @@ import {
 	getTodayWita,
 	witaToUtcRange
 } from '$lib/utils/dateTime';
-import { get as idbGet, update as idbUpdate } from 'idb-keyval';
 import { dbGet } from '$lib/services/dataApiClient';
 import { CACHE_TTL_MS, REPORT_CACHE_VERSION } from '$lib/constants/cache';
 import type { TopUsedIngredient } from '$lib/types';
 import { calculateTaxes } from '$lib/services/taxService';
-import { bestEffortCache } from '$lib/utils/cachePersistence';
 import { captureOfflineSummary, readOfflineSummaryScope } from './offlineSummary';
 import {
 	getAvgTransaksiHarian,

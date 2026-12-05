@@ -476,8 +476,9 @@ try {
 					'POST'
 				);
 			} else if (rolling && !observedUpload) {
-				throw Error(
-					'Hasil upload rolling belum pasti; jangan mengulang sebelum deployment diperiksa'
+				throw new Error(
+					'Hasil upload rolling belum pasti; jangan mengulang sebelum deployment diperiksa',
+					{ cause: failure }
 				);
 			}
 			await waitGate(previousGate, before.id);
@@ -505,7 +506,8 @@ try {
 		} catch (rollbackError) {
 			throw new AggregateError(
 				[failure, rollbackError],
-				'Periksa rute Pages sebelum mengulang atau membuka layanan'
+				'Periksa rute Pages sebelum mengulang atau membuka layanan',
+				{ cause: rollbackError }
 			);
 		}
 	}

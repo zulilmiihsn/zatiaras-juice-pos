@@ -251,7 +251,8 @@ async function verifySyntheticWrites(branch) {
 	} catch (error) {
 		throw new AggregateError(
 			failure ? [failure, error] : [error],
-			`Fixture R2 perlu pembersihan manual: ${objectKey}`
+			`Fixture R2 perlu pembersihan manual: ${objectKey}`,
+			{ cause: error }
 		);
 	}
 	await appendFile(process.env.GITHUB_STEP_SUMMARY, `Fixture R2 bersih: \`${objectKey}\`\n`);
@@ -323,7 +324,8 @@ try {
 		} catch (rollbackError) {
 			throw new AggregateError(
 				[failure, rollbackError],
-				'Status relay belum pasti; jangan buka kasir'
+				'Status relay belum pasti; jangan buka kasir',
+				{ cause: rollbackError }
 			);
 		}
 	}
