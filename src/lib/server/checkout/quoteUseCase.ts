@@ -44,7 +44,7 @@ export async function buildPosQuote(
 	session: { userId: string; role: string },
 	rawBody: unknown
 ) {
-	const db = getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	const db = getD1Database(platform?.env, branch);
 
 	const limit = await consumePosRateLimit(
 		db,

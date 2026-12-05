@@ -44,7 +44,7 @@ function buildSessionId(branch: BranchId): string {
 }
 
 function getSessionDb(platform: App.Platform | undefined, branch: BranchId) {
-	return getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	return getD1Database(platform?.env, branch);
 }
 
 export async function createAuthSession(

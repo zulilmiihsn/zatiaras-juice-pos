@@ -113,7 +113,7 @@ export async function changeCredentials(input: {
 			});
 		}
 
-		const rawDb = getD1Database(platform?.env as Record<string, unknown> | undefined, branchId);
+		const rawDb = getD1Database(platform?.env, branchId);
 		const ipHash = await hashIdentifier(clientIp);
 		const ipLimit = await consumeRateLimit(
 			rawDb,
@@ -298,13 +298,7 @@ export async function changeCredentials(input: {
 			throw error;
 		}
 
-		await publishBranchEvent(
-			platform?.env as Record<string, unknown> | undefined,
-			branchId,
-			'profil',
-			'update',
-			{ id: user.id }
-		);
+		await publishBranchEvent(platform?.env, branchId, 'profil', 'update', { id: user.id });
 
 		await appendAuditLog(rawDb, branchId, {
 			action: 'credential_change',

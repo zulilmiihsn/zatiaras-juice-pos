@@ -90,7 +90,7 @@ function resolveDb(
 	explicitDb?: D1Database
 ): D1Database {
 	if (explicitDb) return explicitDb;
-	return getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	return getD1Database(platform?.env, branch);
 }
 
 /** Resolver DB untuk route tipis Antrean (hindari import DB langsung di route). */
@@ -98,7 +98,7 @@ export function resolveOrderQueueDb(
 	platform: App.Platform | undefined,
 	branch: BranchContext
 ): D1Database {
-	return getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	return getD1Database(platform?.env, branch);
 }
 
 export async function listOrderQueue(

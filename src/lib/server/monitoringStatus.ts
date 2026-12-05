@@ -160,9 +160,5 @@ export function buildMonitoringSnapshotForBranch(
 	branch: BranchContext,
 	windowMinutes: number
 ) {
-	return buildMonitoringSnapshot(
-		getD1Database(platform?.env as Record<string, unknown> | undefined, branch),
-		branch,
-		windowMinutes
-	);
+	return buildMonitoringSnapshot(getD1Database(platform?.env, branch), branch, windowMinutes);
 }

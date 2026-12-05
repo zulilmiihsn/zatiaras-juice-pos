@@ -77,7 +77,7 @@ function getSigningSecrets(env: App.Platform['env'] | undefined) {
 	}
 
 	// Support multi-key rotation list if provided via JSON or indexed env
-	const rawKeysJson = (env as Record<string, unknown> | undefined)?.POS_PRICE_SIGNING_KEYS_JSON;
+	const rawKeysJson = env?.POS_PRICE_SIGNING_KEYS_JSON;
 	if (typeof rawKeysJson === 'string' && rawKeysJson.trim()) {
 		try {
 			const parsed = JSON.parse(rawKeysJson);

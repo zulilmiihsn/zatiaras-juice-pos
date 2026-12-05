@@ -35,7 +35,7 @@ export async function loadPublicMenu(
 	const resolved = branchForOutlet(outletId);
 	if (!resolved) throw new WebOrderError(404, 'Outlet tidak dikenal');
 	const branch = branchContext(resolved);
-	const db = getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	const db = getD1Database(platform?.env, branch);
 	const { results } = await db
 		.prepare(
 			`SELECT nama, harga, harga_jumbo, stok, lacak_stok

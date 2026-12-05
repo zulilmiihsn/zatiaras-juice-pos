@@ -27,7 +27,7 @@ function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
 }
 
 function getSecret(env: App.Platform['env'] | undefined): string {
-	const secret = (env as Record<string, unknown> | undefined)?.POS_PRICE_SIGNING_KEY;
+	const secret = env?.POS_PRICE_SIGNING_KEY;
 	if (typeof secret !== 'string' || secret.trim().length < 32) {
 		throw new StockPolicyEpochError('Kunci tanda tangan kebijakan stok belum dikonfigurasi', 503);
 	}
