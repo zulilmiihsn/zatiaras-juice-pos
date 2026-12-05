@@ -157,7 +157,8 @@
 		"test:ops-alert": "tsx src/tests/ops-alert-tests.ts",
 		"test:pin-service": "tsx src/tests/pin-service-tests.ts",
 		"test:pengaturan-service": "tsx src/tests/pengaturan-service-tests.ts",
-		"test:auth-service": "tsx src/tests/auth-service-tests.ts"
+		"test:auth-service": "tsx src/tests/auth-service-tests.ts",
+		"test:api-auth-policy": "tsx src/tests/api-auth-policy-tests.ts"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-types": "^5.20260826.1",

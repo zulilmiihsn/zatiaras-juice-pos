@@ -10,6 +10,7 @@ import {
 	shouldSampleRequestMetric
 } from '$lib/server/observability';
 import { CSRF_COOKIE, isCsrfProtectedRequest } from '$lib/server/csrfPolicy';
+import { isApiPathname, isPublicApiRequest } from '$lib/server/apiAuthPolicy';
 import { constantTimeEqual } from '$lib/server/secureCompare';
 
 export function applySecurityHeaders(response: Response): Response {
@@ -86,8 +87,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 	}
 
-	const protectedApiRoutes = ['/api/aichat', '/api/gantikeamanan'];
-	const isProtectedApi = protectedApiRoutes.some((route) => event.url.pathname.startsWith(route));
+	const isProtectedApi =
+		isApiPathname(event.url.pathname) &&
+		!isPublicApiRequest(event.url.pathname, event.request.method);
 
 	if (isProtectedApi && !event.locals.authSession) {
 		return applySecurityHeaders(
