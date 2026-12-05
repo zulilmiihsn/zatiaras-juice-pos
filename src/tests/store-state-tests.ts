@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { createServer, type ViteDevServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { calculateCartTotal } from '../lib/utils/performance.js';
-import { normalizeStoredCartItems } from '../lib/utils/cartKey.js';
+import { getCartItemKey, normalizeStoredCartItems } from '../lib/utils/cartKey.js';
 
 interface HarnessProps {
 	emptyCart?: boolean;
@@ -142,6 +142,37 @@ export function dispose() { smartCache.destroy(); }`;
 		assert.equal(envelopeNormalized[0].product.id, 'p-ok');
 		assert.equal(envelopeNormalized[0].jumlah, 1);
 		assert.deepEqual(calculateCartTotal(envelopeNormalized), { items: 1, total: 12_000 });
+	});
+
+	await test('getCartItemKey produces canonical keys across add-on order, default porsi, and note casing', () => {
+		const baseProduct = {
+			id: 'p-1',
+			nama: 'Jus Mangga',
+			harga: 10_000,
+			tipe: 'minuman' as const
+		};
+		const keyA = getCartItemKey({
+			product: baseProduct,
+			addOns: [
+				{ id: 'b', nama: 'Boba', harga: 2_000 },
+				{ id: 'a', nama: 'Jelly', harga: 2_000 }
+			],
+			gula: 'normal',
+			es: 'sedikit',
+			catatan: '  Tanpa   Sedotan '
+		});
+		const keyB = getCartItemKey({
+			product: baseProduct,
+			porsi: 'reguler',
+			addOns: [
+				{ id: 'a', nama: 'Jelly', harga: 2_000 },
+				{ id: 'b', nama: 'Boba', harga: 2_000 }
+			],
+			gula: 'normal',
+			es: 'sedikit',
+			catatan: 'tanpa sedotan'
+		});
+		assert.equal(keyA, keyB);
 	});
 
 	await test('actual canPay rejects empty cart, missing customer, and missing payment', () => {

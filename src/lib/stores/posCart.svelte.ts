@@ -1,6 +1,6 @@
 import { browser } from '$app/environment';
 import { calculateCartTotal } from '$lib/utils/performance';
-import { buildCartItemKey, normalizeStoredCartItems } from '$lib/utils/cartKey';
+import { buildCartItemKey, getCartItemKey, normalizeStoredCartItems } from '$lib/utils/cartKey';
 import type { CartItem } from '$lib/types/cart';
 import type { PosProduct, PosAddOn } from '$lib/stores/posState.svelte';
 
@@ -90,14 +90,7 @@ function createPosCart() {
 	}
 
 	function cartItemKey(item: CartItem): string {
-		return buildCartItemKey({
-			productId: item.product.id,
-			porsi: item.porsi || 'reguler',
-			addOnIds: (item.addOns || []).map((a) => a.id),
-			gula: item.gula,
-			es: item.es,
-			catatan: item.catatan
-		});
+		return getCartItemKey(item);
 	}
 
 	function addItem(
@@ -112,18 +105,7 @@ function createPosCart() {
 		const addOnIds = addOnsSelected.map((a) => a.id);
 		const targetKey = calculateItemKey(product.id, addOnIds, porsi, sugar, ice, note);
 
-		const existingIdx = cart.findIndex((item) => {
-			const itemAddOnIds = (item.addOns || []).map((a) => a.id);
-			const currentKey = calculateItemKey(
-				item.product.id,
-				itemAddOnIds,
-				item.porsi || 'reguler',
-				item.gula,
-				item.es,
-				item.catatan || ''
-			);
-			return currentKey === targetKey;
-		});
+		const existingIdx = cart.findIndex((item) => getCartItemKey(item) === targetKey);
 
 		if (existingIdx !== -1) {
 			cart = cart.map((item, idx) =>

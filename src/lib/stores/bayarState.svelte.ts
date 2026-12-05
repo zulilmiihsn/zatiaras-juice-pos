@@ -7,6 +7,7 @@
 import { goto } from '$app/navigation';
 import { formatRupiah } from '$lib/utils/currency';
 import { calculateCartTotal } from '$lib/utils/performance';
+import { getCartItemKey } from '$lib/utils/cartKey';
 import { userRole } from '$lib/stores/userRole.svelte';
 import { posCart } from '$lib/stores/posCart.svelte';
 import { showToast } from '$lib/stores/toastState.svelte';
@@ -106,7 +107,7 @@ class BayarState {
 		return this.#notifModalType;
 	}
 
-	cartItemKey = bayarQuote.createBayarCartItemKey;
+	cartItemKey = getCartItemKey;
 
 	#notify = (message: string, type: NotifModalType) => {
 		this.#notifModalMsg = message;
