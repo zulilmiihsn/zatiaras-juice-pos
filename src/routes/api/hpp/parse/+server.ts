@@ -1,5 +1,5 @@
-import { json, error as kitError } from '@sveltejs/kit';
-import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
+import { json } from '@sveltejs/kit';
+import { apiKitError, httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { env } from '$env/dynamic/private';
 import { requireAnyRole, requireAuthSession } from '$lib/server/apiAuth';
 import { HppParseError, hppBranchDb, parseHppText } from '$lib/server/hppParseUseCase';
@@ -17,7 +17,10 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		((platform?.env as Record<string, unknown> | undefined)?.OPENROUTER_API_KEY as string) ||
 		env.OPENROUTER_API_KEY;
 	if (!apiKey) {
-		throw kitError(503, 'AI belum aktif. Minta pemilik mengisi kunci AI atau input bahan manual.');
+		throw apiKitError(
+			503,
+			'AI belum aktif. Minta pemilik mengisi kunci AI atau input bahan manual.'
+		);
 	}
 
 	try {
@@ -45,15 +48,15 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	} catch (error) {
 		if (error instanceof HppParseError) {
 			if (error.code === 'RATE_LIMITED') {
-				throw kitError(429, error.message);
+				throw apiKitError(429, error.message, 'RATE_LIMITED');
 			}
 			if (error.code === 'RATE_LIMITER_UNAVAILABLE') {
-				throw kitError(503, error.message);
+				throw apiKitError(503, error.message, 'RATE_LIMITER_UNAVAILABLE');
 			}
 			if (error.code === 'EMPTY_RESULT') {
-				throw kitError(422, error.message);
+				throw apiKitError(422, error.message, 'VALIDATION_ERROR');
 			}
-			throw kitError(502, error.message);
+			throw apiKitError(502, error.message, 'SERVER_ERROR');
 		}
 		httpErrorFromDomain(error);
 	}

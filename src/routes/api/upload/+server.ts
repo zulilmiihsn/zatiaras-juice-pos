@@ -78,7 +78,7 @@ export async function POST({ request, platform, locals }) {
 					code: 'PAYLOAD_TOO_LARGE',
 					message: 'Ukuran file terlalu besar. Maksimal 5MB.'
 				},
-				{ status: 400 }
+				{ status: 413 }
 			);
 		}
 

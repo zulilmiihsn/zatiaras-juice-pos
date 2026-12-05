@@ -1,6 +1,6 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireSessionBranch } from '$lib/server/apiAuth';
-import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
+import { apiKitError, httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { buildLaporanAggregateForBranch } from '$lib/server/reportQueries';
 import { requirePageAccessForBranch } from '$lib/server/pageAccess';
 import type { RequestHandler } from './$types';
@@ -23,7 +23,7 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		!/^\d{4}-\d{2}-\d{2}$/.test(endDate) ||
 		startDate > endDate
 	) {
-		throw kitError(400, 'Rentang tanggal tidak valid');
+		throw apiKitError(400, 'Rentang tanggal tidak valid');
 	}
 	try {
 		return json(await buildLaporanAggregateForBranch(platform, branch, startDate, endDate));

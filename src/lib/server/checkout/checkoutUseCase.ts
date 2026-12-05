@@ -13,6 +13,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { formatDateYmdWita } from '$lib/utils/dateTime';
 import { validateCheckoutPayload } from '$lib/utils/validation';
 import { getD1Database, type BranchContext } from '../branchResolver';
+import type { DomainErrorOptions, ErrorCode } from '../domainError';
 import {
 	publishBranchEvent,
 	type BranchEventPayload,
@@ -79,8 +80,12 @@ interface CheckoutInput {
 	kioskProjection?: { orderNumber: number; orderDate: string };
 }
 
-function fail(status: number, message: string): never {
-	throw new CheckoutUseCaseError(status, message);
+function fail(
+	status: number,
+	message: string,
+	optionsOrCode?: ErrorCode | DomainErrorOptions
+): never {
+	throw new CheckoutUseCaseError(status, message, optionsOrCode);
 }
 
 /** Skema nomor antrean wajib ada, dan satu kasir dibatasi jumlah checkout per jendela waktu. */
@@ -111,7 +116,10 @@ async function assertCheckoutAvailable(
 	);
 	if (!limit.available) fail(503, 'Checkout sementara tidak tersedia. Coba lagi beberapa saat.');
 	if (!limit.allowed) {
-		fail(429, `Terlalu banyak transaksi. Coba lagi ${limit.retryAfterSeconds} detik lagi`);
+		fail(429, `Terlalu banyak transaksi. Coba lagi ${limit.retryAfterSeconds} detik lagi`, {
+			code: 'RATE_LIMITED',
+			retryAfterSeconds: limit.retryAfterSeconds
+		});
 	}
 	return capabilities;
 }
@@ -436,7 +444,7 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 		);
 	}
 
-	let d1Meta: string | null = null;
+	let d1Meta: string | null;
 	try {
 		d1Meta = summarizeD1Meta(await db.batch(statements));
 	} catch (error) {

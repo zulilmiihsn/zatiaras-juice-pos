@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { isD1DailyLimit, dailyLimitResponse } from '$lib/server/d1DailyLimit';
+import { DomainError, domainErrorResponse } from '$lib/server/domainError';
 import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { requireAnyRole, requireSessionBranch } from '$lib/server/apiAuth';
 import { executeCheckoutForBranch } from '$lib/server/checkout/checkoutUseCase';
@@ -30,6 +31,9 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 		);
 	} catch (error) {
 		if (isD1DailyLimit(error)) return dailyLimitResponse();
+		if (error instanceof DomainError && error.retryAfterSeconds !== undefined) {
+			return domainErrorResponse(error);
+		}
 		httpErrorFromDomain(error);
 	}
 };

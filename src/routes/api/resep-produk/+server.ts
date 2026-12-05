@@ -1,7 +1,12 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
-import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import {
+	apiKitError,
+	httpErrorFromDomain,
+	parseBody,
+	type WriteBody
+} from '$lib/server/resourceRouteHelpers';
 import { parseDataLimit } from '$lib/server/dataPagination';
 import {
 	getResepListForBranch,
@@ -36,7 +41,7 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 	requireAnyRole(session.role, ['pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
+	if (!body?.payload) throw apiKitError(400, 'Payload tidak valid');
 
 	try {
 		const rows = payloadRows(body.payload, branch);
@@ -54,7 +59,7 @@ export const PUT: RequestHandler = async ({ request, url, platform, locals }) =>
 
 	const productId = String(url.searchParams.get('produk_id') || '');
 	const body = await parseBody<WriteBody>(request);
-	if (!productId || !body?.payload) throw kitError(400, 'Produk / payload tidak valid');
+	if (!productId || !body?.payload) throw apiKitError(400, 'Produk / payload tidak valid');
 
 	try {
 		const rows = payloadRows(body.payload, branch);
@@ -78,7 +83,7 @@ export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
 
 	const id = url.searchParams.get('id');
 	const productId = url.searchParams.get('produk_id');
-	if (!id && !productId) throw kitError(400, 'id atau produk_id diperlukan');
+	if (!id && !productId) throw apiKitError(400, 'id atau produk_id diperlukan');
 
 	try {
 		if (productId) {

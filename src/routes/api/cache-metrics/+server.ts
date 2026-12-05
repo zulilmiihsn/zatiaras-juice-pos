@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { createBoundedRateLimiter } from '$lib/server/inMemoryRateLimit';
 import { bodyErrorResponse, readJsonBody, RequestBodyError } from '$lib/server/requestBody';
 import type { RequestHandler } from './$types';
 
@@ -7,7 +8,11 @@ const MAX_EVENTS_PER_WINDOW = 120;
 const MAX_HISTORY = 2000;
 const ALLOWED_PAGES = new Set(['dashboard', 'laporan', 'pos']);
 
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+const cacheMetricsLimiter = createBoundedRateLimiter({
+	windowMs: WINDOW_MS,
+	maxEvents: MAX_EVENTS_PER_WINDOW,
+	maxKeys: 4_096
+});
 const metricsHistory: Array<{
 	branch: string;
 	page: 'dashboard' | 'laporan' | 'pos';
@@ -27,23 +32,6 @@ const metricsHistory: Array<{
 		etagCount?: number;
 	};
 }> = [];
-
-function isRateLimited(ip: string): boolean {
-	const now = Date.now();
-	const current = rateLimitMap.get(ip);
-
-	if (!current || now > current.resetAt) {
-		rateLimitMap.set(ip, { count: 1, resetAt: now + WINDOW_MS });
-		return false;
-	}
-
-	if (current.count >= MAX_EVENTS_PER_WINDOW) {
-		return true;
-	}
-
-	current.count += 1;
-	return false;
-}
 
 function clampNumber(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): number {
 	const parsed = Number(value);
@@ -167,15 +155,16 @@ export const POST: RequestHandler = async ({ request, getClientAddress, locals }
 	}
 
 	const clientIp = getClientAddress();
-	if (isRateLimited(clientIp)) {
+	if (cacheMetricsLimiter.isRateLimited(clientIp)) {
+		const retryAfterSeconds = Math.ceil(WINDOW_MS / 1000);
 		return json(
 			{
 				success: false,
 				code: 'RATE_LIMITED',
 				message: 'Terlalu banyak permintaan metrik',
-				retryAfterSeconds: Math.ceil(WINDOW_MS / 1000)
+				retryAfterSeconds
 			},
-			{ status: 429 }
+			{ status: 429, headers: { 'Retry-After': String(retryAfterSeconds) } }
 		);
 	}
 

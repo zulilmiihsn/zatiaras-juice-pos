@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { createBoundedRateLimiter } from '$lib/server/inMemoryRateLimit';
 import { bodyErrorResponse, readJsonBody, RequestBodyError } from '$lib/server/requestBody';
 import { branchFromObservation, recordSecurityEvent } from '$lib/server/observability';
 import type { RequestHandler } from './$types';
@@ -7,8 +8,14 @@ const WINDOW_MS = 5 * 60 * 1000;
 const MAX_EVENTS_PER_WINDOW = 60;
 const MAX_EVENT_DATA_BYTES = 4096;
 const MAX_EVENT_HISTORY = 2000;
+const MAX_ANON_LOG_KEYS = 12;
+const MAX_ANON_LOG_STRING = 200;
 const textEncoder = new TextEncoder();
-const eventRateLimit = new Map<string, { count: number; resetAt: number }>();
+const securityEventLimiter = createBoundedRateLimiter({
+	windowMs: WINDOW_MS,
+	maxEvents: MAX_EVENTS_PER_WINDOW,
+	maxKeys: 4_096
+});
 const securityEventHistory: Array<{
 	branch: string;
 	eventType: string;
@@ -136,21 +143,28 @@ function toWindowHours(value: string | null): number {
 	return parsed;
 }
 
-function isRateLimited(ip: string): boolean {
-	const now = Date.now();
-	const current = eventRateLimit.get(ip);
-
-	if (!current || now > current.resetAt) {
-		eventRateLimit.set(ip, { count: 1, resetAt: now + WINDOW_MS });
-		return false;
+function sanitizeLogEventData(eventData: unknown, authenticated: boolean): unknown {
+	if (authenticated) return eventData;
+	if (!eventData || typeof eventData !== 'object' || Array.isArray(eventData)) {
+		return {};
 	}
-
-	if (current.count >= MAX_EVENTS_PER_WINDOW) {
-		return true;
+	const sanitized: Record<string, string | number | boolean | null> = {};
+	let count = 0;
+	for (const [key, value] of Object.entries(eventData)) {
+		if (count >= MAX_ANON_LOG_KEYS) break;
+		const safeKey = key.slice(0, 64);
+		if (typeof value === 'string') {
+			sanitized[safeKey] = value.slice(0, MAX_ANON_LOG_STRING);
+		} else if (typeof value === 'number' && Number.isFinite(value)) {
+			sanitized[safeKey] = value;
+		} else if (typeof value === 'boolean' || value === null) {
+			sanitized[safeKey] = value;
+		} else {
+			sanitized[safeKey] = '[nested]';
+		}
+		count += 1;
 	}
-
-	current.count += 1;
-	return false;
+	return sanitized;
 }
 
 function sanitizeEventType(eventType: unknown): string | null {
@@ -162,15 +176,16 @@ function sanitizeEventType(eventType: unknown): string | null {
 
 export const POST: RequestHandler = async ({ request, getClientAddress, locals, platform }) => {
 	const clientIp = getClientAddress();
-	if (isRateLimited(clientIp)) {
+	if (securityEventLimiter.isRateLimited(clientIp)) {
+		const retryAfterSeconds = Math.ceil(WINDOW_MS / 1000);
 		return json(
 			{
 				success: false,
 				code: 'RATE_LIMITED',
 				message: 'Terlalu banyak laporan kejadian keamanan',
-				retryAfterSeconds: Math.ceil(WINDOW_MS / 1000)
+				retryAfterSeconds
 			},
-			{ status: 429 }
+			{ status: 429, headers: { 'Retry-After': String(retryAfterSeconds) } }
 		);
 	}
 
@@ -214,7 +229,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress, locals, 
 		ip: clientIp,
 		userId: locals.authSession?.userId ?? null,
 		role: locals.authSession?.role ?? null,
-		data: eventData
+		data: sanitizeLogEventData(eventData, Boolean(locals.authSession))
 	});
 
 	const branch = branchFromObservation(platform, locals.authSession);

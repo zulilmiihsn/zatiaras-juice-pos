@@ -1,7 +1,12 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
-import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import {
+	apiKitError,
+	httpErrorFromDomain,
+	parseBody,
+	type WriteBody
+} from '$lib/server/resourceRouteHelpers';
 import { parseDataLimit } from '$lib/server/dataPagination';
 import {
 	getBahanMutasiListForBranch,
@@ -33,11 +38,11 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 	requireAnyRole(session.role, ['pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
+	if (!body?.payload) throw apiKitError(400, 'Payload tidak valid');
 
 	try {
 		const rows = payloadRows(body.payload, branch);
-		if (rows.length !== 1) throw kitError(400, 'Mutasi bahan harus satu per request');
+		if (rows.length !== 1) throw apiKitError(400, 'Mutasi bahan harus satu per request');
 		const result = await recordBahanMutasiForBranch(platform, branch, session, rows[0]);
 		return json(result);
 	} catch (cause) {
