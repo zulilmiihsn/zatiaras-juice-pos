@@ -1,6 +1,6 @@
 import { browser } from '$app/environment';
 import { calculateCartTotal } from '$lib/utils/performance';
-import { buildCartItemKey } from '$lib/utils/cartKey';
+import { buildCartItemKey, normalizeStoredCartItems } from '$lib/utils/cartKey';
 import type { CartItem } from '$lib/types/cart';
 import type { PosProduct, PosAddOn } from '$lib/stores/posState.svelte';
 
@@ -18,29 +18,25 @@ function loadCartFromStorage(): CartItem[] {
 		const key = `pos_cart_${branch}`;
 		const saved = localStorage.getItem(key);
 		if (saved) {
-			const parsed = JSON.parse(saved);
-			if (Array.isArray(parsed)) return parsed;
-			if (parsed && typeof parsed === 'object' && Array.isArray(parsed.items)) {
-				return parsed.items;
-			}
+			return normalizeStoredCartItems(JSON.parse(saved));
 		}
 
 		// Migrasi otomatis dari key warisan global pos_cart
 		const legacy = localStorage.getItem('pos_cart');
 		if (legacy) {
-			const parsedLegacy = JSON.parse(legacy);
-			if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
+			const migrated = normalizeStoredCartItems(JSON.parse(legacy));
+			localStorage.removeItem('pos_cart');
+			if (migrated.length > 0) {
 				localStorage.setItem(
 					key,
 					JSON.stringify({
 						schema_version: 2,
 						branch,
-						items: parsedLegacy,
+						items: migrated,
 						updated_at: new Date().toISOString()
 					})
 				);
-				localStorage.removeItem('pos_cart');
-				return parsedLegacy;
+				return migrated;
 			}
 		}
 	} catch (error) {

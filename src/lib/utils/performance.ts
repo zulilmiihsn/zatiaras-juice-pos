@@ -39,7 +39,12 @@ export const calculateCartTotal = (cart: readonly CartTotalItem[]) => {
 	let items = 0;
 	let total = 0;
 	for (const item of cart) {
-		const qty = item.jumlah ?? 0;
+		const qty =
+			item.jumlah === undefined || item.jumlah === null
+				? 1
+				: typeof item.jumlah === 'number' && Number.isFinite(item.jumlah) && item.jumlah > 0
+					? item.jumlah
+					: 0;
 		const isJumbo = item.porsi === 'jumbo';
 		const basePrice = isJumbo
 			? (item.product?.harga_jumbo ?? item.product?.harga ?? 0)
