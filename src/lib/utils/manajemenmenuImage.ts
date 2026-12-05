@@ -19,8 +19,11 @@ export async function uploadMenuImageFromDataUrl(
 	formData.append('file', file);
 	const response = await fetchWithCsrfRetry('/api/upload', { method: 'POST', body: formData });
 	if (!response.ok) {
-		const error = await response.json().catch(() => ({}));
-		throw new Error(error.error || 'Gagal mengunggah gambar');
+		const payload = (await response.json().catch(() => ({}))) as {
+			message?: string;
+			error?: string;
+		};
+		throw new Error(payload?.message || payload?.error || 'Gagal mengunggah gambar');
 	}
 	const data = await response.json();
 	return data.url;

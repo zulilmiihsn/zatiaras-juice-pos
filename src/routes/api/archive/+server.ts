@@ -1,12 +1,11 @@
-import { json, error as kitError } from '@sveltejs/kit';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { json } from '@sveltejs/kit';
+import { apiKitError, httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import {
-	ArchiveUseCaseError,
 	previewArchiveForBranch,
 	previewArchiveRangeForBranch,
 	runArchiveForBranch
-} from '$lib/server/archiveUseCase';
+} from '$lib/server/archive/archiveUseCase';
 import type { RequestHandler } from './$types';
 
 /**
@@ -27,7 +26,7 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		through === null &&
 		(!Number.isInteger(year) || year < 2020 || year > 2100)
 	) {
-		throw kitError(400, 'Parameter before_year tidak valid');
+		throw apiKitError(400, 'Parameter before_year tidak valid');
 	}
 	try {
 		const preview =
@@ -36,8 +35,7 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 				: await previewArchiveForBranch(platform, branch, year);
 		return json({ ok: true, preview: true, ...preview });
 	} catch (error) {
-		if (error instanceof ArchiveUseCaseError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };
 
@@ -56,14 +54,14 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 		through?: unknown;
 	} | null;
 	if (body !== null && (typeof body !== 'object' || Array.isArray(body))) {
-		throw kitError(400, 'Parameter arsip tidak valid');
+		throw apiKitError(400, 'Parameter arsip tidak valid');
 	}
 	const hasRange = !!body && ('from' in body || 'through' in body);
 	if (
 		hasRange &&
 		(typeof body?.from !== 'string' || typeof body?.through !== 'string' || 'before_year' in body)
 	) {
-		throw kitError(400, 'Pilih rentang tanggal atau batas tahun, bukan keduanya');
+		throw apiKitError(400, 'Pilih rentang tanggal atau batas tahun, bukan keduanya');
 	}
 	const range = hasRange
 		? { from: body!.from as string, through: body!.through as string }
@@ -109,7 +107,6 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 			...(result.job_id ? { job_id: result.job_id } : {})
 		});
 	} catch (error) {
-		if (error instanceof ArchiveUseCaseError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

@@ -35,6 +35,7 @@
 	const labelledby = $derived(!header && title ? titleId : undefined);
 
 	function close() {
+		open = false;
 		onClose?.();
 	}
 
@@ -44,6 +45,16 @@
 	let sheet: HTMLDivElement | undefined = $state();
 	let dragging = false;
 	let allowDrag = false;
+
+	function resetDragState() {
+		dragging = false;
+		allowDrag = false;
+		startY = 0;
+		currentY = 0;
+		if (sheet) {
+			sheet.style.transform = '';
+		}
+	}
 
 	function onTouchStart(e: TouchEvent) {
 		const target = e.target as HTMLElement;
@@ -59,6 +70,7 @@
 		if (allowDrag) {
 			dragging = true;
 			startY = e.touches[0].clientY;
+			currentY = startY;
 		}
 	}
 	function onTouchMove(e: TouchEvent) {
@@ -71,13 +83,14 @@
 	}
 	function onTouchEnd() {
 		if (!allowDrag) return;
-		dragging = false;
-		if (currentY - startY > 80) {
+		const delta = currentY - startY;
+		resetDragState();
+		if (delta > 80) {
 			close();
-		} else if (sheet) {
-			sheet.style.transform = '';
 		}
-		allowDrag = false;
+	}
+	function onTouchCancel() {
+		resetDragState();
 	}
 </script>
 
@@ -98,6 +111,7 @@
 		ontouchstart={onTouchStart}
 		ontouchmove={onTouchMove}
 		ontouchend={onTouchEnd}
+		ontouchcancel={onTouchCancel}
 		tabindex="-1"
 	>
 		<div
@@ -150,7 +164,7 @@
 		border-radius: 28px 28px 0 0;
 		box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.16);
 		min-height: 120px;
-		max-height: 88vh;
+		max-height: 88dvh;
 		display: flex;
 		flex-direction: column;
 		height: auto;
@@ -159,7 +173,7 @@
 	@media (min-width: 768px) {
 		.modal-sheet {
 			max-width: 620px;
-			max-height: 85vh;
+			max-height: 85dvh;
 			border-radius: 28px 28px 0 0;
 		}
 	}

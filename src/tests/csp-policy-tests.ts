@@ -31,9 +31,9 @@ assert.deepEqual(remoteHosts('worker-src'), [], 'worker-src tidak boleh membuka 
 assert.deepEqual(remoteHosts('style-src'), ['https://fonts.googleapis.com']);
 assert.deepEqual(remoteHosts('font-src'), ['https://fonts.gstatic.com']);
 
-// Gambar: tanpa https: bebas; satu host luar untuk gambar menu lama Samarinda.
+// Gambar: tanpa host luar (seluruh gambar menu sudah di R2 via /api/upload).
 assert.ok(!sources('img-src').includes('https:'), 'img-src tidak boleh membuka https: bebas');
-assert.deepEqual(remoteHosts('img-src'), ['https://qmlzwklzahcfigjpoavz.supabase.co']);
+assert.deepEqual(remoteHosts('img-src'), [], 'img-src tidak boleh membuka host luar');
 
 // Pengunci dasar.
 assert.deepEqual(sources('default-src'), ['self']);

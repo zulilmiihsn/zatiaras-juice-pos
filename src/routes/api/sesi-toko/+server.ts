@@ -1,7 +1,12 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
-import { parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import {
+	apiKitError,
+	httpErrorFromDomain,
+	parseBody,
+	type WriteBody
+} from '$lib/server/resourceRouteHelpers';
 import {
 	requirePageAccessForBranch,
 	requireSessionReadAccessForBranch
@@ -22,20 +27,30 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
-	if (url.searchParams.get('summary') === '1' || url.searchParams.get('summary') === 'true') {
-		const sid = url.searchParams.get('id');
-		if (!sid) throw kitError(400, 'id sesi diperlukan');
-		await requireSessionReadAccessForBranch(platform, branch, locals.authSession!, sid, 'beranda');
-		const summary = await getSesiSummaryForBranch(platform, branch, sid);
-		if (!summary) throw kitError(404, 'Sesi tidak ditemukan');
-		return json(summary);
-	}
-	const limit = parseDataLimit(url.searchParams.get('limit'));
-	const id = url.searchParams.get('id');
-	const active = url.searchParams.get('is_active');
+	try {
+		if (url.searchParams.get('summary') === '1' || url.searchParams.get('summary') === 'true') {
+			const sid = url.searchParams.get('id');
+			if (!sid) throw apiKitError(400, 'id sesi diperlukan');
+			await requireSessionReadAccessForBranch(
+				platform,
+				branch,
+				locals.authSession!,
+				sid,
+				'beranda'
+			);
+			const summary = await getSesiSummaryForBranch(platform, branch, sid);
+			if (!summary) throw apiKitError(404, 'Sesi tidak ditemukan');
+			return json(summary);
+		}
+		const limit = parseDataLimit(url.searchParams.get('limit'));
+		const id = url.searchParams.get('id');
+		const active = url.searchParams.get('is_active');
 
-	const rows = await getSesiTokoListForBranch(platform, branch, id, active, limit);
-	return json(rows);
+		const rows = await getSesiTokoListForBranch(platform, branch, id, active, limit);
+		return json(rows);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const POST: RequestHandler = async ({ request, platform, locals }) => {
@@ -44,13 +59,17 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
+	if (!body?.payload) throw apiKitError(400, 'Payload tidak valid');
 
 	await requirePageAccessForBranch(platform, branch, session, 'beranda');
 
-	const rows = payloadRows(body.payload, branch);
-	const result = await insertSesiTokoRowsForBranch(platform, branch, session, rows);
-	return json(result);
+	try {
+		const rows = payloadRows(body.payload, branch);
+		const result = await insertSesiTokoRowsForBranch(platform, branch, session, rows);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
@@ -59,16 +78,20 @@ export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload || !body.where?.id) throw kitError(400, 'Payload / id tidak valid');
+	if (!body?.payload || !body.where?.id) throw apiKitError(400, 'Payload / id tidak valid');
 
 	await requirePageAccessForBranch(platform, branch, session, 'beranda');
 
-	const result = await updateSesiTokoRowForBranch(
-		platform,
-		branch,
-		session,
-		String(body.where.id),
-		body.payload as Record<string, unknown>
-	);
-	return json(result);
+	try {
+		const result = await updateSesiTokoRowForBranch(
+			platform,
+			branch,
+			session,
+			String(body.where.id),
+			body.payload as Record<string, unknown>
+		);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

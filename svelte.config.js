@@ -21,9 +21,7 @@ const config = {
 				'default-src': ['self'],
 				'script-src': ['self'],
 				'style-src': ['self', 'unsafe-inline', 'https://fonts.googleapis.com'],
-				// Host Supabase: gambar menu lama Samarinda masih menunjuk ke sana. Buang setelah
-				// gambar dipindah ke R2 (/api/upload).
-				'img-src': ['self', 'data:', 'blob:', 'https://qmlzwklzahcfigjpoavz.supabase.co'],
+				'img-src': ['self', 'data:', 'blob:'],
 				'font-src': ['self', 'https://fonts.gstatic.com', 'data:'],
 				// Host realtime = origin aplikasi sendiri, tetapi 'self' belum cocok dengan skema
 				// ws/wss di semua browser, jadi wss: tetap dibuka. ws: hanya untuk loopback:

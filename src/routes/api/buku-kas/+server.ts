@@ -1,8 +1,13 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
 import { decodeDataCursor, parseDataLimit } from '$lib/server/dataPagination';
-import { parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import {
+	apiKitError,
+	httpErrorFromDomain,
+	parseBody,
+	type WriteBody
+} from '$lib/server/resourceRouteHelpers';
 import {
 	requirePageAccessForBranch,
 	requireSessionReadAccessForBranch
@@ -14,7 +19,6 @@ import {
 	deleteBukuKasRowForBranch,
 	deleteBukuKasByTransactionForBranch
 } from '$lib/server/services/bukuKasService';
-import { LedgerValidationError } from '$lib/server/ledgerValidation';
 import type { BranchContext } from '$lib/server/branchResolver';
 import type { RequestHandler } from './$types';
 
@@ -67,28 +71,32 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		metode: url.searchParams.get('metode')
 	};
 
-	const result = await getBukuKasListForBranch(
-		platform,
-		branch,
-		filter,
-		limit,
-		cursor,
-		cursorPagination
-	);
-	return json(result.isPage ? result.page : result.rows);
+	try {
+		const result = await getBukuKasListForBranch(
+			platform,
+			branch,
+			filter,
+			limit,
+			cursor,
+			cursorPagination
+		);
+		return json(result.isPage ? result.page : result.rows);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 function ledgerWriteRows(payload: unknown, branch: BranchContext): Record<string, unknown>[] {
 	const rows = Array.isArray(payload) ? payload : [payload];
-	if (!rows.length) throw kitError(400, 'Payload baris kas tidak valid');
+	if (!rows.length) throw apiKitError(400, 'Payload baris kas tidak valid');
 	for (const row of rows) {
 		if (!row || typeof row !== 'object' || Array.isArray(row))
-			throw kitError(400, 'Payload baris kas tidak valid');
+			throw apiKitError(400, 'Payload baris kas tidak valid');
 		const record = row as Record<string, unknown>;
 		// Old queues can omit identities, but a known conflict must not silently become a local write.
 		for (const field of ['cabang_id', 'branch']) {
 			if (field in record && record[field] !== undefined && record[field] !== branch)
-				throw kitError(403, 'Branch tidak sesuai session');
+				throw apiKitError(403, 'Branch tidak sesuai session', 'BRANCH_FORBIDDEN');
 		}
 	}
 	return rows as Record<string, unknown>[];
@@ -100,22 +108,19 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
+	if (!body?.payload) throw apiKitError(400, 'Payload tidak valid');
 	if (body.branch !== undefined && body.branch !== branch)
-		throw kitError(403, 'Branch tidak sesuai session');
+		throw apiKitError(403, 'Branch tidak sesuai session', 'BRANCH_FORBIDDEN');
 
 	await requirePageAccessForBranch(platform, branch, session, 'catat');
 
 	const rows = payloadRows(ledgerWriteRows(body.payload, branch), branch);
 
-	let result;
 	try {
-		result = await insertBukuKasRowsForBranch(platform, branch, session, rows);
-	} catch (error) {
-		if (error instanceof LedgerValidationError) throw kitError(error.status, error.message);
-		throw error;
+		return json(await insertBukuKasRowsForBranch(platform, branch, session, rows));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
 	}
-	return json(result);
 };
 
 export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
@@ -125,30 +130,29 @@ export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
 
 	const body = await parseBody<WriteBody>(request);
 	if (!body?.payload || Array.isArray(body.payload) || !body.where?.id) {
-		throw kitError(400, 'Payload / id tidak valid');
+		throw apiKitError(400, 'Payload / id tidak valid');
 	}
 
 	await requirePageAccessForBranch(platform, branch, session, 'catat');
 
 	// A write remains scoped to the live session, never a model/body branch (including admin).
 	if (body.branch !== undefined && body.branch !== branch)
-		throw kitError(403, 'Branch tidak sesuai session');
+		throw apiKitError(403, 'Branch tidak sesuai session', 'BRANCH_FORBIDDEN');
 	ledgerWriteRows(body.payload, branch);
 	const rowId = String(body.where.id);
-	let result;
 	try {
-		result = await updateBukuKasRowForBranch(
-			platform,
-			branch,
-			session,
-			rowId,
-			body.payload as Record<string, unknown>
+		return json(
+			await updateBukuKasRowForBranch(
+				platform,
+				branch,
+				session,
+				rowId,
+				body.payload as Record<string, unknown>
+			)
 		);
-	} catch (error) {
-		if (error instanceof LedgerValidationError) throw kitError(error.status, error.message);
-		throw error;
+	} catch (cause) {
+		httpErrorFromDomain(cause);
 	}
-	return json(result);
 };
 
 export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
@@ -158,20 +162,18 @@ export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
 
 	const id = url.searchParams.get('id');
 	const transactionId = url.searchParams.get('transaction_id');
-	if (!id && !transactionId) throw kitError(400, 'id atau transaction_id diperlukan');
+	if (!id && !transactionId) throw apiKitError(400, 'id atau transaction_id diperlukan');
 
 	await requirePageAccessForBranch(platform, branch, session, 'catat');
 
-	if (transactionId) {
-		const result = await deleteBukuKasByTransactionForBranch(
-			platform,
-			branch,
-			session,
-			transactionId
-		);
-		return json(result);
+	try {
+		if (transactionId) {
+			return json(
+				await deleteBukuKasByTransactionForBranch(platform, branch, session, transactionId)
+			);
+		}
+		return json(await deleteBukuKasRowForBranch(platform, branch, session, String(id)));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
 	}
-
-	const result = await deleteBukuKasRowForBranch(platform, branch, session, String(id));
-	return json(result);
 };

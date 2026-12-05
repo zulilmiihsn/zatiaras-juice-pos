@@ -29,7 +29,7 @@ export function branchFromObservation(
 }
 
 function getObservationDb(platform: App.Platform | undefined, branch: BranchId) {
-	return getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	return getD1Database(platform?.env, branch);
 }
 
 function errorMessage(error: unknown) {
@@ -93,6 +93,40 @@ export async function recordErrorEvent(
 	} catch {
 		// Observability must never become outage source.
 	}
+}
+
+const DEFAULT_REQUEST_METRICS_SAMPLE_RATE = 0.1;
+const SLOW_REQUEST_THRESHOLD_MS = 1000;
+
+function resolveRequestMetricSampleRate(raw: unknown): number {
+	if (raw === undefined || raw === null) return DEFAULT_REQUEST_METRICS_SAMPLE_RATE;
+	if (typeof raw === 'string' && raw.trim() === '') return DEFAULT_REQUEST_METRICS_SAMPLE_RATE;
+	const parsed = typeof raw === 'number' ? raw : Number(String(raw).trim());
+	if (!Number.isFinite(parsed)) return DEFAULT_REQUEST_METRICS_SAMPLE_RATE;
+	if (parsed < 0) return 0;
+	if (parsed > 1) return 1;
+	return parsed;
+}
+
+/**
+ * Tentukan apakah respons API perlu ditulis ke tabel request_metrics:
+ * error (>= 400) dan respons lambat (>= 1000 ms) selalu dicatat;
+ * trafik 2xx/3xx cepat disampel (default 10%, dapat diatur via REQUEST_METRICS_SAMPLE_RATE).
+ */
+export function shouldSampleRequestMetric(input: {
+	status: number;
+	durationMs: number;
+	sampleRate?: unknown;
+	roll?: number;
+}): boolean {
+	if (input.status >= 400 || input.durationMs >= SLOW_REQUEST_THRESHOLD_MS) {
+		return true;
+	}
+	const rate = resolveRequestMetricSampleRate(input.sampleRate);
+	if (rate <= 0) return false;
+	if (rate >= 1) return true;
+	const roll = input.roll ?? Math.random();
+	return roll < rate;
 }
 
 export async function recordRequestMetric(

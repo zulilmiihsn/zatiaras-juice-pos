@@ -10,6 +10,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   static:
     name: Static Checks
@@ -261,6 +264,7 @@ jobs:
       - name: Run Auth, PIN, and Signing Key Suites
         run: |
           pnpm test:auth-service
+          pnpm test:api-auth-policy
           pnpm test:pin-service
           pnpm test:pengaturan-service
           pnpm test:signing-key

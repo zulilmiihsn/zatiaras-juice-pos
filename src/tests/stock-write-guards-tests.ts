@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { branchContext } from '../lib/server/branchResolver';
-import { writeStockPolicy } from '../lib/server/stockPolicy';
+import { writeStockPolicy } from '../lib/server/stock/stockPolicy';
 import { POST as BahanMutasiPost } from '../routes/api/bahan-mutasi/+server';
 import { PATCH as BahanPatch, POST as BahanPost } from '../routes/api/bahan/+server';
 import { POST as ProductSave } from '../routes/api/produk/save-atomic/+server';

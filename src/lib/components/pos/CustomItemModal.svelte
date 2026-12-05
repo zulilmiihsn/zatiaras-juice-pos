@@ -149,7 +149,7 @@
 				>
 					<button
 						type="button"
-						class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white text-slate-700 shadow-2xs transition-all hover:text-pink-600 active:scale-90"
+						class="btn-icon-stepper"
 						onclick={decQty}
 						aria-label="Kurangi jumlah"
 					>
@@ -160,7 +160,7 @@
 					</span>
 					<button
 						type="button"
-						class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white text-slate-700 shadow-2xs transition-all hover:text-pink-600 active:scale-90"
+						class="btn-icon-stepper"
 						onclick={incQty}
 						aria-label="Tambah jumlah"
 					>

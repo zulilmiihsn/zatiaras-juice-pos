@@ -325,7 +325,7 @@
 						Rekomendasi Pertanyaan
 					</span>
 					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-						{#each visibleSuggestions as item}
+						{#each visibleSuggestions as item (item.query)}
 							{@const IconComponent = item.icon}
 							<button
 								type="button"
@@ -448,6 +448,8 @@
 								<div
 									class="prose prose-sm max-w-none min-w-0 [overflow-wrap:anywhere] break-words text-slate-800"
 								>
+									<!-- renderMarkdown meng-escape semua &, <, > sebelum menyusun tag aman -->
+									<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 									{@html renderMarkdown(msg.content)}
 								</div>
 								{#if msg.isStreaming}
@@ -468,7 +470,7 @@
 			<!-- Saran Pertanyaan Lanjutan -->
 			{#if !s.isLoading}
 				<div class="mt-1 flex flex-wrap gap-1.5 pt-1">
-					{#each visibleFollowUps as item}
+					{#each visibleFollowUps as item (item.query)}
 						<button
 							type="button"
 							onclick={() => handleAiAsk(item.query)}
@@ -497,6 +499,7 @@
 		>
 			<input
 				type="text"
+				aria-label="Pertanyaan untuk asisten AI"
 				placeholder="Ketik pertanyaan untuk asisten AI..."
 				bind:value={aiQuestion}
 				class="flex-1 rounded-2xl border border-pink-200/90 bg-pink-50/40 px-3.5 py-2 text-xs font-bold text-slate-900 transition-colors focus:border-pink-500 focus:bg-white focus:outline-none sm:px-4 sm:py-2.5 sm:text-sm"

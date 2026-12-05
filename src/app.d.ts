@@ -5,6 +5,13 @@ declare global {
 	const __APP_VERSION__: string;
 
 	namespace App {
+		interface Error {
+			message: string;
+			code?: string;
+			retryAfterSeconds?: number;
+			details?: Record<string, unknown>;
+		}
+
 		interface Locals {
 			authSession: {
 				id: string;
@@ -41,6 +48,7 @@ declare global {
 				POS_PRICE_SIGNING_KEY_ID?: string;
 				POS_PRICE_SIGNING_KEY_PREVIOUS?: string;
 				POS_PRICE_SIGNING_KEY_PREVIOUS_ID?: string;
+				POS_PRICE_SIGNING_KEYS_JSON?: string;
 				VAPID_PUBLIC_KEY?: string;
 				VAPID_PRIVATE_KEY?: string;
 				VAPID_SUBJECT?: string;

@@ -16,14 +16,17 @@ import { signPosPricingToken } from '../../src/lib/server/posPricingToken';
 import {
 	acknowledgeKioskProjection,
 	peekKioskProjection
-} from '../../src/lib/server/kioskProjectionQueue';
-import { seedKioskOrderHandoff } from '../../src/lib/server/kioskOrderHandoff';
+} from '../../src/lib/server/kiosk/kioskProjectionQueue';
+import { seedKioskOrderHandoff } from '../../src/lib/server/kiosk/kioskOrderHandoff';
 import { formatDateYmdWita } from '../../src/lib/utils/dateTime';
-import { KIOSK_CATALOG_KEY, KIOSK_CATALOG_RETRY_KEY } from '../../src/lib/server/kioskCatalog';
+import {
+	KIOSK_CATALOG_KEY,
+	KIOSK_CATALOG_RETRY_KEY
+} from '../../src/lib/server/kiosk/kioskCatalog';
 import { hashPin } from '../../src/lib/server/pinHash';
-import { openCoordinatedShift } from '../../src/lib/server/coordinatedShift';
+import { openCoordinatedShift } from '../../src/lib/server/kiosk/coordinatedShift';
 
-import { RealtimeDurableObject } from '../../src/lib/server/cashierRealtimeHub';
+import { RealtimeDurableObject } from '../../src/lib/server/kiosk/cashierRealtimeHub';
 
 export class ShiftFixture {
 	constructor(

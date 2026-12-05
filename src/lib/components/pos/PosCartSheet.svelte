@@ -93,7 +93,7 @@
 									</span>
 								{/if}
 								{#if item.addOns && item.addOns.length > 0}
-									{#each item.addOns as a}
+									{#each item.addOns as a (a.id)}
 										<span class="rounded-md bg-pink-50 px-1.5 py-0.5 font-medium text-pink-700">
 											+{a.nama}
 										</span>

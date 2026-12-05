@@ -519,7 +519,7 @@ Output: {
 
 ${productData}
 
-KATEGORI AKUNTANSI (AUD-032, wajib di tiap transaksi manual):
+KATEGORI AKUNTANSI (wajib di tiap transaksi manual):
 - "pendapatan_usaha": hasil usaha (penjualan non-POS, jasa, parkir). BUKAN modal.
 - "beban_usaha": belanja operasional (bahan, listrik, sewa, gaji).
 - "lainnya": NON-OPERASIONAL — setoran/tarikan modal, prive/pribadi, pinjaman, hibah.

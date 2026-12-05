@@ -12,7 +12,7 @@ import type { ReceiptBitmap } from './escposBuilder.js';
 /** Font A ESC/POS: 12 titik lebar, 24 titik tinggi. */
 export const ROM_CELL_WIDTH = 12;
 export const ROM_CELL_HEIGHT = 24;
-/** Jarak antarbaris di bawah tinggi huruf, dikirim lewat ESC J agar tidak bergantung jarak LF printer. */
+/** Jarak di bawah sel huruf; ditambahkan ke tinggi sel untuk menentukan pitch ESC 3. */
 export const TEXT_LINE_GAP = 6;
 /**
  * Jarak kiri-kanan isi struk: satu spasi ukuran normal (12 titik ≈ 1,5 mm), sama dengan mode
@@ -120,12 +120,15 @@ export function buildReceiptTextBlocks(
 			return;
 		}
 		const lines = wrapColumns(left, width - value.length - 1);
+		// Scaled rows fill the exact inner width (e.g. 15x24=360 dots on 384-dot head), so centering
+		// gives identical 12-dot margins without mixing two GS ! scales on one line.
+		const rowAlign: 'left' | 'center' = scale > 1 ? 'center' : 'left';
 		blocks.push({
 			type: 'text',
 			text: lines[0].padEnd(width - value.length) + value,
 			bold,
 			scale,
-			align: 'left'
+			align: rowAlign
 		});
 		for (const line of lines.slice(1))
 			blocks.push({ type: 'text', text: line, bold, scale, align: 'left' });

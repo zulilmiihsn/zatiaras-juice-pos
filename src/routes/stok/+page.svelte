@@ -1,7 +1,6 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
 	import { onDestroy, onMount } from 'svelte';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -13,9 +12,9 @@
 	import { formatSmartStock } from '$lib/utils/unitConversion';
 	import { getStockHealth } from '$lib/utils/stockHealth';
 	import { createStokState } from '$lib/stores/stokState.svelte';
-	import BahanDialog from '$lib/components/stok/BahanDialog.svelte';
+	import BahanFormDialog from '$lib/components/shared/BahanFormDialog.svelte';
+	import DeleteConfirmDialog from '$lib/components/shared/DeleteConfirmDialog.svelte';
 	import MutasiDialog from '$lib/components/stok/MutasiDialog.svelte';
-	import HapusBahanDialog from '$lib/components/stok/HapusBahanDialog.svelte';
 
 	const s = createStokState();
 	onMount(s.mount);
@@ -36,6 +35,7 @@
 			</div>
 			<input
 				type="text"
+				aria-label="Cari stok bahan"
 				bind:value={s.searchKeyword}
 				placeholder="Cari buah, gula, susu, cup..."
 				class="w-full rounded-full border border-white/80 bg-white/95 py-2.5 pr-4 pl-10 text-sm text-slate-900 shadow-md backdrop-blur-md transition-all placeholder:text-slate-400 focus:border-pink-500 focus:ring-4 focus:ring-pink-500/20 focus:outline-none md:text-base"
@@ -44,10 +44,7 @@
 	</PageHeader>
 
 	<!-- Main Content Area -->
-	<main
-		aria-label="Halaman stok dan inventaris"
-		class="page-content relative z-20 -mt-6 min-h-0 w-full max-w-full flex-1 overflow-x-hidden px-4 pb-24 md:pb-28"
-	>
+	<main aria-label="Halaman stok dan inventaris" class="page-content page-sheet-body">
 		<div class="mx-auto flex w-full max-w-5xl flex-1 flex-col pb-8 md:pb-12">
 			<LowStockAlertBanner
 				lowStockItems={s.lowStockItems}
@@ -182,14 +179,12 @@
 			<div class="flex-1" id="stok-list-container">
 				{#if s.isLoading}
 					<div class="flex flex-col gap-2.5">
-						{#each Array(4) as _}
+						{#each Array(4) as _, i (i)}
 							<div class="h-24 animate-pulse rounded-3xl bg-white/70"></div>
 						{/each}
 					</div>
 				{:else if s.filteredBahan.length === 0}
-					<div
-						class="pointer-events-none flex min-h-[40vh] flex-col items-center justify-center py-12 text-center"
-					>
+					<div class="empty-state-center">
 						<div
 							class="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-pink-50 text-pink-500 shadow-sm"
 						>
@@ -294,6 +289,7 @@
 								<!-- Action Buttons: Mobile Layout (Single Row) -->
 								<div class="flex shrink-0 items-center gap-2 pt-1 md:hidden">
 									<button
+										type="button"
 										class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-pink-50/90 px-4 py-2.5 text-xs font-black text-pink-700 transition-all hover:bg-pink-100 active:scale-95"
 										onclick={() => s.openMutasi(bahan, 'tambah')}
 									>
@@ -301,6 +297,7 @@
 										<span>Masuk</span>
 									</button>
 									<button
+										type="button"
 										class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-rose-50/90 px-4 py-2.5 text-xs font-black text-rose-700 transition-all hover:bg-rose-100 active:scale-95"
 										onclick={() => s.openMutasi(bahan, 'kurang')}
 									>
@@ -308,6 +305,7 @@
 										<span>Keluar</span>
 									</button>
 									<button
+										type="button"
 										class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-slate-100/80 text-slate-600 transition-all hover:bg-slate-200/80 active:scale-95"
 										onclick={() => s.openEditModal(bahan)}
 										aria-label="Edit bahan"
@@ -315,6 +313,7 @@
 										<Edit3 class="h-4.5 w-4.5" />
 									</button>
 									<button
+										type="button"
 										class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-rose-50/80 text-rose-500 transition-all hover:bg-rose-100 active:scale-95"
 										onclick={() => s.openDeleteConfirm(bahan.id)}
 										aria-label="Hapus bahan"
@@ -327,6 +326,7 @@
 								<div class="hidden shrink-0 flex-col gap-2 pt-1 md:flex">
 									<div class="grid grid-cols-2 gap-2">
 										<button
+											type="button"
 											class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-pink-50/90 py-2.5 text-xs font-black text-pink-700 transition-all hover:bg-pink-100 active:scale-95"
 											onclick={() => s.openMutasi(bahan, 'tambah')}
 										>
@@ -334,6 +334,7 @@
 											<span>Masuk</span>
 										</button>
 										<button
+											type="button"
 											class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-rose-50/90 py-2.5 text-xs font-black text-rose-700 transition-all hover:bg-rose-100 active:scale-95"
 											onclick={() => s.openMutasi(bahan, 'kurang')}
 										>
@@ -343,6 +344,7 @@
 									</div>
 									<div class="flex items-center gap-2">
 										<button
+											type="button"
 											class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50 py-2 text-xs font-bold text-slate-700 transition-all hover:bg-slate-100 active:scale-95"
 											onclick={() => s.openEditModal(bahan)}
 										>
@@ -350,6 +352,7 @@
 											<span>Ubah</span>
 										</button>
 										<button
+											type="button"
 											class="flex cursor-pointer items-center justify-center rounded-xl border border-rose-100/80 bg-rose-50/80 px-3 py-2 text-rose-500 transition-all hover:bg-rose-100 active:scale-95"
 											onclick={() => s.openDeleteConfirm(bahan.id)}
 											aria-label="Hapus bahan"
@@ -369,7 +372,8 @@
 	<!-- Floating Action Button (FAB) -->
 	<div class="z-fab fixed right-4 bottom-20 sm:right-6 sm:bottom-24">
 		<button
-			class="group flex cursor-pointer items-center gap-2.5 rounded-full border border-white/40 bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 pr-5 pl-3.5 text-white shadow-xl shadow-pink-500/30 backdrop-blur-md transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-pink-500/40 active:scale-95"
+			type="button"
+			class="group btn-fab-pill"
 			onclick={s.openAddModal}
 			aria-label="Tambah Bahan Baku"
 		>
@@ -381,16 +385,25 @@
 	</div>
 </div>
 
-<BahanDialog {s} />
+<BahanFormDialog
+	open={s.showBahanModal}
+	editId={s.editBahanId}
+	editingBahan={s.editingBahan}
+	bind:bahanForm={s.bahanForm}
+	availableCategoryOptions={s.availableCategoryOptions}
+	variant="stok"
+	onClose={s.closeBahanModal}
+	onSubmit={s.handleSaveBahan}
+/>
 
 <MutasiDialog {s} />
 
-<HapusBahanDialog {s} />
-
-<!-- Toast Notification -->
-<ToastNotification
-	show={s.toastManager.showToast}
-	message={s.toastManager.toastMessage}
-	type={s.toastManager.toastType}
-	position="top"
+<DeleteConfirmDialog
+	open={s.showDeleteModal}
+	title="Hapus Bahan Ini?"
+	titleId="stok-hapus-title"
+	description="Bahan yang dihapus tidak dapat dipulihkan dan resep menu yang menggunakannya akan terpengaruh."
+	confirmLabel="Ya, Hapus"
+	onCancel={s.closeDeleteConfirm}
+	onConfirm={s.handleDeleteBahan}
 />

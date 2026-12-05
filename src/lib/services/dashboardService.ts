@@ -551,6 +551,10 @@ export class DashboardService {
 	) {
 		const branch = selectedBranch.value || 'default';
 		const cacheKey = this.generateSmartCacheKey(type, dateRange, branch);
+		const guard = smartCache.createCommitGuard(
+			cacheKey,
+			() => (selectedBranch.value || 'default') === branch
+		);
 
 		return smartCache.get(
 			cacheKey,
@@ -587,7 +591,9 @@ export class DashboardService {
 					start_date: startDate,
 					end_date: endDate
 				}).toString();
-				const aggRes = await fetch(`/api/reports/aggregate?${aggParams}`);
+				const aggRes = await fetch(`/api/reports/aggregate?${aggParams}`, {
+					cache: 'no-store'
+				});
 				if (!aggRes.ok) {
 					if (aggRes.status === 403) {
 						const payload = (await aggRes.json().catch(() => null)) as {
@@ -653,7 +659,7 @@ export class DashboardService {
 					etag: `${type}_${dateRange}_${Date.now()}`
 				};
 			},
-			{ ...this.getCacheOptionsForType(type), forceRefresh }
+			{ ...this.getCacheOptionsForType(type), forceRefresh, guard }
 		);
 	}
 

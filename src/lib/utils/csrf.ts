@@ -49,7 +49,7 @@ export async function fetchWithCsrfRetry(
 		return firstResponse;
 	}
 
-	let responsePayload: { code?: string } | null = null;
+	let responsePayload: { code?: string } | null;
 	try {
 		responsePayload = await firstResponse.clone().json();
 	} catch {

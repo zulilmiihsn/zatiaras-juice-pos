@@ -20,7 +20,7 @@ export async function getAuthSession(
 ): Promise<AuthSession | null> {
 	const branch = parseSessionBranch(sessionId);
 	if (!branch || !sessionId) return null;
-	const row = await getD1Database(platform?.env as Record<string, unknown> | undefined, branch)
+	const row = await getD1Database(platform?.env, branch)
 		.prepare(
 			`SELECT s.id, s.cabang_id, s.user_id, p.username, p.role,
 			s.created_at, s.expires_at, s.unlocked_pages, s.unlock_expires_at

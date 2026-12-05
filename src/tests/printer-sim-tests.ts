@@ -163,6 +163,47 @@ async function feedBlocking(printer: VirtualMtp2, bytes: Uint8Array, clock: { t:
 	assert.ok(job.commands.get('teks')! > 10);
 	assert.ok(job.commands.get('GS !'), 'store name and total are enlarged');
 	assert.ok(job.commands.get('ESC E'), 'bold lines are sent as bold');
+	assert.ok(job.commands.get('ESC 3')! >= 3, 'line pitch set via ESC 3 for each scale');
+	assert.equal(job.commands.get('ESC 2'), 1, 'line spacing reset before cut');
+	const textLines = blocks.filter((block) => block.type === 'text').length;
+	assert.equal(job.commands.get('LF'), textLines + 3, 'one LF per text line plus tear feed');
+	assert.equal(job.commands.get('ESC J'), 1, 'only the logo gap uses ESC J');
+	assert.equal(printer.rows.length - job.firstRow, expected.height + 90);
+}
+
+// Measure the dots burned on virtual paper, independently of the preview renderer.
+{
+	const clock = { t: 0 };
+	const printer = new VirtualMtp2({ bufferBytes: 8, lineSpacingDots: 32 });
+	// A full-height mark makes the cell boundary visible, even with a different font or scale.
+	printer.glyph = (code) => new Uint8Array(48).fill(code === 0x20 ? 0 : 0x80);
+	const scales = [1, 2, 3, 1, 2, 1] as const;
+	const bytes = buildReceiptTextEscPos(
+		scales.map((scale) => ({ type: 'text', text: 'X', bold: false, scale, align: 'center' })),
+		{ width: 8, height: 1, bytes: Uint8Array.of(0) }
+	);
+	await feedBlocking(printer, bytes, clock);
+
+	const inkRuns: Array<{ start: number; height: number }> = [];
+	let currentRun: (typeof inkRuns)[number] | undefined;
+	for (const [row, { bits }] of printer.rows.entries()) {
+		if (!bits?.some((byte) => byte !== 0)) currentRun = undefined;
+		else if (currentRun) currentRun.height++;
+		else {
+			currentRun = { start: row, height: 1 };
+			inkRuns.push(currentRun);
+		}
+	}
+	assert.deepEqual(inkRuns, [
+		{ start: 0, height: 24 },
+		{ start: 30, height: 48 },
+		{ start: 84, height: 72 },
+		{ start: 162, height: 24 },
+		{ start: 192, height: 48 },
+		{ start: 246, height: 24 }
+	]);
+	assert.equal(printer.rows.length - 270, 6 + 3 * 32, 'last line gap then default tear feed');
+	assert.equal(printer.jobs[0].bytesDropped, 0);
 }
 
 // A line wider than the head is reported instead of silently wrapping.

@@ -226,7 +226,7 @@ export async function verifyRecoverySource(
 			target: report.target
 		};
 	} catch (error) {
-		throw new Error(`Drill sumber gagal, recovery ditolak: ${error.message}`);
+		throw new Error(`Drill sumber gagal, recovery ditolak: ${error.message}`, { cause: error });
 	} finally {
 		mem.close();
 	}

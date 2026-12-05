@@ -1,21 +1,19 @@
 // Pertahankan import existing checkout; policy angka murni kanonik berada di currency.
 export { normalizeMoney, normalizeCost, roundMoney } from '$lib/utils/currency';
+import { DomainError, type DomainErrorOptions, type ErrorCode } from '../domainError';
 
 /** Error domain checkout/quote yang membawa status HTTP; route memetakannya ke respons. */
-export class CheckoutDomainError extends Error {
-	readonly status: number;
-
-	constructor(status: number, message: string) {
-		super(message);
+export class CheckoutDomainError extends DomainError {
+	constructor(status: number, message: string, optionsOrCode?: ErrorCode | DomainErrorOptions) {
+		super(status, message, optionsOrCode);
 		this.name = 'CheckoutDomainError';
-		this.status = status;
 	}
 }
 
 /** Error terkontrol (4xx/5xx) dari orkestrasi checkout; tes membedakannya lewat `instanceof`. */
 export class CheckoutUseCaseError extends CheckoutDomainError {
-	constructor(status: number, message: string) {
-		super(status, message);
+	constructor(status: number, message: string, optionsOrCode?: ErrorCode | DomainErrorOptions) {
+		super(status, message, optionsOrCode);
 		this.name = 'CheckoutUseCaseError';
 	}
 }

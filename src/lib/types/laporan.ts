@@ -1,12 +1,6 @@
 /**
- * 📊 LAPORAN (REPORT) TYPE DEFINITIONS
- *
- * Tipe-tipe untuk halaman laporan keuangan dan buku kas.
+ * Definisi tipe halaman laporan keuangan dan buku kas.
  */
-
-// ============================================================================
-// 📒 BUKU KAS RECORD
-// ============================================================================
 
 /**
  * Representasi satu baris dari tabel `buku_kas`.
@@ -68,10 +62,6 @@ export interface HistoryItem {
 	receipt_items_available?: boolean;
 }
 
-// ============================================================================
-// 📈 LAPORAN SUMMARY
-// ============================================================================
-
 /**
  * Ringkasan keuangan yang ditampilkan di summary cards laporan.
  */
@@ -89,10 +79,6 @@ export interface LaporanSummary {
 	}>;
 	taxLabel?: string;
 }
-
-// ============================================================================
-// 🧾 RECEIPT SETTINGS
-// ============================================================================
 
 /**
  * Pengaturan struk/receipt dari tabel `pengaturan_struk`.
@@ -117,15 +103,7 @@ export interface ReceiptSettings {
 	paper_size?: 'thermal58' | 'thermal80' | 'a4';
 }
 
-// ============================================================================
-// 📊 REPORT FILTER
-// ============================================================================
-
 export type FilterType = 'harian' | 'mingguan' | 'bulanan' | 'tahunan';
-
-// ============================================================================
-// 💹 DASHBOARD STATS
-// ============================================================================
 
 export interface TopUsedIngredient {
 	id: string;

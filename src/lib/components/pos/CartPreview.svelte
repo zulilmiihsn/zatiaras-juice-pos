@@ -16,7 +16,6 @@
 		totalItems: number;
 		totalHarga: number;
 		onOpenCart: () => void;
-		onClearCart?: () => void;
 	}
 
 	let { cart = [], totalItems = 0, totalHarga = 0, onOpenCart }: Props = $props();

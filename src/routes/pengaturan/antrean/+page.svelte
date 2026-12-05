@@ -41,9 +41,7 @@
 					aria-labelledby="sound-heading"
 				>
 					<div class="mb-4 flex items-center gap-3 border-b border-pink-100/80 pb-3.5">
-						<div
-							class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 md:h-11 md:w-11"
-						>
+						<div class="icon-badge-pink">
 							<Volume2 class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" />
 						</div>
 						<div>
@@ -66,6 +64,7 @@
 							<input
 								type="checkbox"
 								role="switch"
+								aria-label="Suara pesanan baru"
 								aria-checked={orderNotifications.soundEnabled === true}
 								aria-describedby={orderNotifications.soundEnabled === null
 									? 'sound-state'
@@ -124,9 +123,7 @@
 					aria-busy={orderNotifications.busy}
 				>
 					<div class="mb-4 flex items-center gap-3 border-b border-pink-100/80 pb-3.5">
-						<div
-							class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 md:h-11 md:w-11"
-						>
+						<div class="icon-badge-pink">
 							<BellRing class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" />
 						</div>
 						<div>

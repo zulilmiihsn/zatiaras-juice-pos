@@ -115,7 +115,7 @@ test('late shift reads cannot alter or return another branch cache', async ({ pa
 		const originalFetch = window.fetch;
 		try {
 			const stale = [];
-			const queriedBranches = [];
+			const queriedBranches: Array<string | null> = [];
 			for (const outcome of ['success', 'network-failure', 'switch-back'] as const) {
 				selectedBranch.value = 'samarinda';
 				const pending = Promise.withResolvers<Response>();

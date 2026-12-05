@@ -13,6 +13,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { formatDateYmdWita } from '$lib/utils/dateTime';
 import { validateCheckoutPayload } from '$lib/utils/validation';
 import { getD1Database, type BranchContext } from '../branchResolver';
+import type { DomainErrorOptions, ErrorCode } from '../domainError';
 import {
 	publishBranchEvent,
 	type BranchEventPayload,
@@ -25,7 +26,7 @@ import { consumePosRateLimit } from './posRateLimit';
 import { buildOrderCreatedStatement } from '../orderNotifications/repository';
 import { resolveCheckoutNotificationOrigin } from '../orderNotifications/useCase';
 import { kickOrderNotifications } from '../orderNotifications/delivery';
-import { loadStockPolicy } from '../stockPolicy';
+import { loadStockPolicy } from '../stock/stockPolicy';
 import type {
 	CheckoutCapabilities,
 	CheckoutResult,
@@ -41,6 +42,7 @@ import {
 	checkoutItemCountError,
 	normalizeMoney,
 	normalizePaymentMethod,
+	roundMoney,
 	sanitizeShortText,
 	summarizeD1Meta,
 	uniqueStrings
@@ -78,8 +80,12 @@ interface CheckoutInput {
 	kioskProjection?: { orderNumber: number; orderDate: string };
 }
 
-function fail(status: number, message: string): never {
-	throw new CheckoutUseCaseError(status, message);
+function fail(
+	status: number,
+	message: string,
+	optionsOrCode?: ErrorCode | DomainErrorOptions
+): never {
+	throw new CheckoutUseCaseError(status, message, optionsOrCode);
 }
 
 /** Skema nomor antrean wajib ada, dan satu kasir dibatasi jumlah checkout per jendela waktu. */
@@ -110,7 +116,10 @@ async function assertCheckoutAvailable(
 	);
 	if (!limit.available) fail(503, 'Checkout sementara tidak tersedia. Coba lagi beberapa saat.');
 	if (!limit.allowed) {
-		fail(429, `Terlalu banyak transaksi. Coba lagi ${limit.retryAfterSeconds} detik lagi`);
+		fail(429, `Terlalu banyak transaksi. Coba lagi ${limit.retryAfterSeconds} detik lagi`, {
+			code: 'RATE_LIMITED',
+			retryAfterSeconds: limit.retryAfterSeconds
+		});
 	}
 	return capabilities;
 }
@@ -157,7 +166,7 @@ async function publishCheckoutEvents(
 	branch: BranchContext,
 	ids: { bukuKasId: string; transactionId: string; ingredientIds: string[] }
 ): Promise<void> {
-	const env = platform?.env as Record<string, unknown> | undefined;
+	const env = platform?.env;
 	const publish =
 		(table: RealtimeTable, action: RealtimeAction, payload: Partial<BranchEventPayload>) =>
 		(signal: AbortSignal) =>
@@ -307,7 +316,7 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 
 	const totalAmount = items.reduce((sum, item) => sum + item.nominal, 0);
 	const totalQty = items.reduce((sum, item) => sum + item.jumlah, 0);
-	const totalHpp = items.reduce((sum, item) => sum + (item.nominal_hpp || 0), 0);
+	const totalHpp = roundMoney(items.reduce((sum, item) => sum + (item.nominal_hpp || 0), 0));
 	if (totalAmount !== normalizeMoney(quote.total_amount) || totalQty !== quote.total_qty) {
 		fail(409, 'Total quote berubah. Verifikasi ulang pembayaran.');
 	}
@@ -409,7 +418,7 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 				.bind(branch, salesDate, nomorHarian)
 		);
 	const notificationOrigin = await resolveCheckoutNotificationOrigin(
-		platform?.env as Record<string, unknown> | undefined,
+		platform?.env,
 		branch,
 		session,
 		body.origin_device_id,
@@ -435,7 +444,7 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 		);
 	}
 
-	let d1Meta: string | null = null;
+	let d1Meta: string | null;
 	try {
 		d1Meta = summarizeD1Meta(await db.batch(statements));
 	} catch (error) {
@@ -511,7 +520,7 @@ export function executeCheckoutForBranch(
 	rawBody: unknown
 ) {
 	return executeCheckout({
-		db: getD1Database(platform?.env as Record<string, unknown> | undefined, branch),
+		db: getD1Database(platform?.env, branch),
 		branch,
 		session,
 		platform,

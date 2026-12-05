@@ -1,4 +1,5 @@
 import { getD1Database, getDrizzleDb, requireBranch } from '$lib/server/branchResolver';
+import { DomainError } from '$lib/server/domainError';
 import { publishBranchEvent, type RealtimeTable } from '$lib/server/realtimePublisher';
 import { appendAuditLog } from '$lib/server/auditLog';
 import type { D1Database } from '@cloudflare/workers-types';
@@ -10,7 +11,7 @@ export function getDb(platform: App.Platform | undefined, branch: string) {
 }
 
 export function getRawDb(platform: App.Platform | undefined, branch: string) {
-	return getD1Database(platform?.env as Record<string, unknown> | undefined, requireBranch(branch));
+	return getD1Database(platform?.env, requireBranch(branch));
 }
 
 export function newId() {
@@ -23,6 +24,9 @@ export function payloadRows(
 ): Array<Record<string, unknown> & { id: string; cabang_id: string }> {
 	const rows = Array.isArray(payload) ? payload : [payload];
 	return rows.map((row) => {
+		if (!row || typeof row !== 'object' || Array.isArray(row)) {
+			throw new DomainError(400, 'Payload tidak valid', 'VALIDATION_ERROR');
+		}
 		const rawId = row.id != null && String(row.id).trim() !== '' ? String(row.id) : newId();
 		return {
 			...row,
@@ -39,13 +43,7 @@ export async function publish(
 	action: 'insert' | 'update' | 'delete' | 'upsert',
 	extra: Record<string, unknown> = {}
 ) {
-	await publishBranchEvent(
-		platform?.env as Record<string, unknown> | undefined,
-		branch,
-		table,
-		action,
-		extra
-	);
+	await publishBranchEvent(platform?.env, branch, table, action, extra);
 }
 
 export async function auditDataChange(

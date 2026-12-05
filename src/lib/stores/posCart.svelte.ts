@@ -1,6 +1,6 @@
 import { browser } from '$app/environment';
 import { calculateCartTotal } from '$lib/utils/performance';
-import { buildCartItemKey } from '$lib/utils/cartKey';
+import { buildCartItemKey, getCartItemKey, normalizeStoredCartItems } from '$lib/utils/cartKey';
 import type { CartItem } from '$lib/types/cart';
 import type { PosProduct, PosAddOn } from '$lib/stores/posState.svelte';
 
@@ -18,30 +18,36 @@ function loadCartFromStorage(): CartItem[] {
 		const key = `pos_cart_${branch}`;
 		const saved = localStorage.getItem(key);
 		if (saved) {
-			const parsed = JSON.parse(saved);
-			if (Array.isArray(parsed)) return parsed;
-			if (parsed && typeof parsed === 'object' && Array.isArray(parsed.items)) {
-				return parsed.items;
-			}
+			return normalizeStoredCartItems(JSON.parse(saved));
 		}
 
-		// Migrasi otomatis dari key warisan global pos_cart
+		// Migrasi otomatis dari key warisan global pos_cart: simpan salinan baru dulu baru hapus key lama.
 		const legacy = localStorage.getItem('pos_cart');
 		if (legacy) {
-			const parsedLegacy = JSON.parse(legacy);
-			if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
+			const migrated = normalizeStoredCartItems(JSON.parse(legacy));
+			if (migrated.length === 0) {
+				try {
+					localStorage.removeItem('pos_cart');
+				} catch {
+					// Abaikan bila akses storage dibatasi browser
+				}
+				return [];
+			}
+			try {
 				localStorage.setItem(
 					key,
 					JSON.stringify({
 						schema_version: 2,
 						branch,
-						items: parsedLegacy,
+						items: migrated,
 						updated_at: new Date().toISOString()
 					})
 				);
 				localStorage.removeItem('pos_cart');
-				return parsedLegacy;
+			} catch {
+				// Penyimpanan penuh: pertahankan pos_cart lama agar reload berikutnya tetap memuat draf.
 			}
+			return migrated;
 		}
 	} catch (error) {
 		// Local cart is best-effort when storage is blocked/corrupt; start empty and keep POS usable.
@@ -94,14 +100,7 @@ function createPosCart() {
 	}
 
 	function cartItemKey(item: CartItem): string {
-		return buildCartItemKey({
-			productId: item.product.id,
-			porsi: item.porsi || 'reguler',
-			addOnIds: (item.addOns || []).map((a) => a.id),
-			gula: item.gula,
-			es: item.es,
-			catatan: item.catatan
-		});
+		return getCartItemKey(item);
 	}
 
 	function addItem(
@@ -116,18 +115,7 @@ function createPosCart() {
 		const addOnIds = addOnsSelected.map((a) => a.id);
 		const targetKey = calculateItemKey(product.id, addOnIds, porsi, sugar, ice, note);
 
-		const existingIdx = cart.findIndex((item) => {
-			const itemAddOnIds = (item.addOns || []).map((a) => a.id);
-			const currentKey = calculateItemKey(
-				item.product.id,
-				itemAddOnIds,
-				item.porsi || 'reguler',
-				item.gula,
-				item.es,
-				item.catatan || ''
-			);
-			return currentKey === targetKey;
-		});
+		const existingIdx = cart.findIndex((item) => getCartItemKey(item) === targetKey);
 
 		if (existingIdx !== -1) {
 			cart = cart.map((item, idx) =>

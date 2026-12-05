@@ -13,7 +13,7 @@ import { appendAuditLog } from '$lib/server/auditLog';
 import { consumeRateLimit } from '$lib/server/rateLimit';
 import { recordErrorEvent } from '$lib/server/observability';
 import { normalizeRole } from '$lib/utils/roles';
-import type { KioskDeviceProfile } from '$lib/server/enrollCashierDevice';
+import type { KioskDeviceProfile } from '$lib/server/kiosk/enrollCashierDevice';
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_IP_ATTEMPTS = 60;
@@ -85,7 +85,7 @@ export async function attemptLogin(
 			};
 		}
 
-		const rawDb = getD1Database(platform?.env as Record<string, unknown> | undefined, branchId);
+		const rawDb = getD1Database(platform?.env, branchId);
 		const ipLimit = await consumeRateLimit(
 			rawDb,
 			branchId,
@@ -123,6 +123,7 @@ export async function attemptLogin(
 		}
 
 		if (!ipLimit.allowed || !userLimit.allowed) {
+			const retryAfterSeconds = Math.max(ipLimit.retryAfterSeconds, userLimit.retryAfterSeconds);
 			await appendAuditLog(rawDb, branchId, {
 				action: 'login.rate_limited',
 				entityType: 'profil',
@@ -130,7 +131,7 @@ export async function attemptLogin(
 				ipHash,
 				metadata: {
 					username,
-					retryAfterSeconds: Math.max(ipLimit.retryAfterSeconds, userLimit.retryAfterSeconds)
+					retryAfterSeconds
 				}
 			});
 
@@ -140,8 +141,9 @@ export async function attemptLogin(
 					success: false,
 					code: 'RATE_LIMITED',
 					message: 'Terlalu banyak percobaan login. Coba lagi beberapa menit lagi.',
-					retryAfterSeconds: Math.max(ipLimit.retryAfterSeconds, userLimit.retryAfterSeconds)
+					retryAfterSeconds
 				},
+				headers: { 'Retry-After': String(retryAfterSeconds) },
 				username
 			};
 		}
@@ -293,6 +295,7 @@ export async function attemptLogin(
 				status: 503,
 				body: {
 					success: false,
+					code: 'SERVICE_UNAVAILABLE',
 					message: 'Kuota harian database habis. Login pusat sementara tidak tersedia.'
 				},
 				headers: { 'x-kiosk-login': 'd1-daily-limit', 'Cache-Control': 'no-store' },

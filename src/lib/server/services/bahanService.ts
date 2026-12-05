@@ -3,18 +3,17 @@ import { bahan, bahanMutasi } from '$lib/database/schema';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
-import { sanitizeUpdatePayload } from '$lib/server/resourceRouteHelpers';
+import { DomainError } from '$lib/server/domainError';
+import { finiteNumber, pickColumns, sanitizeUpdatePayload } from '$lib/server/payloadFields';
+import { loadStockPolicy } from '$lib/server/stock/stockPolicy';
 import { calculateEffectiveUnitCost } from '$lib/utils/ingredientCost';
-import { loadStockPolicy } from '$lib/server/stockPolicy';
-import { error as kitError } from '@sveltejs/kit';
-import { finiteNumber, pickColumns } from '$lib/server/payloadFields';
 
 export type Database = ReturnType<typeof getDb>;
 export type SessionUser = App.Locals['authSession'];
 
 function nonNegativeNumber(value: unknown, label: string): number {
 	const parsed = value == null ? 0 : finiteNumber(value);
-	if (parsed === null || parsed < 0) throw kitError(400, `${label} tidak valid`);
+	if (parsed === null || parsed < 0) throw new DomainError(400, `${label} tidak valid`);
 	return parsed;
 }
 
@@ -22,9 +21,44 @@ function nonNegativeNumber(value: unknown, label: string): number {
 function yieldPercent(value: unknown): number {
 	if (value == null || value === '') return 100;
 	const parsed = finiteNumber(value);
-	if (parsed === null) throw kitError(400, 'Yield tidak valid');
+	if (parsed === null) throw new DomainError(400, 'Yield tidak valid');
 	return Math.min(100, Math.max(1, parsed));
 }
+
+const BAHAN_SELECT_COLUMNS = {
+	id: bahan.id,
+	cabang_id: bahan.cabang_id,
+	nama: bahan.nama,
+	satuan: bahan.satuan,
+	tipe_satuan: bahan.tipe_satuan,
+	isi_per_kemasan: bahan.isi_per_kemasan,
+	satuan_beli: bahan.satuan_beli,
+	kategori: bahan.kategori,
+	stok_saat_ini: bahan.stok_saat_ini,
+	ambang_stok: bahan.ambang_stok,
+	yield_persen: bahan.yield_persen,
+	biaya_per_satuan: bahan.biaya_per_satuan,
+	jumlah_beli_terakhir: bahan.jumlah_beli_terakhir,
+	biaya_beli_terakhir: bahan.biaya_beli_terakhir,
+	is_active: bahan.is_active,
+	created_at: bahan.created_at,
+	updated_at: bahan.updated_at
+};
+
+// Kolom internal server (request_fingerprint) sengaja tidak diproyeksikan; operation_key tetap disertakan untuk jejak idempotency kulakan.
+const BAHAN_MUTASI_SELECT_COLUMNS = {
+	id: bahanMutasi.id,
+	cabang_id: bahanMutasi.cabang_id,
+	bahan_id: bahanMutasi.bahan_id,
+	delta_jumlah: bahanMutasi.delta_jumlah,
+	stok_setelah: bahanMutasi.stok_setelah,
+	sumber: bahanMutasi.sumber,
+	referensi_id: bahanMutasi.referensi_id,
+	operation_key: bahanMutasi.operation_key,
+	catatan: bahanMutasi.catatan,
+	dibuat_oleh: bahanMutasi.dibuat_oleh,
+	created_at: bahanMutasi.created_at
+};
 
 /** Kolom bahan yang boleh diisi form; biaya per satuan dihitung server. */
 const BAHAN_INPUT_COLUMNS = [
@@ -47,7 +81,7 @@ const BAHAN_INPUT_COLUMNS = [
 function bahanName(value: unknown): string {
 	const nama = typeof value === 'string' ? value.trim() : '';
 	if (!nama || nama.length > 120)
-		throw kitError(400, 'Nama bahan wajib diisi (maksimal 120 karakter)');
+		throw new DomainError(400, 'Nama bahan wajib diisi (maksimal 120 karakter)');
 	return nama;
 }
 
@@ -56,7 +90,7 @@ function bahanName(value: unknown): string {
  */
 export async function getBahanList(db: Database, branch: string, limit: number) {
 	return db
-		.select()
+		.select(BAHAN_SELECT_COLUMNS)
 		.from(bahan)
 		.where(eq(bahan.cabang_id, branch))
 		.orderBy(asc(bahan.nama))
@@ -120,7 +154,10 @@ export async function updateBahanRow(
 	// form basi akan menghapus mutasi checkout bersamaan. Saldo eksplisit hanya
 	// lewat mutasi atomik / purchase / rekonsiliasi. Stok awal tetap via create.
 	if ('stok_saat_ini' in safePayload) {
-		throw kitError(400, 'Saldo bahan hanya lewat mutasi stok atau rekonsiliasi, bukan edit bahan');
+		throw new DomainError(
+			400,
+			'Saldo bahan hanya lewat mutasi stok atau rekonsiliasi, bukan edit bahan'
+		);
 	}
 	const current = await db
 		.select({
@@ -131,7 +168,7 @@ export async function updateBahanRow(
 		.from(bahan)
 		.where(and(eq(bahan.cabang_id, branch), eq(bahan.id, String(id))))
 		.get();
-	if (!current) throw kitError(404, 'Bahan tidak ditemukan');
+	if (!current) throw new DomainError(404, 'Bahan tidak ditemukan');
 
 	if ('nama' in safePayload) safePayload.nama = bahanName(safePayload.nama);
 	if ('biaya_beli_terakhir' in safePayload) {
@@ -220,7 +257,7 @@ export async function deleteBahanRow(
 		)
 		.bind(branch, id)
 		.first();
-	if (used) throw kitError(409, 'Bahan masih dipakai di resep menu');
+	if (used) throw new DomainError(409, 'Bahan masih dipakai di resep menu');
 
 	// Periksa riwayat pada pernyataan hapus yang sama; FK menjaga insert paralel sesudahnya.
 	const deleted = await db
@@ -243,7 +280,7 @@ export async function deleteBahanRow(
 			.prepare('SELECT id FROM bahan_mutasi WHERE cabang_id = ? AND bahan_id = ? LIMIT 1')
 			.bind(branch, id)
 			.first();
-		if (history) throw kitError(409, 'Bahan memiliki riwayat stok dan tidak dapat dihapus');
+		if (history) throw new DomainError(409, 'Bahan memiliki riwayat stok dan tidak dapat dihapus');
 	}
 	await publish(platform, branch, 'bahan', 'delete', { id });
 	await auditDataChange(rawDb, branch, session, 'bahan', 'delete', id);
@@ -263,7 +300,7 @@ export async function getBahanMutasiList(
 	if (bahanId) filters.push(eq(bahanMutasi.bahan_id, bahanId));
 
 	return db
-		.select()
+		.select(BAHAN_MUTASI_SELECT_COLUMNS)
 		.from(bahanMutasi)
 		.where(and(...filters))
 		.orderBy(desc(bahanMutasi.created_at))
@@ -283,14 +320,14 @@ export async function recordBahanMutasi(
 	const bahanId = String(row.bahan_id || '');
 	const quantityDelta = Number(row.delta_jumlah || 0);
 	if (!bahanId || !Number.isFinite(quantityDelta) || quantityDelta === 0) {
-		throw kitError(400, 'Mutasi bahan tidak valid');
+		throw new DomainError(400, 'Mutasi bahan tidak valid');
 	}
 
 	const item = (await rawDb
 		.prepare(`SELECT id FROM bahan WHERE cabang_id = ? AND id = ? LIMIT 1`)
 		.bind(branch, bahanId)
 		.first()) as { id: string } | null;
-	if (!item) throw kitError(404, 'Bahan tidak ditemukan');
+	if (!item) throw new DomainError(404, 'Bahan tidak ditemukan');
 
 	const now = new Date().toISOString();
 	try {
@@ -331,7 +368,7 @@ export async function recordBahanMutasi(
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		if (message.includes('CHECK') || message.includes('INSUFFICIENT_INGREDIENT')) {
-			throw kitError(409, 'Stok bahan tidak mencukupi');
+			throw new DomainError(409, 'Stok bahan tidak mencukupi');
 		}
 		throw error;
 	}
@@ -366,7 +403,7 @@ export async function recordBahanMutasiForBranch(
 	const rawDb = getRawDb(platform, branch);
 	const policy = await loadStockPolicy(rawDb, branch);
 	if (policy.mode === 'ignored') {
-		throw kitError(
+		throw new DomainError(
 			409,
 			'Mutasi stok manual dijeda. Gunakan alur rekonsiliasi untuk menyesuaikan stok.'
 		);
@@ -394,10 +431,10 @@ export async function insertBahanRowsForBranch(
 		for (const row of rows) {
 			const stokAwal = Number(row.stok_saat_ini ?? 0);
 			if (Number.isFinite(stokAwal) && stokAwal !== 0) {
-				throw kitError(409, 'Stok awal bahan harus 0 saat monitoring nonaktif');
+				throw new DomainError(409, 'Stok awal bahan harus 0 saat monitoring nonaktif');
 			}
 			if (row.ambang_stok !== undefined && row.ambang_stok !== null) {
-				throw kitError(409, 'Ambang stok tidak dapat diatur saat monitoring nonaktif');
+				throw new DomainError(409, 'Ambang stok tidak dapat diatur saat monitoring nonaktif');
 			}
 			row.stok_saat_ini = 0;
 		}
@@ -416,7 +453,7 @@ export async function updateBahanRowForBranch(
 	const policy = await loadStockPolicy(rawDb, branch);
 	if (policy.mode === 'ignored') {
 		if ('stok_saat_ini' in payload || 'ambang_stok' in payload) {
-			throw kitError(
+			throw new DomainError(
 				409,
 				'Saldo stok hanya dapat diubah lewat rekonsiliasi saat monitoring nonaktif'
 			);

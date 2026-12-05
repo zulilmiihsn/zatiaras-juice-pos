@@ -2,6 +2,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { getD1Database, type BranchContext } from '$lib/server/branchResolver';
 import { scheduleBestEffort, syncWebOrderProgress } from '$lib/server/webOrders/useCase';
 import { auditDataChange, publish } from '$lib/server/dataApiHelpers';
+import { DomainError } from '$lib/server/domainError';
 import {
 	countPendingOrders as countPending,
 	countPendingOrdersBefore as countPendingBefore,
@@ -23,13 +24,10 @@ import type {
 	TransitionOrderResult
 } from './types';
 
-export class OrderQueueError extends Error {
-	readonly status: number;
-
+export class OrderQueueError extends DomainError {
 	constructor(status: number, message: string) {
-		super(message);
+		super(status, message);
 		this.name = 'OrderQueueError';
-		this.status = status;
 	}
 }
 
@@ -92,7 +90,7 @@ function resolveDb(
 	explicitDb?: D1Database
 ): D1Database {
 	if (explicitDb) return explicitDb;
-	return getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	return getD1Database(platform?.env, branch);
 }
 
 /** Resolver DB untuk route tipis Antrean (hindari import DB langsung di route). */
@@ -100,7 +98,7 @@ export function resolveOrderQueueDb(
 	platform: App.Platform | undefined,
 	branch: BranchContext
 ): D1Database {
-	return getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	return getD1Database(platform?.env, branch);
 }
 
 export async function listOrderQueue(

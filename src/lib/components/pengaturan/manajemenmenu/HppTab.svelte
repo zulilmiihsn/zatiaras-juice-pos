@@ -11,7 +11,6 @@
 	import Scale from '@lucide/svelte/icons/scale';
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Info from '@lucide/svelte/icons/info';
 	import Save from '@lucide/svelte/icons/save';
 	import { formatRupiah, handleRupiahInput } from '$lib/utils/currency';
@@ -19,12 +18,12 @@
 
 	let {
 		hppForm = $bindable(),
-		hppSettings,
+		hppSettings: _hppSettings,
 		menus,
 		getOverheadMonthly,
-		getOverheadPerItem,
+		getOverheadPerItem: _getOverheadPerItem,
 		getProductRecipeCost,
-		getProductHpp,
+		getProductHpp: _getProductHpp,
 		getProductMargin,
 		addHppExpenseItem,
 		removeHppExpenseItem,
@@ -260,6 +259,7 @@
 					/>
 					<input
 						type="text"
+						aria-label="Cari menu resep HPP"
 						class="min-h-[44px] w-full rounded-full border border-slate-200/80 bg-white/95 py-2.5 pr-4 pl-10 text-xs font-medium text-slate-900 shadow-xs backdrop-blur-md transition-all placeholder:text-slate-400 focus:border-pink-500 focus:ring-4 focus:ring-pink-500/20 focus:outline-none sm:text-sm"
 						placeholder="Cari menu resep..."
 						bind:value={searchHppKeyword}
@@ -308,7 +308,7 @@
 
 			<!-- Menu Grid List -->
 			<div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-2">
-				{#each filteredHppMenus as menu}
+				{#each filteredHppMenus as menu (menu.id)}
 					{@const overhead = Math.round(Number(liveOverheadPerItem || 0))}
 					{@const hasJumbo = Number(menu.harga_jumbo || 0) > 0}
 
@@ -508,7 +508,7 @@
 
 					<!-- Dynamic Expenses List -->
 					<div class="flex flex-col gap-3">
-						{#each hppForm.rincian_biaya as item, idx (item.id)}
+						{#each hppForm.rincian_biaya as item (item.id)}
 							<div
 								class="group flex flex-col items-stretch gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3 transition-all hover:border-pink-200 hover:bg-white hover:shadow-2xs sm:flex-row sm:items-center sm:p-3.5"
 							>
@@ -516,6 +516,7 @@
 								<div class="min-w-0 flex-1">
 									<input
 										type="text"
+										aria-label="Nama pos biaya"
 										class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-800 transition-all placeholder:font-medium placeholder:text-slate-400 focus:border-pink-500 focus:ring-2 focus:ring-pink-500/20 focus:outline-none sm:text-sm"
 										placeholder="Nama biaya (mis: Sewa, Listrik...)"
 										bind:value={item.nama}
@@ -531,6 +532,7 @@
 										>
 										<input
 											type="text"
+											aria-label="Nominal pos biaya"
 											class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-3 pl-9 text-right text-xs font-extrabold text-slate-900 transition-all placeholder:font-medium placeholder:text-slate-400 focus:border-pink-500 focus:ring-2 focus:ring-pink-500/20 focus:outline-none sm:text-sm"
 											placeholder="0"
 											bind:value={item.nominal}

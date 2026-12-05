@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { requireAnyRole, requireAuthSession, requireSessionBranch } from '$lib/server/apiAuth';
 import { changePinForBranch } from '$lib/server/services/pinService';
 import type { RequestHandler } from './$types';
@@ -20,5 +20,9 @@ export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
 	const currentPin = typeof body?.currentPin === 'string' ? body.currentPin : '';
 	const newPin = typeof body?.newPin === 'string' ? body.newPin : '';
 
-	return json(await changePinForBranch(platform, branch, session, currentPin, newPin));
+	try {
+		return json(await changePinForBranch(platform, branch, session, currentPin, newPin));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

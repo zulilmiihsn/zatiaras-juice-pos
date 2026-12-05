@@ -6,6 +6,7 @@
  * rate-limit, load katalog, compute finansial, dan signing tinggal di sini.
  */
 import { getD1Database, type BranchContext } from '../branchResolver';
+import type { DomainErrorOptions, ErrorCode } from '../domainError';
 import { consumePosRateLimit } from './posRateLimit';
 import {
 	checkoutItemCountError,
@@ -31,8 +32,8 @@ const QUOTE_RATE_LIMIT = 60;
 const QUOTE_RATE_WINDOW_MS = 60 * 1000;
 
 class QuoteUseCaseError extends CheckoutDomainError {
-	constructor(status: number, message: string) {
-		super(status, message);
+	constructor(status: number, message: string, optionsOrCode?: ErrorCode | DomainErrorOptions) {
+		super(status, message, optionsOrCode);
 		this.name = 'QuoteUseCaseError';
 	}
 }
@@ -43,7 +44,7 @@ export async function buildPosQuote(
 	session: { userId: string; role: string },
 	rawBody: unknown
 ) {
-	const db = getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	const db = getD1Database(platform?.env, branch);
 
 	const limit = await consumePosRateLimit(
 		db,
@@ -54,7 +55,12 @@ export async function buildPosQuote(
 		platform
 	);
 	if (!limit.available) throw new QuoteUseCaseError(503, 'Quote POS sementara tidak tersedia');
-	if (!limit.allowed) throw new QuoteUseCaseError(429, 'Terlalu banyak permintaan quote POS');
+	if (!limit.allowed) {
+		throw new QuoteUseCaseError(429, 'Terlalu banyak permintaan quote POS', {
+			code: 'RATE_LIMITED',
+			retryAfterSeconds: limit.retryAfterSeconds
+		});
+	}
 
 	const body = rawBody as PosTransactionInput | null;
 	const rawItems = body?.items;

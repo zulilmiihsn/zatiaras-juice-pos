@@ -3,11 +3,23 @@ import { sesiToko } from '$lib/database/schema';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
-import { error as kitError } from '@sveltejs/kit';
+import { DomainError } from '$lib/server/domainError';
 import { normalizeMoney } from '$lib/server/checkout/utils';
 
 export type Database = ReturnType<typeof getDb>;
 export type SessionUser = App.Locals['authSession'];
+
+const SESI_TOKO_SELECT_COLUMNS = {
+	id: sesiToko.id,
+	cabang_id: sesiToko.cabang_id,
+	kas_awal: sesiToko.kas_awal,
+	waktu_buka: sesiToko.waktu_buka,
+	waktu_tutup: sesiToko.waktu_tutup,
+	is_active: sesiToko.is_active,
+	kiosk_managed: sesiToko.kiosk_managed,
+	created_at: sesiToko.created_at,
+	updated_at: sesiToko.updated_at
+};
 
 /**
  * Mengambil daftar sesi toko berdasarkan cabang dan filter aktif.
@@ -25,7 +37,7 @@ export async function getSesiTokoList(
 	if (active === 'false') filters.push(eq(sesiToko.is_active, false));
 
 	return db
-		.select()
+		.select(SESI_TOKO_SELECT_COLUMNS)
 		.from(sesiToko)
 		.where(and(...filters))
 		.orderBy(desc(sesiToko.created_at))
@@ -93,24 +105,26 @@ export async function insertSesiTokoRows(
 	rows: Array<Record<string, unknown>>
 ) {
 	if (!Array.isArray(rows) || rows.length !== 1) {
-		throw kitError(400, 'Buka toko harus satu sesi per request');
+		throw new DomainError(400, 'Buka toko harus satu sesi per request');
 	}
 	const row = rows[0];
 	const id = String(row.id ?? '').trim();
-	if (!id) throw kitError(400, 'ID sesi tidak valid');
+	if (!id) throw new DomainError(400, 'ID sesi tidak valid');
 	const kasAwal =
 		typeof row.kas_awal === 'number'
 			? row.kas_awal
 			: typeof row.kas_awal === 'string' && row.kas_awal.trim()
 				? Number(row.kas_awal)
 				: Number.NaN;
-	if (!Number.isFinite(kasAwal) || kasAwal < 0) throw kitError(400, 'Modal awal tidak valid');
-	if (kasAwal > Number.MAX_SAFE_INTEGER) throw kitError(400, 'Modal awal melebihi batas aman');
+	if (!Number.isFinite(kasAwal) || kasAwal < 0)
+		throw new DomainError(400, 'Modal awal tidak valid');
+	if (kasAwal > Number.MAX_SAFE_INTEGER)
+		throw new DomainError(400, 'Modal awal melebihi batas aman');
 	const normalizedKasAwal = normalizeMoney(kasAwal);
 	const normalizedRow = { ...row, kas_awal: normalizedKasAwal };
 	const waktuBuka = typeof row.waktu_buka === 'string' ? row.waktu_buka : '';
 	if (!waktuBuka || !Number.isFinite(Date.parse(waktuBuka))) {
-		throw kitError(400, 'Waktu buka tidak valid');
+		throw new DomainError(400, 'Waktu buka tidak valid');
 	}
 
 	const byId = (await rawDb
@@ -121,7 +135,7 @@ export async function insertSesiTokoRows(
 		.first()) as { id?: string; kas_awal?: number; waktu_buka?: string } | null;
 	if (byId?.id) {
 		if (Number(byId.kas_awal) !== normalizedKasAwal || byId.waktu_buka !== waktuBuka) {
-			throw kitError(409, 'ID pembukaan sesi sudah digunakan dengan data yang berbeda.');
+			throw new DomainError(409, 'ID pembukaan sesi sudah digunakan dengan data yang berbeda.');
 		}
 		return { ok: true, data: [normalizedRow], duplicate: true };
 	}
@@ -152,11 +166,11 @@ export async function insertSesiTokoRows(
 			.first()) as { id?: string; kas_awal?: number; waktu_buka?: string } | null;
 		if (raced?.id) {
 			if (Number(raced.kas_awal) !== normalizedKasAwal || raced.waktu_buka !== waktuBuka) {
-				throw kitError(409, 'ID pembukaan sesi sudah digunakan dengan data yang berbeda.');
+				throw new DomainError(409, 'ID pembukaan sesi sudah digunakan dengan data yang berbeda.');
 			}
 			return { ok: true, data: [normalizedRow], duplicate: true };
 		}
-		throw kitError(409, 'Toko sudah dibuka. Tutup sesi aktif dahulu sebelum membuka baru.');
+		throw new DomainError(409, 'Toko sudah dibuka. Tutup sesi aktif dahulu sebelum membuka baru.');
 	}
 
 	await publish(platform, branch, 'sesi_toko', 'insert', { id });
@@ -183,12 +197,12 @@ export async function updateSesiTokoRow(
 		fields[1] !== 'waktu_tutup' ||
 		payload.is_active !== false
 	) {
-		throw kitError(400, 'Payload penutupan sesi tidak valid');
+		throw new DomainError(400, 'Payload penutupan sesi tidak valid');
 	}
 	const waktuTutup = typeof payload.waktu_tutup === 'string' ? payload.waktu_tutup : '';
 	const waktuTutupMs = Date.parse(waktuTutup);
 	if (!waktuTutup || !Number.isFinite(waktuTutupMs)) {
-		throw kitError(400, 'Waktu tutup tidak valid');
+		throw new DomainError(400, 'Waktu tutup tidak valid');
 	}
 
 	const current = (await rawDb
@@ -203,19 +217,19 @@ export async function updateSesiTokoRow(
 		waktu_tutup?: string | null;
 		kiosk_managed?: number;
 	} | null;
-	if (!current?.id) throw kitError(404, 'Sesi tidak ditemukan');
+	if (!current?.id) throw new DomainError(404, 'Sesi tidak ditemukan');
 	if (current.kiosk_managed === 1)
-		throw kitError(409, 'Tutup shift ini dari mode operasional kios.');
+		throw new DomainError(409, 'Tutup shift ini dari mode operasional kios.');
 	const waktuBukaMs = Date.parse(String(current.waktu_buka ?? ''));
 	if (!Number.isFinite(waktuBukaMs) || waktuTutupMs < waktuBukaMs) {
-		throw kitError(400, 'Waktu tutup tidak boleh mendahului waktu buka');
+		throw new DomainError(400, 'Waktu tutup tidak boleh mendahului waktu buka');
 	}
 	if (Number(current.is_active) !== 1) {
 		if (current.waktu_tutup === waktuTutup) return { ok: true, duplicate: true };
-		throw kitError(409, 'Sesi sudah ditutup dengan waktu yang berbeda');
+		throw new DomainError(409, 'Sesi sudah ditutup dengan waktu yang berbeda');
 	}
 	if (current.waktu_tutup != null) {
-		throw kitError(409, 'Data sesi aktif tidak konsisten; penutupan ditolak');
+		throw new DomainError(409, 'Data sesi aktif tidak konsisten; penutupan ditolak');
 	}
 
 	const now = new Date().toISOString();
@@ -233,11 +247,11 @@ export async function updateSesiTokoRow(
 			)
 			.bind(branch, id)
 			.first()) as { is_active?: number | null; waktu_tutup?: string | null } | null;
-		if (!latest) throw kitError(404, 'Sesi tidak ditemukan');
+		if (!latest) throw new DomainError(404, 'Sesi tidak ditemukan');
 		if (Number(latest.is_active) !== 1 && latest.waktu_tutup === waktuTutup) {
 			return { ok: true, duplicate: true };
 		}
-		throw kitError(409, 'Sesi berubah atau sudah ditutup. Muat ulang sebelum mencoba lagi.');
+		throw new DomainError(409, 'Sesi berubah atau sudah ditutup. Muat ulang sebelum mencoba lagi.');
 	}
 
 	await publish(platform, branch, 'sesi_toko', 'update', { id });

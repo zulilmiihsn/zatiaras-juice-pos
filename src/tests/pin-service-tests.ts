@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { branchContext } from '../lib/server/branchResolver';
+import { DomainError } from '../lib/server/domainError';
 import { hashPin } from '../lib/server/pinHash';
 import { changePinForBranch, verifyPinForBranch } from '../lib/server/services/pinService';
 import { createAuthSession, deleteAuthSession, getAuthSession } from '../lib/server/sessionStore';
@@ -163,8 +164,7 @@ async function seedPengaturan(
 		await assert.rejects(
 			changePinForBranch(platform as never, branch, sessionFor('pemilik', 's6'), '8765', '9753'),
 			(err: unknown) =>
-				(err as { status?: number }).status === 400 &&
-				(err as { body?: { message?: string } }).body?.message === 'PIN lama salah'
+				err instanceof DomainError && err.status === 400 && err.message === 'PIN lama salah'
 		);
 	} finally {
 		await close();
@@ -180,8 +180,7 @@ async function seedPengaturan(
 		await assert.rejects(
 			changePinForBranch(platform as never, branch, sessionFor('pemilik', 's7'), '5678', '5678'),
 			(err: unknown) =>
-				(err as { status?: number }).status === 400 &&
-				(err as { body?: { message?: string } }).body?.message === 'PIN baru harus berbeda'
+				err instanceof DomainError && err.status === 400 && err.message === 'PIN baru harus berbeda'
 		);
 	} finally {
 		await close();
@@ -361,6 +360,22 @@ async function seedPengaturan(
 		const wrong = await verifyPinForBranch(platform, branch, await reload(), '9999', 'laporan');
 		assert.equal(wrong.ok, false);
 		if (!wrong.ok) assert.equal(wrong.status, 403);
+		const wrongRouteRes = await VERIFY_PIN({
+			platform,
+			locals: { authSession: await reload() },
+			request: new Request('http://localhost/api/pin/verify', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ pin: '9999', page: 'laporan' })
+			})
+		} as never);
+		assert.equal(wrongRouteRes.status, 403);
+		assert.deepEqual(await wrongRouteRes.json(), {
+			success: false,
+			ok: false,
+			code: 'FORBIDDEN',
+			message: 'PIN salah'
+		});
 		assert.equal((await reload()).unlockExpiresAt, verifiedAt + 60_000);
 		mock.timers.tick(1);
 		assert.deepEqual(await (await status(await reload())).json(), {

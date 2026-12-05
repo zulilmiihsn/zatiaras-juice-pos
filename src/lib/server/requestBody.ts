@@ -5,17 +5,24 @@
  * sesuai tier kontraknya.
  */
 
+import { DomainError } from './domainError';
+
 /** Cukup untuk checkout 100 item bertoken harga dan riwayat chat AI; jauh di bawah batas Cloudflare. */
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 
-export class RequestBodyError extends Error {
+export class RequestBodyError extends DomainError {
+	override readonly status: 400 | 413;
+	override readonly code: 'INVALID_JSON' | 'PAYLOAD_TOO_LARGE' | 'VALIDATION_ERROR';
+
 	constructor(
-		readonly status: 400 | 413,
-		readonly code: 'INVALID_JSON' | 'PAYLOAD_TOO_LARGE' | 'VALIDATION_ERROR',
+		status: 400 | 413,
+		code: 'INVALID_JSON' | 'PAYLOAD_TOO_LARGE' | 'VALIDATION_ERROR',
 		message: string
 	) {
-		super(message);
+		super(status, message, { code });
 		this.name = 'RequestBodyError';
+		this.status = status;
+		this.code = code;
 	}
 }
 

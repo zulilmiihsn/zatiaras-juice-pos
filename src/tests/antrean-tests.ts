@@ -18,7 +18,7 @@ import { filterQueueOrders } from '../lib/utils/orderQueueLocal';
 import { signPosPricingToken } from '../lib/server/posPricingToken';
 import { decodeReceiptSnapshot } from '../lib/utils/receiptSnapshot';
 import { voidTransaksiKasir } from '../lib/server/services/transaksiKasirService';
-import { previewArchive, runArchive } from '../lib/server/archiveUseCase';
+import { previewArchive, runArchive } from '../lib/server/archive/archiveUseCase';
 import { createTestD1 } from './helpers/testD1';
 
 const { db, close } = await createTestD1();
@@ -145,7 +145,7 @@ async function seedQueueRow(input: {
 }
 
 try {
-	// Q01: kolom migrasi aditif tersedia dan legacy nullable.
+	// Kolom migrasi aditif tersedia dan legacy nullable.
 	const bukuKasCols = (
 		(await db.prepare('PRAGMA table_info(buku_kas);').all()) as unknown as {
 			results: Array<{ name: string }>;
@@ -170,7 +170,7 @@ try {
 		'buku_kas harus punya index preparation'
 	);
 
-	// Q02: statement checkout menulis pending dalam batch yang sama.
+	// Statement checkout menulis pending dalam batch yang sama.
 	const statements = buildCheckoutStatements({
 		db,
 		branch: 'samarinda',
@@ -231,7 +231,7 @@ try {
 	});
 	assert.ok(statements.length >= 1, 'checkout harus menghasilkan statement header');
 
-	// Q02 lanjutan: checkout kasir end-to-end langsung membuat kartu Diproses.
+	// Checkout kasir end-to-end langsung membuat kartu Diproses.
 	await db.batch([
 		db.prepare(
 			`INSERT INTO produk (id, cabang_id, nama, harga, stok, lacak_stok, lacak_bahan, is_active)
@@ -344,7 +344,7 @@ try {
 		1
 	);
 
-	// Q04b: nomor antrean harian: transaksi pertama = 1, retry memakai nomor sama.
+	// Nomor antrean harian: transaksi pertama = 1, retry memakai nomor sama.
 	assert.equal(checkoutResult.data.nomor_harian, 1);
 	assert.equal(retryResult.data.nomor_harian, 1);
 	assert.equal(retryResult.data.tanggal_nomor, checkoutResult.data.tanggal_nomor);
@@ -357,7 +357,7 @@ try {
 	assert.equal(storedNomor?.nomor_harian, 1);
 	assert.equal(storedNomor?.tanggal_nomor, checkoutResult.data.tanggal_nomor);
 
-	// Q04c: 10 checkout paralel mendapat nomor unik berurutan (alokasi atomik).
+	// 10 checkout paralel mendapat nomor unik berurutan (alokasi atomik).
 	const parallelResults = await Promise.all(
 		Array.from({ length: 10 }, (_, index) =>
 			executeCheckout({
@@ -380,7 +380,7 @@ try {
 		[2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
 	);
 
-	// Q04-text: long item options are truncated once, so receipt snapshot and detail row stay identical
+	// Long item options are truncated once, so receipt snapshot and detail row stay identical
 	// (restore validation requires exact equality between them).
 	const longSource = {
 		product_id: 'antrean-produk',
@@ -422,7 +422,7 @@ try {
 	assert.equal(longReceiptItem?.es, longDetail?.es);
 	assert.equal(longReceiptItem?.catatan, longDetail?.catatan);
 
-	// F18: item custom (tanpa product_id) boleh dibuat kasir, admin, dan pemilik.
+	// Item custom (tanpa product_id) boleh dibuat kasir, admin, dan pemilik.
 	const customItem = { nama_kustom: 'Item Custom', custom_price: 5000, jumlah: 1 };
 	for (const role of ['kasir', 'admin', 'pemilik'] as const) {
 		const quote = await buildPosQuote(
@@ -434,7 +434,7 @@ try {
 		assert.ok(quote, `item custom ${role}`);
 	}
 
-	// Q04d: counter terisolasi per cabang: cabang lain mulai dari 1 di tanggal sama.
+	// Counter terisolasi per cabang: cabang lain mulai dari 1 di tanggal sama.
 	await db.batch([
 		db.prepare(
 			`INSERT INTO produk (id, cabang_id, nama, harga, stok, lacak_stok, lacak_bahan, is_active)
@@ -476,7 +476,7 @@ try {
 	assert.equal(balikpapanResult.data.nomor_harian, 1);
 	assert.equal(balikpapanResult.data.tanggal_nomor, checkoutResult.data.tanggal_nomor);
 
-	// Q05: daftar, urutan, snapshot, pagination, dan isolasi cabang.
+	// Daftar, urutan, snapshot, pagination, dan isolasi cabang.
 	await seedQueueRow({
 		bukuKasId: 'bk-old',
 		transactionId: 'trx-old',
@@ -584,7 +584,7 @@ try {
 		'pagination tidak boleh ganda'
 	);
 
-	// Q06: Selesai idempotent, Buka kembali ke Diproses, dan stale revision ditolak.
+	// Selesai idempotent, Buka kembali ke Diproses, dan stale revision ditolak.
 	const doneOnce = await transitionOrderPreparation(
 		db,
 		samarinda,
@@ -610,7 +610,7 @@ try {
 	assert.equal(reopened.preparation_state, 'processing');
 	assert.equal(reopened.preparation_revision, 2);
 
-	// Q06b: Diproses = `pending` + preparation_started_at, tanpa nilai state baru di DB.
+	// Diproses = `pending` + preparation_started_at, tanpa nilai state baru di DB.
 	await seedQueueRow({
 		bukuKasId: 'bk-proses-0007',
 		transactionId: 'trx-proses-0007',
@@ -773,7 +773,7 @@ try {
 		await db.prepare('DROP TRIGGER IF EXISTS delete_queue_row_during_transition').run();
 	}
 
-	// Q07: route auth/role/cabang/body.
+	// Route auth/role/cabang/body.
 	for (const role of ['tamu']) {
 		for (const requestedBranch of ['samarinda', 'balikpapan']) {
 			const denied = apiEvent(
@@ -913,7 +913,7 @@ try {
 	assert.equal(unmodifiedCrossTenant?.preparation_state, 'pending');
 	assert.equal(unmodifiedCrossTenant?.preparation_revision, 0);
 
-	// Q09: void menghapus kartu pending/done.
+	// Void menghapus kartu pending/done.
 	await seedQueueRow({
 		bukuKasId: 'bk-void',
 		transactionId: 'trx-void-1',
@@ -941,7 +941,7 @@ try {
 		404
 	);
 
-	// Q10: arsip menolak pending dalam cutoff dan preview menandai blocker.
+	// Arsip menolak pending dalam cutoff dan preview menandai blocker.
 	await seedQueueRow({
 		bukuKasId: 'bk-arsip-pending',
 		transactionId: 'trx-arsip-pending',
@@ -972,7 +972,7 @@ try {
 		1
 	);
 
-	// Q10b: saring antrean berdasarkan nama atau nomor (murni, tanpa IO).
+	// Saring antrean berdasarkan nama atau nomor (murni, tanpa IO).
 	const sampleCards = [
 		{
 			idempotency_key: 'k-1',
@@ -1054,7 +1054,7 @@ try {
 	assert.deepEqual(filterQueueOrders(sampleCards, '142 ilham'), []);
 	assert.deepEqual(filterQueueOrders(sampleCards, '007 budi'), []);
 
-	// Q05b: Selesai dibatasi 7 hari; Masuk/Diproses tanpa batas tanggal.
+	// Selesai dibatasi 7 hari; Masuk/Diproses tanpa batas tanggal.
 	const dayMs = 24 * 60 * 60 * 1000;
 	await seedQueueRow({
 		bukuKasId: 'bk-done-sepekan',
@@ -1101,7 +1101,7 @@ try {
 		'pending lawas wajib tetap tampil'
 	);
 
-	// Q10c: deteksi capability jujur — semua true di skema penuh, false per artefak hilang.
+	// Deteksi capability jujur — semua true di skema penuh, false per artefak hilang.
 	const capsPenuh = await getCheckoutCapabilities(db, samarinda);
 	assert.deepEqual(capsPenuh, {
 		stockTrackingAvailable: true,
@@ -1206,7 +1206,7 @@ try {
 			/idempotency/.test(error.message)
 	);
 
-	// Q11: tanpa skema 0036, checkout gagal tertutup 503 dengan pesan jelas.
+	// Tanpa skema 0036, checkout gagal tertutup 503 dengan pesan jelas.
 	assert.equal((await getCheckoutCapabilities(db, samarinda)).nomorHarianAvailable, true);
 	await db.batch([
 		db.prepare('DROP TRIGGER IF EXISTS trg_buku_kas_nomor_pair_guard'),

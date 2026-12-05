@@ -1,6 +1,11 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
-import { parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import {
+	apiKitError,
+	httpErrorFromDomain,
+	parseBody,
+	type WriteBody
+} from '$lib/server/resourceRouteHelpers';
 import {
 	getHppSettingsForBranch,
 	upsertHppSettingsForBranch,
@@ -18,8 +23,12 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
 
-	const rows = await getHppSettingsForBranch(platform, branch);
-	return json(rows);
+	try {
+		const rows = await getHppSettingsForBranch(platform, branch);
+		return json(rows);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const PUT: RequestHandler = async ({ request, platform, locals }) => {
@@ -28,11 +37,15 @@ export const PUT: RequestHandler = async ({ request, platform, locals }) => {
 	requireAnyRole(session.role, ['pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
+	if (!body?.payload) throw apiKitError(400, 'Payload tidak valid');
 
 	const input = (Array.isArray(body.payload) ? body.payload[0] : body.payload) as HppSettingsInput;
-	const result = await upsertHppSettingsForBranch(platform, branch, session, input);
-	return json(result);
+	try {
+		const result = await upsertHppSettingsForBranch(platform, branch, session, input);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const POST: RequestHandler = PUT;

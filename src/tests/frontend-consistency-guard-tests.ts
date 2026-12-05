@@ -4,7 +4,7 @@ import { computeMetrics } from '../../scripts/frontend-consistency.mjs';
 /**
  * Ratchet konsistensi frontend. Angka di bawah adalah baseline hasil
  * `node scripts/frontend-consistency.mjs`, bukan target longgar: tiap kartu di
- * docs/FRONTEND-CONSISTENCY.md menurunkan ceiling miliknya di commit yang sama.
+ * docs/archive/FRONTEND-CONSISTENCY.md menurunkan ceiling miliknya di commit yang sama.
  * Menaikkan ceiling wajib disertai alasan di pesan commit.
  */
 const CEILINGS: Record<string, number> = {
@@ -22,12 +22,12 @@ const CEILINGS: Record<string, number> = {
 	overlayFiles: 0,
 	inlineToast: 0,
 	roleButton: 0,
-	duplicatedLongClassGroups: 24,
+	duplicatedLongClassGroups: 0,
 	brandHexClass: 0,
 	canvasHex: 0,
 	neutralNonSlate: 0,
 	roleLiteralUI: 0,
-	e2eWaitForTimeout: 14
+	e2eWaitForTimeout: 0
 };
 
 const { metrics, details, parseFailures } = computeMetrics();

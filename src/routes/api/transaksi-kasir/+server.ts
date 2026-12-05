@@ -1,7 +1,12 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { decodeDataCursor, parseDataLimit } from '$lib/server/dataPagination';
-import { parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import {
+	apiKitError,
+	httpErrorFromDomain,
+	parseBody,
+	type WriteBody
+} from '$lib/server/resourceRouteHelpers';
 import { requirePageAccessForBranch } from '$lib/server/pageAccess';
 import {
 	listTransaksiKasirForBranch,
@@ -34,15 +39,19 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		await requirePageAccessForBranch(platform, branch, locals.authSession!, 'beranda');
 	}
 
-	const result = await listTransaksiKasirForBranch(
-		platform,
-		branch,
-		filter,
-		limit,
-		cursor,
-		cursorPagination
-	);
-	return json(result.isPage ? result.page : result.rows);
+	try {
+		const result = await listTransaksiKasirForBranch(
+			platform,
+			branch,
+			filter,
+			limit,
+			cursor,
+			cursorPagination
+		);
+		return json(result.isPage ? result.page : result.rows);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -51,10 +60,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
+	if (!body?.payload) throw apiKitError(400, 'Payload tidak valid');
 
 	// Blokir: transaksi POS harus lewat /api/pos/transaction (yang juga maintain agregat harian).
-	throw kitError(409, 'Transaksi POS harus lewat /api/pos/transaction');
+	throw apiKitError(409, 'Transaksi POS harus lewat /api/pos/transaction');
 };
 
 export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
@@ -63,8 +72,12 @@ export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
 	requireAnyRole(session.role, ['pemilik']);
 
 	const transactionId = url.searchParams.get('transaction_id');
-	if (!transactionId) throw kitError(400, 'transaction_id diperlukan');
+	if (!transactionId) throw apiKitError(400, 'transaction_id diperlukan');
 
-	const result = await voidTransaksiKasirForBranch(platform, branch, session, transactionId);
-	return json(result);
+	try {
+		const result = await voidTransaksiKasirForBranch(platform, branch, session, transactionId);
+		return json(result);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
 };

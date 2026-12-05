@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import LowStockAlertBanner from '$lib/components/shared/LowStockAlertBanner.svelte';
-	import ToastNotification from '$lib/components/shared/ToastNotification.svelte';
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
 	import ProductGrid from '$lib/components/pos/ProductGrid.svelte';
 	import CustomItemModal from '$lib/components/pos/CustomItemModal.svelte';
@@ -41,8 +40,9 @@
 						<input
 							class="w-full rounded-full border border-white/80 bg-white/95 py-2.5 pr-4 pl-11 text-sm text-slate-900 shadow-md backdrop-blur-md transition-all duration-200 outline-none placeholder:text-slate-400 focus:border-pink-500 focus:ring-4 focus:ring-pink-500/20 md:text-base"
 							type="text"
+							aria-label="Cari menu jus buah atau tambahan"
 							placeholder="Cari menu jus buah, topping..."
-							bind:value={s.search}
+							value={s.search}
 							autocomplete="off"
 							oninput={(e) => s.handleSearchInput((e.target as HTMLInputElement).value)}
 						/>
@@ -76,9 +76,9 @@
 					onclick={s.handleSelectCategoryAll}>Semua</button
 				>
 				{#if (s.categories ?? []).length === 0 && s.pos.isLoadingProducts}
-					{#each Array(4) as _, i}
+					{#each Array(4) as _, i (i)}
 						<div
-							class="h-[44px] min-w-[96px] shrink-0 animate-pulse rounded-full bg-white/80"
+							class="pos-skeleton-pulse h-[44px] min-w-[96px] shrink-0 rounded-full bg-white/80"
 						></div>
 					{/each}
 				{:else if (s.categories ?? []).length === 0}
@@ -140,13 +140,6 @@
 
 		<PosCartSheet {s} />
 
-		<ToastNotification
-			bind:show={s.showToast}
-			message={s.toastMessage}
-			type={s.toastType}
-			position="top"
-		/>
-
 		<PosProductSheet {s} />
 	</main>
 
@@ -157,15 +150,14 @@
 		totalItems={s.totalItems}
 		totalHarga={s.totalHarga}
 		onOpenCart={s.openCartModal}
-		onClearCart={s.clearCart}
 	/>
 </div>
 
 <style>
-	.animate-pulse {
-		animation: pulse 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+	.pos-skeleton-pulse {
+		animation: pos-skeleton-pulse 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 	}
-	@keyframes pulse {
+	@keyframes pos-skeleton-pulse {
 		0%,
 		100% {
 			opacity: 1;

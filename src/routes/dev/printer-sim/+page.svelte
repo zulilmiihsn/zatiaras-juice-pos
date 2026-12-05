@@ -465,7 +465,12 @@
 					</label>
 				{/each}
 				{#if method === 'intent'}
-					<select class="mt-1 w-full rounded border p-1" bind:value={androidApp} disabled={busy}>
+					<select
+						aria-label="Aplikasi Android"
+						class="mt-1 w-full rounded border p-1"
+						bind:value={androidApp}
+						disabled={busy}
+					>
 						<option value="rawbt">RawBT</option>
 						<option value="print-intent">print-intent</option>
 					</select>
@@ -624,6 +629,7 @@
 			</div>
 
 			<button
+				type="button"
 				class="w-full rounded-lg bg-pink-600 py-2 font-bold text-white disabled:opacity-50"
 				onclick={print}
 				disabled={busy || !data}
@@ -646,13 +652,16 @@
 				<label class="flex items-center gap-1"
 					><input type="checkbox" bind:checked={showDiff} /> Tandai beda</label
 				>
-				<button class="rounded border px-2 py-1" onclick={tear} disabled={live.visibleRows === 0}
-					>Sobek kertas</button
+				<button
+					type="button"
+					class="rounded border px-2 py-1"
+					onclick={tear}
+					disabled={live.visibleRows === 0}>Sobek kertas</button
 				>
 			</div>
 			<div
 				bind:this={paperScroll}
-				class="flex max-h-[65vh] w-full flex-col items-center overflow-auto pt-4"
+				class="flex max-h-[65dvh] w-full flex-col items-center overflow-auto pt-4"
 			>
 				<!-- Spacer keeps the paper on the printer without hiding its top when it overflows. -->
 				<div class="flex-1"></div>
@@ -807,12 +816,14 @@
 			{/if}
 			{#each chooser.names as name, i (name)}
 				<button
+					type="button"
 					class="mb-1 block w-full rounded border p-2 text-left hover:bg-slate-50"
 					onclick={() => pick(i)}>{name}</button
 				>
 			{/each}
 			<div class="mt-2 text-right">
 				<button
+					type="button"
 					class="rounded px-3 py-1 text-slate-600 hover:bg-slate-100"
 					onclick={() => pick(null)}>Batal</button
 				>

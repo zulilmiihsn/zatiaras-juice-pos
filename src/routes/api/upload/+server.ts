@@ -21,12 +21,18 @@ export async function GET({ url, platform }) {
 	const key = url.searchParams.get('key');
 	const bucket = platform?.env?.STORAGE;
 	if (!isPublicProductImageKey(key) || !bucket) {
-		return json({ error: 'Not found' }, { status: 404 });
+		return json(
+			{ success: false, code: 'NOT_FOUND', message: 'Gambar tidak ditemukan' },
+			{ status: 404 }
+		);
 	}
 
 	const object = await bucket.get(key);
 	if (!object) {
-		return json({ error: 'Not found' }, { status: 404 });
+		return json(
+			{ success: false, code: 'NOT_FOUND', message: 'Gambar tidak ditemukan' },
+			{ status: 404 }
+		);
 	}
 
 	return new Response(object.body as unknown as ReadableStream, {
@@ -48,26 +54,54 @@ export async function POST({ request, platform, locals }) {
 		const file = formData.get('file');
 
 		if (!(file instanceof File)) {
-			return json({ error: 'No file provided' }, { status: 400 });
+			return json(
+				{ success: false, code: 'VALIDATION_ERROR', message: 'File gambar wajib disertakan' },
+				{ status: 400 }
+			);
 		}
 
 		if (!isAllowedProductImageMime(file.type)) {
-			return json({ error: 'Invalid file type. Allowed: jpg, png, webp' }, { status: 400 });
+			return json(
+				{
+					success: false,
+					code: 'VALIDATION_ERROR',
+					message: 'Tipe file tidak valid. Hanya diperbolehkan: jpg, png, webp'
+				},
+				{ status: 400 }
+			);
 		}
 
 		if (file.size > PRODUCT_IMAGE_MAX_BYTES) {
-			return json({ error: 'File too large. Max 5MB.' }, { status: 400 });
+			return json(
+				{
+					success: false,
+					code: 'PAYLOAD_TOO_LARGE',
+					message: 'Ukuran file terlalu besar. Maksimal 5MB.'
+				},
+				{ status: 413 }
+			);
 		}
 
 		const bucket = platform?.env?.STORAGE;
 		if (!bucket) {
-			return json({ error: 'Storage unavailable' }, { status: 503 });
+			return json(
+				{
+					success: false,
+					code: 'SERVICE_UNAVAILABLE',
+					message: 'Layanan penyimpanan tidak tersedia'
+				},
+				{ status: 503 }
+			);
 		}
 
 		const buffer = await file.arrayBuffer();
 		if (!hasProductImageSignature(buffer, file.type)) {
 			return json(
-				{ error: 'Isi file tidak valid (signature gambar tidak cocok)' },
+				{
+					success: false,
+					code: 'VALIDATION_ERROR',
+					message: 'Isi file tidak valid (signature gambar tidak cocok)'
+				},
 				{ status: 400 }
 			);
 		}
@@ -85,7 +119,10 @@ export async function POST({ request, platform, locals }) {
 	} catch (err) {
 		if (err instanceof RequestBodyError) return bodyErrorResponse(err);
 		console.error('[upload] Error:', err);
-		return json({ error: 'Upload failed' }, { status: 500 });
+		return json(
+			{ success: false, code: 'SERVER_ERROR', message: 'Gagal mengunggah gambar' },
+			{ status: 500 }
+		);
 	}
 }
 
@@ -99,21 +136,35 @@ export async function DELETE({ request, platform, locals }) {
 		const { key } = ((await readJsonBody(request)) ?? {}) as { key?: unknown };
 
 		if (!isPublicProductImageKey(key)) {
-			return json({ error: 'Invalid product image key' }, { status: 400 });
+			return json(
+				{ success: false, code: 'VALIDATION_ERROR', message: 'Key gambar produk tidak valid' },
+				{ status: 400 }
+			);
 		}
 
 		// Isolasi cabang: Pemilik cabang A tidak boleh menghapus gambar milik cabang B atau legacy key
 		const keyBranch = extractBranchFromProductImageKey(key);
 		if (session.role !== 'admin' && (!keyBranch || keyBranch !== branch)) {
 			return json(
-				{ error: 'Forbidden: Cannot delete images from other branches' },
+				{
+					success: false,
+					code: 'BRANCH_FORBIDDEN',
+					message: 'Akses ditolak: tidak dapat menghapus gambar milik cabang lain'
+				},
 				{ status: 403 }
 			);
 		}
 
 		const bucket = platform?.env?.STORAGE;
 		if (!bucket) {
-			return json({ error: 'Storage unavailable' }, { status: 503 });
+			return json(
+				{
+					success: false,
+					code: 'SERVICE_UNAVAILABLE',
+					message: 'Layanan penyimpanan tidak tersedia'
+				},
+				{ status: 503 }
+			);
 		}
 
 		await deleteFromR2(key, bucket);
@@ -121,6 +172,9 @@ export async function DELETE({ request, platform, locals }) {
 	} catch (err) {
 		if (err instanceof RequestBodyError) return bodyErrorResponse(err);
 		console.error('[upload] Delete error:', err);
-		return json({ error: 'Delete failed' }, { status: 500 });
+		return json(
+			{ success: false, code: 'SERVER_ERROR', message: 'Gagal menghapus gambar' },
+			{ status: 500 }
+		);
 	}
 }

@@ -21,6 +21,12 @@ assert.equal(metrics.emptyCatch, 0, `empty catch ditemukan (${metrics.emptyCatch
 const ALLOWED_ROUTE_DB_IMPORTS: string[] = [];
 assert.deepEqual(metrics.routeDbImportFiles, ALLOWED_ROUTE_DB_IMPORTS);
 
+assert.deepEqual(
+	metrics.serviceRouteHelperImports,
+	[],
+	'Service tidak boleh import helper boundary HTTP'
+);
+
 // File terbesar tidak boleh melewati batas; pecah modul sebelum menambahkannya.
 const maxFile = metrics.topFiles[0];
 assert.ok(
@@ -28,7 +34,13 @@ assert.ok(
 	`hotspot ${maxFile.file} (${maxFile.lines} baris) melebihi cap 1250 — pecah dulu`
 );
 
+const maxProdFile = metrics.topProdFiles[0];
+assert.ok(
+	maxProdFile.lines <= 700,
+	`hotspot produksi ${maxProdFile.file} (${maxProdFile.lines} baris) melebihi cap 700 — pecah dulu`
+);
+
 console.log(
-	`maintainability-guard-tests: ${metrics.srcFiles} file, any=${metrics.anyCount}, emptyCatch=${metrics.emptyCatch}, routeDb=${metrics.routeDbImportCount}, max=${maxFile.file}:${maxFile.lines}`
+	`maintainability-guard-tests: ${metrics.srcFiles} file, any=${metrics.anyCount}, emptyCatch=${metrics.emptyCatch}, routeDb=${metrics.routeDbImportCount}, max=${maxFile.file}:${maxFile.lines}, maxProd=${maxProdFile.file}:${maxProdFile.lines}`
 );
 process.exit(0);

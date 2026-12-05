@@ -66,10 +66,7 @@ assert.equal(convertToBaseUnit(2, 'sachet', 'pack', 20), 0.1);
 		assert.equal(created.payload.stok_saat_ini, 500);
 	}
 	const edited = buildBahanPayload({ ...emptyBahanForm(), nama: 'Gula', stok_saat_ini: '9' }, true);
-	assert.ok(
-		edited.ok && !('stok_saat_ini' in edited.payload),
-		'Edit tidak mengirim saldo (AUD-009)'
-	);
+	assert.ok(edited.ok && !('stok_saat_ini' in edited.payload), 'Edit tidak mengirim saldo');
 	assert.deepEqual(buildBahanPayload(emptyBahanForm(), false), {
 		ok: false,
 		error: 'Nama bahan wajib diisi'

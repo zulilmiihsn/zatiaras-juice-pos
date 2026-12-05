@@ -76,6 +76,7 @@
 
 <output
 	data-total={totalHarga}
+	data-qty={bayar.totalQty}
 	data-online-can-pay={onlineCanPay}
 	data-offline-method={bayar.paymentMethod}
 	data-offline-can-pay={bayar.canPay}

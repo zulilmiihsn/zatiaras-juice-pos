@@ -5,7 +5,8 @@ import {
 	getPendingDedupeKey,
 	getRetryDelayMs,
 	isPendingReady,
-	normalizePendingTransaction
+	normalizePendingTransaction,
+	selectSyncablePendings
 } from '../lib/utils/offlineQueue';
 import {
 	isOfflinePosPath,
@@ -70,6 +71,17 @@ assert.equal(classifySyncFailure(503), 'server');
 assert.equal(classifySyncFailure(), 'network');
 
 assert.equal(isPendingReady(normalized, now), true);
+const quotaDeferred = normalizePendingTransaction(
+	{
+		type: 'pos_transaction',
+		next_attempt_at: now + 3_000,
+		request: { idempotency_key: 'quota-deferred-12345678' }
+	},
+	{ now, branch: 'samarinda' }
+);
+assert.equal(quotaDeferred.next_attempt_at, now + 3_000);
+assert.equal(isPendingReady(quotaDeferred, now + 500), false);
+assert.equal(isPendingReady(quotaDeferred, now + 3_000), true);
 assert.equal(
 	isPendingReady(
 		{ ...normalized, status: 'failed', failure_kind: 'auth', next_attempt_at: 0 },
@@ -105,6 +117,8 @@ const exportPayload = buildPendingTransactionExport(
 			request: {
 				idempotency_key: 'checkout-12345678',
 				quote_token: 'signed-price-token',
+				origin_device_token: 'device-bearer-must-not-export',
+				device_token: 'device-token-must-not-export',
 				password: 'must-not-export',
 				csrfToken: 'must-not-export',
 				headers: {
@@ -122,6 +136,8 @@ assert.equal(exportPayload.version, 1);
 assert.equal(exportPayload.exported_at, '2026-06-19T00:00:00.000Z');
 const exportedRequest = exportPayload.transactions[0].request as Record<string, unknown>;
 assert.equal(exportedRequest.quote_token, 'signed-price-token');
+assert.equal('origin_device_token' in exportedRequest, false);
+assert.equal('device_token' in exportedRequest, false);
 assert.equal('password' in exportedRequest, false);
 assert.equal('csrfToken' in exportedRequest, false);
 const exportedHeaders = exportedRequest.headers as Record<string, unknown>;
@@ -279,6 +295,14 @@ assert.deepEqual(
 			.total_amount,
 		1
 	);
+
+	// Mixed-case branch must normalize to lowercase so selectSyncablePendings never stalls items.
+	const mixedBranch = normalizePendingTransaction(
+		{ branch: '  Samarinda ', type: 'pos_transaction', request: { total: 10_000 } },
+		{ now }
+	);
+	assert.equal(mixedBranch.branch, 'samarinda');
+	assert.equal(selectSyncablePendings([mixedBranch], { activeBranch: 'Samarinda' }).length, 1);
 }
 
 console.log('offline-pos-tests: all assertions passed');

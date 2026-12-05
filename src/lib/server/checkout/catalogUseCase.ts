@@ -8,8 +8,8 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { getD1Database, type BranchContext } from '../branchResolver';
 import { getPosPricingKeyId, signPosPricingToken } from '../posPricingToken';
-import { loadStockPolicy } from '../stockPolicy';
-import { signStockPolicyEpoch } from '../stockPolicyEpoch';
+import { loadStockPolicy } from '../stock/stockPolicy';
+import { signStockPolicyEpoch } from '../stock/stockPolicyEpoch';
 import { MS_PER_DAY } from '$lib/constants/time';
 
 const CATALOG_TOKEN_TTL_MS = MS_PER_DAY;
@@ -161,7 +161,7 @@ export async function buildPosCatalog(
 		}))
 	);
 	const policy = await loadStockPolicy(db, branch);
-	let epochToken = '';
+	let epochToken: string;
 	try {
 		epochToken = await signStockPolicyEpoch(platform?.env, {
 			branch,
@@ -235,10 +235,5 @@ export function buildPosCatalogForBranch(
 	branch: BranchContext,
 	channel: 'pos' | 'kiosk' = 'pos'
 ) {
-	return buildPosCatalog(
-		getD1Database(platform?.env as Record<string, unknown> | undefined, branch),
-		branch,
-		platform,
-		channel
-	);
+	return buildPosCatalog(getD1Database(platform?.env, branch), branch, platform, channel);
 }

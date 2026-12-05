@@ -1,12 +1,16 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { bodyErrorResponse, readJsonBody, RequestBodyError } from '$lib/server/requestBody';
 import { dev } from '$app/environment';
-import { parseKioskSession, openKioskSession, readKioskSession } from '$lib/server/kioskSession';
-import { enrollVerifiedKioskDevice } from '$lib/server/enrollCashierDevice';
+import {
+	parseKioskSession,
+	openKioskSession,
+	readKioskSession
+} from '$lib/server/kiosk/kioskSession';
+import { enrollVerifiedKioskDevice } from '$lib/server/kiosk/enrollCashierDevice';
 import {
 	kioskPilotEnvironment,
 	shouldRouteCentralLoginToKiosk
-} from '$lib/server/kioskLoginPolicy';
+} from '$lib/server/kiosk/kioskLoginPolicy';
 import { attemptLogin } from '$lib/server/services/authService';
 import { newCsrfToken, setCsrfCookie } from '$lib/server/csrfPolicy';
 import { SESSION_COOKIE, sessionCookieOptions } from '$lib/server/sessionStore';
@@ -62,24 +66,33 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 		Boolean(result.sessionId) &&
 		(stagingRequested || (await shouldRouteCentralLoginToKiosk(platform, result.body.user)));
 	if (result.headers?.['x-kiosk-login'] === 'd1-daily-limit' || kioskRequested) {
-		const session = await openKioskSession(platform, cookies, body);
-		const scope = parseKioskSession(session?.id);
-		const kiosk = kioskRequested && scope ? await readKioskSession(platform, cookies, scope) : null;
-		if (
-			session &&
-			(!kioskRequested ||
-				kiosk?.shiftStatus.state === 'closed' ||
-				kiosk?.shiftStatus.state === 'open')
-		) {
-			cookies.set(
-				SESSION_COOKIE,
-				session.id,
-				sessionCookieOptions(!dev, session.expiresAt - Date.now())
-			);
-			setCsrfCookie(cookies, newCsrfToken(), !dev);
-			return Response.json(
-				{ success: true, scope: 'operasional' },
-				{ headers: { 'Cache-Control': 'no-store' } }
+		try {
+			const session = await openKioskSession(platform, cookies, body);
+			const scope = parseKioskSession(session?.id);
+			const kiosk =
+				kioskRequested && scope ? await readKioskSession(platform, cookies, scope) : null;
+			if (
+				session &&
+				(!kioskRequested ||
+					kiosk?.shiftStatus.state === 'closed' ||
+					kiosk?.shiftStatus.state === 'open')
+			) {
+				cookies.set(
+					SESSION_COOKIE,
+					session.id,
+					sessionCookieOptions(!dev, session.expiresAt - Date.now())
+				);
+				setCsrfCookie(cookies, newCsrfToken(), !dev);
+				return Response.json(
+					{ success: true, scope: 'operasional' },
+					{ headers: { 'Cache-Control': 'no-store' } }
+				);
+			}
+		} catch (cause) {
+			// Coordinator unavailability must not crash D1 daily-limit / kiosk fallback with 500.
+			console.warn(
+				'[kiosk] Sesi kios sementara tidak tersedia:',
+				cause instanceof Error ? cause.message : String(cause)
 			);
 		}
 	}
@@ -88,6 +101,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 		return Response.json(
 			{
 				success: false,
+				code: 'SERVICE_UNAVAILABLE',
 				message: 'Mode cadangan belum siap. Coba masuk lagi saat database tersedia.'
 			},
 			{ status: 409, headers: { 'Cache-Control': 'no-store' } }
@@ -100,8 +114,10 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 		setCsrfCookie(cookies, newCsrfToken(), !dev);
 	}
 
+	const headers = new Headers(result.headers);
+	headers.set('Content-Type', 'application/json');
 	return new Response(JSON.stringify(result.body), {
 		status: result.status,
-		headers: result.headers
+		headers
 	});
 };

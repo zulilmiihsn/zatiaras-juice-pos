@@ -131,6 +131,7 @@
 			<label class="relative inline-flex shrink-0 cursor-pointer items-center">
 				<input
 					type="checkbox"
+					aria-label="Aktifkan perhitungan pajak di laporan keuangan"
 					checked={taxState.settings.isTaxEnabled}
 					onchange={(e) => taxState.setMasterTaxEnabled(e.currentTarget.checked)}
 					class="peer sr-only"
@@ -152,6 +153,7 @@
 						</p>
 					</div>
 					<button
+						type="button"
 						onclick={() => (showAddModal = true)}
 						class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-pink-200 bg-white px-3.5 py-1.5 text-xs font-bold whitespace-nowrap text-pink-600 shadow-2xs transition-all hover:bg-pink-50 active:scale-95 md:px-4 md:py-2 md:text-sm"
 					>
@@ -162,7 +164,7 @@
 
 				<!-- Loop Kartu Pajak -->
 				<div class="flex flex-col gap-3">
-					{#each taxState.settings.taxes as tax}
+					{#each taxState.settings.taxes as tax (tax.id)}
 						<div
 							class="soft-float-card flex flex-col p-4.5 transition-all duration-200 md:p-5 {tax.isEnabled
 								? 'border-pink-200/90 bg-white ring-1 ring-pink-500/10'
@@ -217,6 +219,7 @@
 								<div class="flex shrink-0 items-center gap-2 pt-0.5">
 									{#if tax.tipe === 'custom'}
 										<button
+											type="button"
 											onclick={() => taxState.removeCustomTax(tax.id)}
 											class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 active:scale-95"
 											title="Hapus Pajak Kustom"
@@ -229,6 +232,7 @@
 									<label class="relative inline-flex cursor-pointer items-center">
 										<input
 											type="checkbox"
+											aria-label={`Aktifkan ${tax.nama}`}
 											checked={tax.isEnabled}
 											onchange={(e) => taxState.toggleTax(tax.id, e.currentTarget.checked)}
 											class="peer sr-only"
@@ -247,13 +251,16 @@
 								>
 									<!-- Input Persentase -->
 									<div class="flex items-center justify-between gap-3">
-										<span class="text-xs font-bold text-slate-700 sm:text-sm"
-											>Tarif Persentase Pajak:</span
+										<label
+											for={`tax-percent-${tax.id}`}
+											class="text-xs font-bold text-slate-700 sm:text-sm"
+											>Tarif Persentase Pajak:</label
 										>
 										<div
 											class="relative flex items-center rounded-xl border border-slate-300 bg-white shadow-2xs transition-all focus-within:border-pink-500 focus-within:ring-2 focus-within:ring-pink-500/15"
 										>
 											<input
+												id={`tax-percent-${tax.id}`}
 												type="number"
 												step="0.1"
 												min="0"
@@ -377,7 +384,7 @@
 					{#if simResult.breakdowns.length > 0}
 						<!-- Active Tax Breakdown Lines -->
 						<div class="my-0.5 flex flex-col gap-2 border-t border-slate-200/70 pt-2.5">
-							{#each simResult.breakdowns as b}
+							{#each simResult.breakdowns as b, i (`${b.nama}-${i}`)}
 								<div class="flex items-center justify-between text-xs sm:text-sm">
 									<span class="font-medium text-slate-500">↳ {b.nama} ({b.persentase}%):</span>
 									<span class="font-bold text-rose-600">- Rp {formatRupiah(b.nominalPajak)}</span>
@@ -494,12 +501,14 @@
 
 		<div class="mt-6 flex items-center justify-end gap-2">
 			<button
+				type="button"
 				onclick={() => (showAddModal = false)}
 				class="cursor-pointer rounded-full px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 active:scale-95"
 			>
 				Batal
 			</button>
 			<button
+				type="button"
 				onclick={handleAddCustomTax}
 				disabled={!newTaxName.trim()}
 				class="cursor-pointer rounded-full bg-pink-600 px-5 py-2 text-xs font-black text-white shadow-sm hover:bg-pink-700 active:scale-95 disabled:opacity-50"

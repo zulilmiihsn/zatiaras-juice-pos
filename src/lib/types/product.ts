@@ -1,12 +1,6 @@
 /**
- * 🏷️ PRODUCT TYPE DEFINITIONS
- *
- * Type definitions untuk semua entity yang berkaitan dengan produk
+ * Definisi tipe entitas produk, kategori, tambahan, bahan, dan HPP.
  */
-
-// ============================================================================
-// 🍹 PRODUCT INTERFACES
-// ============================================================================
 
 export interface Product {
 	id: string | number;

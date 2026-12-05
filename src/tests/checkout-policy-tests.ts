@@ -110,7 +110,18 @@ test('quote and transaction signal only explicit daily exhaustion from the D1 li
 			await db.prepare('DROP TRIGGER generic_failure').run();
 			await assert.rejects(async () => post(), { status: 400 });
 			await db.prepare("UPDATE rate_limits SET count=10000 WHERE cabang_id='samarinda'").run();
-			await assert.rejects(async () => post(), { status: 429 });
+			const limited = await post();
+			assert.equal(limited.status, 429);
+			const retryAfter = Number(limited.headers.get('Retry-After'));
+			assert.ok(Number.isFinite(retryAfter) && retryAfter >= 1);
+			const limitedBody = (await limited.json()) as {
+				success?: unknown;
+				code?: unknown;
+				retryAfterSeconds?: unknown;
+			};
+			assert.equal(limitedBody.success, false);
+			assert.equal(limitedBody.code, 'RATE_LIMITED');
+			assert.equal(limitedBody.retryAfterSeconds, retryAfter);
 		}
 		assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM buku_kas').first('n'), 0);
 	} finally {

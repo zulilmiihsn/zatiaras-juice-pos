@@ -1,23 +1,22 @@
-import { error as kitError, json } from '@sveltejs/kit';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { json } from '@sveltejs/kit';
+import { apiKitError, httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { requireAnyRole, requireAuthSession, requireSessionBranch } from '$lib/server/apiAuth';
 import { isOwnerRole } from '$lib/utils/roles';
 import {
 	loadBranchStockPolicy,
-	StockPolicyConflictError,
 	updateBranchStockPolicy,
 	type StockPolicyMode
-} from '$lib/server/stockPolicy';
+} from '$lib/server/stock/stockPolicy';
 import type { RequestHandler } from './$types';
 
 const BODY_FIELDS = new Set(['branch', 'expected_revision', 'mode']);
 
 function validateQuery(url: URL): void {
 	for (const key of url.searchParams.keys()) {
-		if (key !== 'branch') throw kitError(400, `Parameter ${key} tidak dikenal`);
+		if (key !== 'branch') throw apiKitError(400, `Parameter ${key} tidak dikenal`);
 	}
 	if (url.searchParams.getAll('branch').length > 1) {
-		throw kitError(400, 'Parameter branch hanya boleh dikirim satu kali');
+		throw apiKitError(400, 'Parameter branch hanya boleh dikirim satu kali');
 	}
 }
 
@@ -27,25 +26,25 @@ function parsePutBody(value: unknown): {
 	mode: StockPolicyMode;
 } {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) {
-		throw kitError(400, 'Body pengaturan stok tidak valid');
+		throw apiKitError(400, 'Body pengaturan stok tidak valid');
 	}
 	const body = value as Record<string, unknown>;
 	const keys = Object.keys(body);
 	if (keys.some((key) => !BODY_FIELDS.has(key)) || keys.length !== BODY_FIELDS.size) {
-		throw kitError(400, 'Body hanya boleh memuat branch, expected_revision, dan mode');
+		throw apiKitError(400, 'Body hanya boleh memuat branch, expected_revision, dan mode');
 	}
 	if (typeof body.branch !== 'string' || body.branch.trim() === '') {
-		throw kitError(400, 'Branch wajib diisi');
+		throw apiKitError(400, 'Branch wajib diisi');
 	}
 	if (
 		typeof body.expected_revision !== 'number' ||
 		!Number.isInteger(body.expected_revision) ||
 		body.expected_revision < 0
 	) {
-		throw kitError(400, 'expected_revision harus bilangan bulat nonnegatif');
+		throw apiKitError(400, 'expected_revision harus bilangan bulat nonnegatif');
 	}
 	if (body.mode !== 'tracked' && body.mode !== 'ignored') {
-		throw kitError(400, 'Mode stok harus tracked atau ignored');
+		throw apiKitError(400, 'Mode stok harus tracked atau ignored');
 	}
 	return {
 		branch: body.branch,
@@ -59,14 +58,18 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
 	validateQuery(url);
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
-	const policy = await loadBranchStockPolicy(platform, branch);
-	return json({
-		ok: true,
-		data: {
-			can_manage_policy: isOwnerRole(session.role),
-			...policy
-		}
-	});
+	try {
+		const policy = await loadBranchStockPolicy(platform, branch);
+		return json({
+			ok: true,
+			data: {
+				can_manage_policy: isOwnerRole(session.role),
+				...policy
+			}
+		});
+	} catch (error) {
+		httpErrorFromDomain(error);
+	}
 };
 
 export const PUT: RequestHandler = async ({ request, platform, locals }) => {
@@ -75,18 +78,15 @@ export const PUT: RequestHandler = async ({ request, platform, locals }) => {
 	const parsed = parsePutBody(await parseBody(request));
 	const branch = requireSessionBranch(locals, parsed.branch);
 
-	let result;
 	try {
-		result = await updateBranchStockPolicy(platform, branch, session, {
+		const result = await updateBranchStockPolicy(platform, branch, session, {
 			expectedRevision: parsed.expected_revision,
 			mode: parsed.mode,
 			actor: { userId: session.userId, role: session.role },
 			now: new Date().toISOString()
 		});
+		return json({ ok: true, data: result.policy });
 	} catch (error) {
-		if (error instanceof StockPolicyConflictError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
-
-	return json({ ok: true, data: result.policy });
 };

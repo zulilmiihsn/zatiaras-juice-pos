@@ -1,3 +1,4 @@
+// @ts-check
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 /**
@@ -5,15 +6,22 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
  *   send(payload: string): void;
  *   close(code?: number, reason?: string): void;
  *   serializeAttachment?(value: unknown): void;
+ *   deserializeAttachment?(): unknown;
  * }} RealtimeSocket
+ *
+ * @typedef {{
+ *   get(key: string): Promise<unknown>;
+ *   put(key: string, value: unknown): Promise<void>;
+ *   delete?(key: string | string[]): Promise<boolean | number>;
+ *   list?(options?: { prefix?: string }): Promise<Map<string, unknown>>;
+ *   getAlarm?(): Promise<number | null>;
+ *   setAlarm?(scheduledTime: number): Promise<void>;
+ * }} RealtimeStorage
  *
  * @typedef {{
  *   acceptWebSocket(socket: RealtimeSocket): void;
  *   getWebSockets(): RealtimeSocket[];
- *   storage: {
- *     get(key: string): Promise<unknown>;
- *     put(key: string, value: unknown, options?: { expirationTtl?: number }): Promise<void>;
- *   };
+ *   storage: RealtimeStorage;
  * }} RealtimeContext
  */
 
@@ -83,7 +91,7 @@ export class RealtimeDurableObject {
 		const url = new URL(request.url);
 
 		if (request.method === 'GET' && url.pathname.endsWith('/connect')) {
-			if (request.headers.get('Upgrade') !== 'websocket') {
+			if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
 				return jsonResponse({ error: 'Expected WebSocket upgrade' }, { status: 426 });
 			}
 
@@ -95,8 +103,14 @@ export class RealtimeDurableObject {
 			const client = pair[0];
 			const server = pair[1];
 			this.ctx.acceptWebSocket(server);
+			const sessionId = (request.headers.get('x-realtime-session-id') || '').trim() || undefined;
+			const parsedExpiresAt = Number(request.headers.get('x-realtime-expires-at') || '');
+			const expiresAt =
+				Number.isFinite(parsedExpiresAt) && parsedExpiresAt > 0 ? parsedExpiresAt : undefined;
 			server.serializeAttachment?.({
-				connectedAt: new Date().toISOString()
+				connectedAt: new Date().toISOString(),
+				...(sessionId ? { sessionId } : {}),
+				...(expiresAt ? { expiresAt } : {})
 			});
 
 			return new Response(
@@ -108,6 +122,33 @@ export class RealtimeDurableObject {
 			);
 		}
 
+		if (request.method === 'POST' && url.pathname.endsWith('/disconnect-session')) {
+			const payload = await request.json().catch(() => null);
+			const sessionId =
+				payload && typeof payload === 'object' && typeof payload.sessionId === 'string'
+					? payload.sessionId.trim()
+					: '';
+			if (!sessionId) {
+				return jsonResponse({ error: 'sessionId required' }, { status: 400 });
+			}
+			let closed = 0;
+			for (const socket of this.ctx.getWebSockets()) {
+				const attachment =
+					/** @type {{ sessionId?: unknown } | null | undefined} */ (
+						socket.deserializeAttachment?.()
+					) || null;
+				if (attachment?.sessionId === sessionId) {
+					try {
+						socket.close(4001, 'session revoked');
+					} catch {
+						// Socket may already be closed; revocation loop must continue for peers.
+					}
+					closed += 1;
+				}
+			}
+			return jsonResponse({ ok: true, closed });
+		}
+
 		if (request.method === 'POST' && url.pathname.endsWith('/publish')) {
 			const payload = await request.json().catch(() => null);
 			if (!payload || typeof payload !== 'object') {
@@ -115,8 +156,26 @@ export class RealtimeDurableObject {
 			}
 
 			const message = JSON.stringify(payload);
+			const now = Date.now();
 			let delivered = 0;
 			for (const socket of this.ctx.getWebSockets()) {
+				const attachment =
+					/** @type {{ expiresAt?: unknown } | null | undefined} */ (
+						socket.deserializeAttachment?.()
+					) || null;
+				if (
+					attachment &&
+					typeof attachment.expiresAt === 'number' &&
+					attachment.expiresAt > 0 &&
+					attachment.expiresAt <= now
+				) {
+					try {
+						socket.close(4001, 'session expired');
+					} catch {
+						// Best-effort close on expired socket; never block delivery to active peers.
+					}
+					continue;
+				}
 				if (safeSend(socket, message)) delivered += 1;
 			}
 
@@ -132,53 +191,111 @@ export class RealtimeDurableObject {
 			const identifier = rateIdentifier(payload.identifier);
 			if (!identifier) return jsonResponse({ error: 'identifier required' }, { status: 400 });
 
+			if (payload.limit !== undefined) {
+				const rawLimit = Number(payload.limit);
+				if (!Number.isFinite(rawLimit) || rawLimit < 1) {
+					return jsonResponse({ error: 'invalid limit' }, { status: 400 });
+				}
+			}
 			const limit = Math.min(positiveNumber(payload.limit, 30), 1000);
 			const windowMs = Math.min(positiveNumber(payload.windowMs, 60000), 60 * 60 * 1000);
 			const now = Date.now();
 			const storageKey = `rate:${identifier}`;
-			const current =
-				/** @type {{ count?: number; resetAt?: number } | null} */ (
-					await this.ctx.storage.get(storageKey)
-				) || null;
 
-			if (!current || Number(current.resetAt || 0) <= now) {
-				const resetAt = now + windowMs;
-				await this.ctx.storage.put(
-					storageKey,
-					{ count: 1, resetAt },
-					{ expirationTtl: Math.ceil(windowMs / 1000) + 60 }
-				);
-				return jsonResponse({ allowed: true, limit, count: 1, retryAfterSeconds: 0, resetAt });
-			}
+			/** @param {RealtimeStorage} tx */
+			const updateRate = async (tx) => {
+				const current =
+					/** @type {{ count?: number; resetAt?: number } | null} */ (await tx.get(storageKey)) ||
+					null;
 
-			const count = Number(current.count || 0);
-			const resetAt = Number(current.resetAt || now + windowMs);
-			if (count >= limit) {
-				return jsonResponse({
-					allowed: false,
+				if (!current || Number(current.resetAt || 0) <= now) {
+					const resetAt = now + windowMs;
+					await tx.put(storageKey, { count: 1, resetAt });
+					return { allowed: true, limit, count: 1, retryAfterSeconds: 0, resetAt };
+				}
+
+				const count = Number(current.count || 0);
+				const resetAt = Number(current.resetAt || now + windowMs);
+				if (count >= limit) {
+					return {
+						allowed: false,
+						limit,
+						count,
+						retryAfterSeconds: Math.max(1, Math.ceil((resetAt - now) / 1000)),
+						resetAt
+					};
+				}
+
+				const nextCount = count + 1;
+				await tx.put(storageKey, { count: nextCount, resetAt });
+				return {
+					allowed: true,
 					limit,
-					count,
-					retryAfterSeconds: Math.max(1, Math.ceil((resetAt - now) / 1000)),
+					count: nextCount,
+					retryAfterSeconds: 0,
 					resetAt
-				});
+				};
+			};
+
+			const transactionalStorage = /** @type {RealtimeStorage & {
+				transaction?: <T>(closure: (txn: RealtimeStorage) => Promise<T>) => Promise<T>;
+			}} */ (this.ctx.storage);
+			const result =
+				typeof transactionalStorage.transaction === 'function'
+					? await transactionalStorage.transaction(updateRate)
+					: await updateRate(this.ctx.storage);
+
+			// Durable Object storage ignores KV expirationTtl; schedule alarm pruning for expired rate keys.
+			if (typeof this.ctx.storage.setAlarm === 'function') {
+				try {
+					const existingAlarm =
+						typeof this.ctx.storage.getAlarm === 'function'
+							? await this.ctx.storage.getAlarm()
+							: null;
+					const pruneAt = result.resetAt + 1000;
+					if (existingAlarm === null || pruneAt < existingAlarm) {
+						await this.ctx.storage.setAlarm(pruneAt);
+					}
+				} catch {
+					// Alarm scheduling is best-effort cleanup and must not break rate-limit enforcement.
+				}
 			}
 
-			const nextCount = count + 1;
-			await this.ctx.storage.put(
-				storageKey,
-				{ count: nextCount, resetAt },
-				{ expirationTtl: Math.max(60, Math.ceil((resetAt - now) / 1000) + 60) }
-			);
-			return jsonResponse({
-				allowed: true,
-				limit,
-				count: nextCount,
-				retryAfterSeconds: 0,
-				resetAt
-			});
+			return jsonResponse(result);
 		}
 
 		return jsonResponse({ error: 'Not found' }, { status: 404 });
+	}
+
+	async alarm() {
+		if (
+			typeof this.ctx.storage.list !== 'function' ||
+			typeof this.ctx.storage.delete !== 'function'
+		) {
+			return;
+		}
+		const now = Date.now();
+		const entries = await this.ctx.storage.list({ prefix: 'rate:' });
+		/** @type {string[]} */
+		const expiredKeys = [];
+		let nextExpiry = Number.POSITIVE_INFINITY;
+		for (const [key, value] of entries.entries()) {
+			const resetAt =
+				value && typeof value === 'object'
+					? Number(/** @type {{ resetAt?: unknown }} */ (value).resetAt || 0)
+					: 0;
+			if (!Number.isFinite(resetAt) || resetAt <= now) {
+				expiredKeys.push(key);
+			} else if (resetAt < nextExpiry) {
+				nextExpiry = resetAt;
+			}
+		}
+		for (let i = 0; i < expiredKeys.length; i += 128) {
+			await this.ctx.storage.delete(expiredKeys.slice(i, i + 128));
+		}
+		if (Number.isFinite(nextExpiry) && typeof this.ctx.storage.setAlarm === 'function') {
+			await this.ctx.storage.setAlarm(nextExpiry + 1000);
+		}
 	}
 
 	/**

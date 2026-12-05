@@ -1,6 +1,6 @@
-import { error } from '@sveltejs/kit';
 import { drizzle } from 'drizzle-orm/d1';
 import type { D1Database } from '@cloudflare/workers-types';
+import { DomainError } from './domainError.ts';
 
 export const BRANCH_GROUPS = {
 	DB_SAMARINDA_GROUP: ['samarinda'],
@@ -31,11 +31,11 @@ const BRANCH_ALIASES: Record<string, BranchId> = {
 };
 
 export function normalizeBranch(input: unknown): BranchId {
-	if (typeof input !== 'string') throw error(400, 'Branch tidak valid');
+	if (typeof input !== 'string') throw new DomainError(400, 'Branch tidak valid', 'INVALID_BRANCH');
 	const value = input.trim().toLowerCase();
 	const branch = Object.hasOwn(BRANCH_ALIASES, value) ? BRANCH_ALIASES[value] : undefined;
 	if (!branch) {
-		throw error(400, 'Branch tidak valid');
+		throw new DomainError(400, 'Branch tidak valid', 'INVALID_BRANCH');
 	}
 	return branch;
 }
@@ -46,23 +46,22 @@ export function getBranchDbBinding(branch: BranchId): BranchDbBinding {
 			return binding as BranchDbBinding;
 		}
 	}
-	throw error(400, 'Branch tidak valid');
+	throw new DomainError(400, 'Branch tidak valid', 'INVALID_BRANCH');
 }
 
-export function getD1Database(
-	env: Record<string, unknown> | undefined,
-	branch: BranchId
-): D1Database {
+export type PlatformEnv = App.Platform['env'] | Record<string, unknown> | undefined;
+
+export function getD1Database(env: PlatformEnv, branch: BranchId): D1Database {
 	const binding = getBranchDbBinding(branch);
-	const db = env?.[binding];
+	const db = (env as Record<string, unknown> | undefined)?.[binding];
 	if (!db) {
-		throw error(503, `Database binding ${binding} tidak tersedia`);
+		throw new DomainError(503, `Database binding ${binding} tidak tersedia`, 'SERVICE_UNAVAILABLE');
 	}
 	return db as D1Database;
 }
 
 export function getDrizzleDb(platform: App.Platform | undefined, branch: BranchId) {
-	return drizzle(getD1Database(platform?.env as Record<string, unknown> | undefined, branch));
+	return drizzle(getD1Database(platform?.env, branch));
 }
 
 /** Tipe instance Drizzle D1 yang dipakai handler /api/data. */

@@ -1,10 +1,10 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { pengaturan } from '$lib/database/schema';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
-import { sanitizeUpdatePayload } from '$lib/server/resourceRouteHelpers';
-import { error as kitError } from '@sveltejs/kit';
+import { sanitizeUpdatePayload } from '$lib/server/payloadFields';
+import { DomainError } from '$lib/server/domainError';
 
 export type Database = ReturnType<typeof getDb>;
 export type SessionUser = App.Locals['authSession'];
@@ -34,18 +34,35 @@ function containsProtectedDetailFields(value: unknown): boolean {
 	);
 }
 
+const PENGATURAN_SELECT_COLUMNS = {
+	id: pengaturan.id,
+	cabang_id: pengaturan.cabang_id,
+	kunci: pengaturan.kunci,
+	nilai: pengaturan.nilai,
+	halaman_terkunci: pengaturan.halaman_terkunci,
+	nama_toko: pengaturan.nama_toko,
+	alamat: pengaturan.alamat,
+	telepon: pengaturan.telepon,
+	instagram: pengaturan.instagram,
+	ucapan: pengaturan.ucapan,
+	created_at: pengaturan.created_at,
+	updated_at: pengaturan.updated_at,
+	// Hitung status PIN di SQL agar kolom pin dan pin_hash tidak pernah keluar dari DB.
+	pinConfigured: sql<number>`CASE WHEN (${pengaturan.pin_hash} IS NOT NULL AND ${pengaturan.pin_hash} != '') OR (${pengaturan.pin} IS NOT NULL AND ${pengaturan.pin} != '' AND ${pengaturan.pin} != '1234') THEN 1 ELSE 0 END`
+};
+
 /**
  * Mengambil pengaturan cabang toko (1 baris utama per cabang, kunci IS NULL).
  */
 export async function getPengaturan(db: Database, branch: string) {
 	const rows = await db
-		.select()
+		.select(PENGATURAN_SELECT_COLUMNS)
 		.from(pengaturan)
 		.where(and(eq(pengaturan.cabang_id, branch), isNull(pengaturan.kunci)))
 		.limit(1);
-	return rows.map(({ pin, pin_hash, ...row }) => ({
+	return rows.map(({ pinConfigured, ...row }) => ({
 		...row,
-		pinConfigured: Boolean(pin_hash || (pin && pin !== '1234'))
+		pinConfigured: Boolean(pinConfigured)
 	}));
 }
 
@@ -61,10 +78,10 @@ export async function insertPengaturanRows(
 	requestedRows: Array<Record<string, unknown>>
 ) {
 	if (requestedRows.some(containsPinFields)) {
-		throw kitError(400, 'PIN hanya dapat diubah melalui endpoint keamanan');
+		throw new DomainError(400, 'PIN hanya dapat diubah melalui endpoint keamanan');
 	}
 	if (requestedRows.some(containsProtectedDetailFields)) {
-		throw kitError(400, 'Kolom kunci/nilai/pajak hanya via endpoint khusus');
+		throw new DomainError(400, 'Kolom kunci/nilai/pajak hanya via endpoint khusus');
 	}
 
 	// Satu baris utama per cabang (index unik parsial idx_pengaturan_branch_main), jadi hanya
@@ -81,7 +98,7 @@ export async function insertPengaturanRows(
 		.onConflictDoNothing()
 		.returning({ id: pengaturan.id });
 	if (inserted.length === 0) {
-		throw kitError(409, 'Pengaturan cabang sudah ada. Muat ulang halaman lalu coba lagi.');
+		throw new DomainError(409, 'Pengaturan cabang sudah ada. Muat ulang halaman lalu coba lagi.');
 	}
 
 	await publish(platform, branch, 'pengaturan', 'insert', { id });
@@ -103,14 +120,14 @@ export async function updatePengaturanRow(
 	payload: Record<string, unknown>
 ) {
 	if (containsProtectedDetailFields(payload)) {
-		throw kitError(400, 'PIN/kunci/nilai hanya via endpoint khusus');
+		throw new DomainError(400, 'PIN/kunci/nilai hanya via endpoint khusus');
 	}
 
 	const clean = sanitizeUpdatePayload(payload as Record<string, unknown>);
 	const fields = Object.entries(clean).filter(
 		([k, v]) => DETAIL_UPDATE_ALLOW.has(k) && v !== undefined
 	);
-	if (fields.length === 0) throw kitError(400, 'Tidak ada field detail valid');
+	if (fields.length === 0) throw new DomainError(400, 'Tidak ada field detail valid');
 
 	const setClause = fields.map(([k]) => `${k} = ?`).join(', ');
 	const values = fields.map(([, v]) =>
@@ -125,7 +142,7 @@ export async function updatePengaturanRow(
 		.run()) as unknown as { meta?: { changes?: number }; success?: boolean };
 
 	const changes = Number(result?.meta?.changes ?? 0);
-	if (!changes) throw kitError(404, 'Pengaturan cabang tidak ditemukan');
+	if (!changes) throw new DomainError(404, 'Pengaturan cabang tidak ditemukan');
 
 	await publish(platform, branch, 'pengaturan', 'update', { id });
 	await auditDataChange(rawDb, branch, session, 'pengaturan', 'update', id, {

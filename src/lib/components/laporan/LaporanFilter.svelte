@@ -39,9 +39,7 @@
 	<!-- Header Modal Bertema Zatiaras -->
 	<div class="mb-5 flex items-center justify-between border-b border-pink-100/70 pb-3.5">
 		<div class="flex items-center gap-3">
-			<div
-				class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pink-200/80 bg-gradient-to-br from-pink-600 via-pink-500 to-rose-500 text-white shadow-sm shadow-pink-500/20"
-			>
+			<div class="icon-badge-gradient">
 				<SlidersHorizontal class="h-4.5 w-4.5 stroke-[2.2]" />
 			</div>
 			<div>
@@ -51,7 +49,7 @@
 		</div>
 		<button
 			type="button"
-			class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-pink-50 text-pink-500 transition-colors hover:bg-pink-100 hover:text-pink-700 active:scale-95"
+			class="btn-icon-pink"
 			onclick={() => (showFilter = false)}
 			aria-label="Tutup filter"
 		>
@@ -74,8 +72,9 @@
 			role="group"
 			aria-labelledby="filter-type-label"
 		>
-			{#each [{ id: 'harian', label: 'Harian' }, { id: 'mingguan', label: 'Mingguan' }, { id: 'bulanan', label: 'Bulanan' }, { id: 'tahunan', label: 'Tahunan' }] as p}
+			{#each [{ id: 'harian', label: 'Harian' }, { id: 'mingguan', label: 'Mingguan' }, { id: 'bulanan', label: 'Bulanan' }, { id: 'tahunan', label: 'Tahunan' }] as p (p.id)}
 				<button
+					type="button"
 					class="cursor-pointer rounded-full px-4 py-2.5 text-xs font-extrabold transition-all duration-200 active:scale-95 {filterType ===
 					p.id
 						? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md ring-2 shadow-pink-500/25 ring-pink-500/20'
@@ -128,7 +127,7 @@
 					class="flex-1 rounded-2xl border border-slate-200/90 bg-slate-50/70 px-3.5 py-2.5 text-sm font-bold text-slate-900 shadow-xs transition-all outline-none focus:border-pink-500 focus:bg-white focus:ring-4 focus:ring-pink-500/15"
 					bind:value={filterMonth}
 				>
-					{#each Array(12) as _, i}
+					{#each Array(12) as _, i (i)}
 						<option value={(i + 1).toString().padStart(2, '0')}>
 							{new Date(2024, i).toLocaleDateString('id-ID', { month: 'long' })}
 						</option>
@@ -139,7 +138,7 @@
 					class="flex-1 rounded-2xl border border-slate-200/90 bg-slate-50/70 px-3.5 py-2.5 text-sm font-bold text-slate-900 shadow-xs transition-all outline-none focus:border-pink-500 focus:bg-white focus:ring-4 focus:ring-pink-500/15"
 					bind:value={filterYear}
 				>
-					{#each availableYears as yr}
+					{#each availableYears as yr (yr)}
 						<option value={yr}>{yr}</option>
 					{/each}
 				</select>
@@ -152,7 +151,7 @@
 				Pilih Tahun
 			</label>
 			<select id="tahunan-year" class="form-input-soft" bind:value={filterYear}>
-				{#each availableYears as yr}
+				{#each availableYears as yr (yr)}
 					<option value={yr}>{yr}</option>
 				{/each}
 			</select>
@@ -162,12 +161,14 @@
 	<!-- Button Actions -->
 	<div class="flex gap-2.5">
 		<button
+			type="button"
 			class="flex-1 cursor-pointer rounded-full border border-slate-200/90 bg-white py-3 text-xs font-extrabold text-slate-600 shadow-2xs transition-all duration-200 hover:bg-slate-50 active:scale-[0.98] sm:text-sm"
 			onclick={() => (showFilter = false)}
 		>
 			Batal
 		</button>
 		<button
+			type="button"
 			class="flex-1 cursor-pointer rounded-full bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 text-xs font-extrabold text-white shadow-lg shadow-pink-500/25 transition-all duration-200 hover:brightness-105 active:scale-[0.98] sm:text-sm"
 			onclick={onapply}
 		>

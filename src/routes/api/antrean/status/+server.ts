@@ -1,11 +1,7 @@
-import { json, error as kitError } from '@sveltejs/kit';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
+import { json } from '@sveltejs/kit';
+import { apiKitError, httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
 import { requireAnyRole, requireAuthSession, requireSessionBranch } from '$lib/server/apiAuth';
-import {
-	resolveOrderQueueDb,
-	transitionOrderPreparation,
-	OrderQueueError
-} from '$lib/server/orderQueue/useCase';
+import { resolveOrderQueueDb, transitionOrderPreparation } from '$lib/server/orderQueue/useCase';
 import type { RequestHandler } from './$types';
 
 /**
@@ -22,9 +18,9 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 		target?: unknown;
 		expected_revision?: unknown;
 	} | null;
-	if (!body || typeof body !== 'object') throw kitError(400, 'Body status antrean tidak valid');
-	const db = resolveOrderQueueDb(platform, branch);
+	if (!body || typeof body !== 'object') throw apiKitError(400, 'Body status antrean tidak valid');
 	try {
+		const db = resolveOrderQueueDb(platform, branch);
 		const data = await transitionOrderPreparation(
 			db,
 			branch,
@@ -34,7 +30,6 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 		);
 		return json({ ok: true, data });
 	} catch (error) {
-		if (error instanceof OrderQueueError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

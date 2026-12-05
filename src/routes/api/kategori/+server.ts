@@ -1,42 +1,90 @@
-import { and, desc, eq } from 'drizzle-orm';
-import { error as kitError } from '@sveltejs/kit';
-import { kategori, produk } from '$lib/database/schema';
-import { assertCatalogFields, makeResourceRoute } from '$lib/server/resourceRouteHelpers';
+import { json } from '@sveltejs/kit';
+import { requireAnyRole, requireSessionBranch } from '$lib/server/apiAuth';
+import { payloadRows } from '$lib/server/dataApiHelpers';
+import { parseDataLimit } from '$lib/server/dataPagination';
+import {
+	apiKitError,
+	httpErrorFromDomain,
+	parseBody,
+	type WriteBody
+} from '$lib/server/resourceRouteHelpers';
+import {
+	deleteKategoriRowForBranch,
+	getKategoriListForBranch,
+	insertKategoriRowsForBranch,
+	updateKategoriRowForBranch
+} from '$lib/server/services/catalogService';
+import type { RequestHandler } from './$types';
 
 /**
  * /api/kategori — CRUD kategori tenant-scoped.
- * Auth, audit, dan realtime ditangani makeResourceRoute.
+ * Route tipis: auth + parse + respons; SQL di catalogService via BranchContext.
  */
-export const { GET, POST, PATCH, DELETE } = makeResourceRoute({
-	resource: 'kategori',
-	read: async ({ db, branch }, limit) =>
-		db
-			.select()
-			.from(kategori)
-			.where(eq(kategori.cabang_id, branch))
-			.orderBy(desc(kategori.created_at))
-			.limit(limit),
-	insert: async ({ db }, rows) => {
-		for (const row of rows) assertCatalogFields(row, { requireName: true });
-		await db.insert(kategori).values(rows as (typeof kategori.$inferInsert)[]);
-	},
-	update: async ({ db, branch }, body) => {
-		if (!body.where?.id) throw kitError(400, 'Payload / id tidak valid');
-		assertCatalogFields(body.payload as Record<string, unknown>, { requireName: false });
-		await db
-			.update(kategori)
-			.set(body.payload as Partial<typeof kategori.$inferInsert>)
-			.where(and(eq(kategori.cabang_id, branch), eq(kategori.id, String(body.where.id))));
-		return { entityId: body.where.id, publishExtra: { id: body.where.id } };
-	},
-	remove: async ({ db, branch }, id) => {
-		// Lepas produk dari kategori dan hapus kategori dalam satu batch atomik.
-		await db.batch([
-			db
-				.update(produk)
-				.set({ kategori_id: null })
-				.where(and(eq(produk.cabang_id, branch), eq(produk.kategori_id, id))),
-			db.delete(kategori).where(and(eq(kategori.cabang_id, branch), eq(kategori.id, id)))
-		]);
+export const GET: RequestHandler = async ({ url, platform, locals }) => {
+	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
+	const limit = parseDataLimit(url.searchParams.get('limit'));
+	try {
+		return json(await getKategoriListForBranch(platform, branch, limit));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
 	}
-});
+};
+
+export const POST: RequestHandler = async ({ request, platform, locals }) => {
+	const branch = requireSessionBranch(locals);
+	const session = locals.authSession!;
+	requireAnyRole(session.role, ['pemilik']);
+
+	const body = await parseBody<WriteBody>(request);
+	if (!body?.payload) throw apiKitError(400, 'Payload tidak valid');
+
+	try {
+		const rows = payloadRows(body.payload, branch);
+		return json(await insertKategoriRowsForBranch(platform, branch, session, rows));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+};
+
+export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
+	const branch = requireSessionBranch(locals);
+	const session = locals.authSession!;
+	requireAnyRole(session.role, ['pemilik']);
+
+	const body = await parseBody<WriteBody>(request);
+	if (!body?.payload || typeof body.payload !== 'object' || Array.isArray(body.payload)) {
+		throw apiKitError(400, 'Payload tidak valid');
+	}
+	if (typeof body.where?.id !== 'string' || !body.where.id.trim()) {
+		throw apiKitError(400, 'Payload / id tidak valid');
+	}
+
+	try {
+		return json(
+			await updateKategoriRowForBranch(
+				platform,
+				branch,
+				session,
+				body.where.id,
+				body.payload as Record<string, unknown>
+			)
+		);
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+};
+
+export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
+	const branch = requireSessionBranch(locals);
+	const session = locals.authSession!;
+	requireAnyRole(session.role, ['pemilik']);
+
+	const id = url.searchParams.get('id');
+	if (!id) throw apiKitError(400, 'id diperlukan');
+
+	try {
+		return json(await deleteKategoriRowForBranch(platform, branch, session, id));
+	} catch (cause) {
+		httpErrorFromDomain(cause);
+	}
+};

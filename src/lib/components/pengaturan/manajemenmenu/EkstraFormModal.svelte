@@ -65,7 +65,7 @@
 		</div>
 		<button
 			type="button"
-			class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-pink-50 text-pink-500 transition-all hover:bg-pink-100 hover:text-pink-700 active:scale-90"
+			class="btn-icon-pink"
 			onclick={() => closeEkstraForm()}
 			aria-label="Tutup modal"
 		>
@@ -132,6 +132,7 @@
 
 			<div class="relative">
 				<select
+					aria-label="Pilih bahan baku untuk tambahan"
 					class="w-full cursor-pointer appearance-none rounded-xl border border-slate-200/90 bg-white py-2.5 pr-9 pl-3 text-xs font-semibold text-slate-800 transition-all hover:border-pink-300 focus:border-pink-500 focus:ring-2 focus:ring-pink-500/20 focus:outline-none"
 					bind:value={ekstraForm.bahan_id}
 					onchange={() => {
@@ -141,7 +142,7 @@
 					}}
 				>
 					<option value="">-- Tanpa Bahan Baku (Add-on Saja) --</option>
-					{#each bahanList.filter((b) => b.is_active !== false) as bahan}
+					{#each bahanList.filter((b) => b.is_active !== false) as bahan (bahan.id)}
 						<option value={String(bahan.id)}>
 							{bahan.nama} ({bahan.satuan})
 						</option>
@@ -178,7 +179,7 @@
 								class="w-full cursor-pointer appearance-none rounded-xl border border-slate-200/90 bg-white py-2 pr-7 pl-2.5 text-xs font-semibold text-slate-800 transition-all hover:border-pink-300 focus:border-pink-500 focus:ring-2 focus:ring-pink-500/20 focus:outline-none"
 								bind:value={ekstraForm.satuan_resep}
 							>
-								{#each ekstraCompatibleUnits as unit}
+								{#each ekstraCompatibleUnits as unit (unit.value)}
 									<option value={unit.value}>{unit.label}</option>
 								{/each}
 							</select>
@@ -205,18 +206,10 @@
 
 	<!-- Fixed Action Buttons -->
 	<div class="flex shrink-0 gap-3 border-t border-slate-100 bg-white p-5">
-		<button
-			type="submit"
-			form="ekstra-form"
-			class="flex-1 cursor-pointer rounded-full bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 text-xs font-bold text-white shadow-md shadow-pink-500/25 transition-all hover:opacity-95 active:scale-95"
-		>
+		<button type="submit" form="ekstra-form" class="btn-modal-primary">
 			{editEkstraId ? 'Update Tambahan' : 'Simpan Tambahan'}
 		</button>
-		<button
-			type="button"
-			class="flex-1 cursor-pointer rounded-full border border-slate-200/90 bg-white py-3 text-xs font-bold text-slate-700 transition-all hover:bg-slate-50 active:scale-95"
-			onclick={() => closeEkstraForm()}
-		>
+		<button type="button" class="btn-modal-secondary" onclick={() => closeEkstraForm()}>
 			Batal
 		</button>
 	</div>

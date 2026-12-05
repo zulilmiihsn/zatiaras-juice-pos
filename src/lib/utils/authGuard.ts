@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { LoginSecurity, RateLimiter } from './security';
 import { setUserRole } from '$lib/stores/userRole.svelte';
+import { getSession, type SessionPayload } from '$lib/services/sessionService';
 import {
 	clearOfflineSessionSnapshot,
 	getOfflineSessionBranch,
@@ -10,25 +11,6 @@ import {
 	persistOfflineSessionSnapshot,
 	readOfflineSessionSnapshot
 } from '$lib/auth/offlineSession';
-
-type SessionPayload = {
-	authenticated: boolean;
-	user?: Record<string, unknown>;
-	expiresAt?: number | string;
-};
-
-function isSessionPayload(value: unknown): value is SessionPayload {
-	if (typeof value !== 'object' || value === null || !('authenticated' in value)) return false;
-	const candidate = value as Record<string, unknown>;
-	if (typeof candidate.authenticated !== 'boolean') return false;
-	if (!candidate.authenticated) return true;
-	return (
-		typeof candidate.user === 'object' &&
-		candidate.user !== null &&
-		!Array.isArray(candidate.user) &&
-		Number.isFinite(Number(candidate.expiresAt))
-	);
-}
 
 /**
  * Enhanced auth guard dengan security features
@@ -51,21 +33,7 @@ class AuthGuard {
 	 * Fetch session payload from server
 	 */
 	private async fetchSessionPayload(): Promise<SessionPayload | null> {
-		const response = await fetch('/api/session', {
-			method: 'GET',
-			credentials: 'include',
-			// Batas sama dengan layanan notifikasi (8s): sesi lambat harus
-			// jatuh ke fallback offline/login deterministik, bukan menggantung
-			// halaman (mis. Pengaturan Antrean kosong setelah reload).
-			signal: AbortSignal.timeout(8000)
-		});
-
-		if (!response.ok) {
-			return null;
-		}
-
-		const payload: unknown = await response.json();
-		return isSessionPayload(payload) ? payload : null;
+		return getSession();
 	}
 
 	private allowOfflinePosAccess(): boolean {

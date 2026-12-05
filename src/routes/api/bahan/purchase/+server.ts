@@ -1,11 +1,7 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
-import { parseBody } from '$lib/server/resourceRouteHelpers';
-import {
-	executePurchaseForBranch,
-	PurchaseUseCaseError,
-	type PurchaseInput
-} from '$lib/server/purchaseUseCase';
+import { apiKitError, httpErrorFromDomain, parseBody } from '$lib/server/resourceRouteHelpers';
+import { executePurchaseForBranch, type PurchaseInput } from '$lib/server/purchaseUseCase';
 import type { RequestHandler } from './$types';
 
 /**
@@ -21,18 +17,17 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 
 	const body = await parseBody<{ branch?: unknown; payload?: PurchaseInput }>(request);
 	if (!body?.payload || typeof body.payload !== 'object' || Array.isArray(body.payload)) {
-		throw kitError(400, 'Payload tidak valid');
+		throw apiKitError(400, 'Payload tidak valid');
 	}
 
 	// Preserve purchase session scope, termasuk admin; captured body bukan izin tenant baru.
 	if (requireSessionBranch(locals, body.branch) !== branch) {
-		throw kitError(403, 'Branch tidak sesuai session');
+		throw apiKitError(403, 'Branch tidak sesuai session', 'BRANCH_FORBIDDEN');
 	}
 	try {
 		const result = await executePurchaseForBranch(platform, branch, session, body.payload);
 		return json(result);
 	} catch (error) {
-		if (error instanceof PurchaseUseCaseError) throw kitError(error.status, error.message);
-		throw error;
+		httpErrorFromDomain(error);
 	}
 };

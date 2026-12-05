@@ -36,37 +36,14 @@ export default ts.config(
 			// typescript-eslint strongly recommend that you do not use the no-undef lint rule on TypeScript projects.
 			// see: https://typescript-eslint.io/troubleshooting/faqs/eslint/#i-get-errors-from-the-no-undef-rule-about-global-variables-not-being-defined-even-though-there-are-no-typescript-errors
 			'no-undef': 'off',
-			// Downgrade to warn — type safety is enforced via pnpm check (svelte-check + tsc)
-			// Route files have been cleaned up; remaining `any` are in lib utilities and catch blocks
-			'@typescript-eslint/no-explicit-any': 'off',
-			// Svelte templates need separate handling; TypeScript files are enforced below.
+			// Svelte templates need separate handling; unused-vars is enforced explicitly below.
 			'@typescript-eslint/no-unused-vars': 'off',
-			// require() is used in config files (svelte.config.js, tailwind.config.js)
-			'@typescript-eslint/no-require-imports': 'off',
-			// Svelte each-key is best practice but not critical
-			'svelte/require-each-key': 'off',
 			// Empty interfaces extend parent — common in type augmentation
 			'@typescript-eslint/no-empty-object-type': 'off',
-			// Pre-existing: lexical declarations in switch case blocks
-			'no-case-declarations': 'off',
-			// Pre-existing: useless catch wrappers in legacy code
-			'no-useless-catch': 'off',
-			// Pre-existing: $state + $effect pattern still acceptable during migration
-			'svelte/prefer-writable-derived': 'off',
-			// Pre-existing: empty catch blocks
-			'no-empty': 'off',
-			// Pre-existing: constant nullish expressions in template
-			'no-constant-binary-expression': 'off',
-			// New ESLint 10 recommendations conflict with established error-wrapping and assignment patterns.
-			'preserve-caught-error': 'off',
-			'no-useless-assignment': 'off',
-			// Pre-existing: {@html} used intentionally for markdown rendering
-			'svelte/no-at-html-tags': 'off',
-			// Pre-existing: reactive loop pattern in runes migration
-			'svelte/infinite-reactive-loop': 'off',
-			// Keep current Svelte 5 state and navigation patterns until migrated deliberately.
+			// {@html} dicegah global; satu-satunya sink markdown ter-escape memakai disable lokal terkomentar.
+			'svelte/no-at-html-tags': 'error',
+			// Ephemeral non-reactive Date/Set/Map di dalam $derived.by dan format tanggal tidak perlu overhead signal.
 			'svelte/prefer-svelte-reactivity': 'off',
-			'svelte/no-unused-props': 'off',
 			'svelte/no-navigation-without-resolve': 'off'
 		}
 	},
@@ -82,7 +59,7 @@ export default ts.config(
 		}
 	},
 	{
-		files: ['**/*.ts'],
+		files: ['**/*.ts', '**/*.svelte', '**/*.js', '**/*.mjs'],
 		rules: {
 			'@typescript-eslint/no-unused-vars': [
 				'error',

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { branchContext } from '../lib/server/branchResolver';
+import { branchContext, getDrizzleDb } from '../lib/server/branchResolver';
 import { executePurchase, PurchaseUseCaseError } from '../lib/server/purchaseUseCase';
+import { getBahanMutasiList } from '../lib/server/services/bahanService';
 import { POST as PURCHASE } from '../routes/api/bahan/purchase/+server';
 import { createTestD1 } from './helpers/testD1';
 
@@ -400,6 +401,17 @@ try {
 			.first('biaya_per_satuan'),
 		0.3333
 	);
+
+	// Proyeksi GET bahan_mutasi wajib menyertakan operation_key namun tetap menyembunyikan request_fingerprint.
+	const mutasiRows = await getBahanMutasiList(
+		getDrizzleDb({ env: { DB_BERAU_GROUP: db } }, branch),
+		branch,
+		decimalBahan,
+		5
+	);
+	assert.equal(mutasiRows.length, 1);
+	assert.equal(mutasiRows[0].operation_key, decimalKey);
+	assert.equal('request_fingerprint' in mutasiRows[0], false);
 
 	// Cabang sibling dalam satu shard dapat memakai key sama tanpa data saling mengambil.
 	const siblingKey = 'purchase-sibling-isolation';

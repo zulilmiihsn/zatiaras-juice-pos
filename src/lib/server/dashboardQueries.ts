@@ -6,6 +6,20 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { getDb, getRawDb } from '$lib/server/dataApiHelpers';
 import { canonicalProductName } from '$lib/server/reportQueries';
 
+const DAILY_SALES_SUMMARY_SELECT_COLUMNS = {
+	id: dailySalesSummary.id,
+	cabang_id: dailySalesSummary.cabang_id,
+	tanggal_penjualan: dailySalesSummary.tanggal_penjualan,
+	jumlah_transaksi: dailySalesSummary.jumlah_transaksi,
+	jumlah_item: dailySalesSummary.jumlah_item,
+	penjualan_kotor: dailySalesSummary.penjualan_kotor,
+	penjualan_tunai: dailySalesSummary.penjualan_tunai,
+	penjualan_nontunai: dailySalesSummary.penjualan_nontunai,
+	total_hpp: dailySalesSummary.total_hpp,
+	created_at: dailySalesSummary.created_at,
+	updated_at: dailySalesSummary.updated_at
+};
+
 /**
  * Statistik dashboard untuk rentang, dari ringkasan harian
  * (daily_sales_summary, sudah memuat total_hpp). Satu metode — tabel ringkasan
@@ -21,7 +35,7 @@ export async function getDashboardStats(
 	const startDate = formatDateYmdWita(startTime);
 	const endDate = formatDateYmdWita(endTime);
 	const summary = await db
-		.select()
+		.select(DAILY_SALES_SUMMARY_SELECT_COLUMNS)
 		.from(dailySalesSummary)
 		.where(
 			and(
@@ -44,7 +58,7 @@ export async function getWeeklyIncomeSummary(
 	const startDate = formatDateYmdWita(startTime);
 	const endDate = formatDateYmdWita(endTime);
 	return db
-		.select()
+		.select(DAILY_SALES_SUMMARY_SELECT_COLUMNS)
 		.from(dailySalesSummary)
 		.where(
 			and(

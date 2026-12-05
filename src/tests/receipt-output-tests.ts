@@ -395,7 +395,7 @@ assert.ok(
 	'printer ESC/POS memuat label level Indonesia'
 );
 
-// F17/F18: base 10.000 + topping 3.000 x2 -> baris 20.000 + 6.000 = 26.000
+// Base 10.000 + topping 3.000 x2 -> baris 20.000 + 6.000 = 26.000
 {
 	const lines = toReceiptLines([
 		{
@@ -440,7 +440,7 @@ assert.ok(
 	const lines = toReceiptLines([{ nama_produk: '123', jumlah: 1, nominal: 5_000, harga: 5_000 }]);
 	assert.equal(lines[0].nama, '123');
 }
-// R07: render HTML fixture topping — baris dasar + topping = subtotal, tanpa ganda.
+// Render HTML fixture topping — baris dasar + topping = subtotal, tanpa ganda.
 {
 	const toppingHtml = buildReceiptHtml(history, settings, [
 		{
@@ -467,7 +467,7 @@ assert.ok(
 	assert.ok(!toppingHtml.includes('>less<'), 'nilai mentah less tak tampil');
 }
 
-// F17/F18 structural contract (portabel lintas OS/Node/ICU):
+// Structural contract (portabel lintas OS/Node/ICU):
 // jangan hash seluruh HTML karena toLocaleString('id-ID') berbeda antar runtime.
 // Verifikasi subtotal, handle @, dan escaping secara eksplisit.
 {
@@ -677,6 +677,16 @@ for (const paperSize of ['58mm', '80mm'] as const) {
 			0x1b, 0x40, 0x1b, 0x61, 0, 0x1b, 0x4a, 255, 0x1b, 0x4a, 255, 0x1b, 0x4a, 90, 10, 10, 10
 		].concat([0x1d, 0x56, 0x41, 0x10])
 	);
+	// Inter-line text gaps (e.g. 12 blank rows) must stay inside one GS v 0 band without ESC J splits.
+	const interLineBytes = new Uint8Array(bytesPerRow * 40);
+	interLineBytes.fill(0xff, 0, bytesPerRow * 10);
+	interLineBytes.fill(0xff, bytesPerRow * 22, bytesPerRow * 32);
+	const interLineEncoded = buildReceiptEscPos({ width: 384, height: 40, bytes: interLineBytes });
+	assert.deepEqual(
+		[...interLineEncoded.slice(5, 13)],
+		[0x1d, 0x76, 0x30, 0, bytesPerRow, 0, 40, 0]
+	);
+	assert.deepEqual(interLineEncoded.slice(13, -7), interLineBytes, 'short gaps stay in the raster');
 }
 {
 	// Kolom nama_toko boleh NULL di database; struk tidak boleh gagal atau berkepala kosong.
@@ -791,5 +801,5 @@ assert.throws(() => new EscPosBuilder().scale(9), /Ukuran huruf/);
 assert.equal(parsePrinterConfig({ androidApp: 'rawbt' }).androidApp, 'rawbt');
 assert.equal(parsePrinterConfig({ androidApp: 'print-intent' }).androidApp, 'print-intent');
 assert.equal(parsePrinterConfig({ androidApp: 'unknown' }).androidApp, undefined);
-console.log('Receipt structural contract matches post-F17/F18 output (subtotal + @ + escape).');
+console.log('Receipt structural contract matches canonical output (subtotal + @ + escape).');
 process.exit(0);

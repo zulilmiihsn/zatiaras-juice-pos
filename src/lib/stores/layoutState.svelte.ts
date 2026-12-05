@@ -12,7 +12,7 @@ import {
 } from '$lib/utils/offline';
 import type { PendingTransaction } from '$lib/utils/offlineQueue';
 import type { Workbox } from 'workbox-window';
-import { createToastManager } from '$lib/utils/ui';
+import { showToast } from '$lib/stores/toastState.svelte';
 import { createPwaUpdater, startPwaUpdateChecks, type PwaUpdateState } from '$lib/utils/pwaUpdater';
 
 export function createLayoutState() {
@@ -24,7 +24,6 @@ export function createLayoutState() {
 	let pendingFailedCount = $state(0);
 	let pendingTransactions = $state<PendingTransaction[]>([]);
 	let isPendingSyncing = $state(false);
-	const toastManager = createToastManager();
 	let pwaWorkbox: Workbox | null = null;
 	let pwaRegistration: ServiceWorkerRegistration | null = null;
 	let stopPwaUpdateChecks: (() => void) | null = null;
@@ -139,42 +138,59 @@ export function createLayoutState() {
 		}
 	}
 
+	let windowListenerDisposers: Array<() => void> = [];
+
 	function setupWindowListeners() {
+		for (const disposeListener of windowListenerDisposers) disposeListener();
+		windowListenerDisposers = [];
+
 		isOffline = !navigator.onLine;
 		updatePending();
 		scheduleIdleTask(() => {
 			void prefetchMenuData();
 			void prefetchOwnerInsights();
 		});
-		window.addEventListener('offline', () => {
+		const onOffline = () => {
 			isOffline = true;
-		});
-		window.addEventListener('online', () => {
+		};
+		const onOnline = () => {
 			isOffline = false;
 			updatePending();
 			scheduleIdleTask(() => {
 				void prefetchMenuData();
 				void prefetchOwnerInsights();
 			});
-		});
-		window.addEventListener('storage', () => {
+		};
+		const onStorage = () => {
 			updatePending();
-		});
-		window.addEventListener('pending-synced', () => {
-			toastManager.showToastNotification(
-				'Transaksi offline berhasil dikirim ke server!',
-				'success'
-			);
+		};
+		const onPendingSynced = () => {
+			showToast('Transaksi offline berhasil dikirim ke server!', 'success');
 			updatePending();
-		});
-		window.addEventListener('pending-sync-start', () => {
+		};
+		const onPendingSyncStart = () => {
 			isPendingSyncing = true;
-		});
-		window.addEventListener('pending-sync-result', () => {
+		};
+		const onPendingSyncResult = () => {
 			isPendingSyncing = false;
 			void updatePending();
-		});
+		};
+		window.addEventListener('offline', onOffline);
+		window.addEventListener('online', onOnline);
+		window.addEventListener('storage', onStorage);
+		window.addEventListener('pending-synced', onPendingSynced);
+		window.addEventListener('pending-sync-start', onPendingSyncStart);
+		window.addEventListener('pending-sync-result', onPendingSyncResult);
 		window.addEventListener('pending-changed', updatePending);
+		windowListenerDisposers.push(
+			() => window.removeEventListener('offline', onOffline),
+			() => window.removeEventListener('online', onOnline),
+			() => window.removeEventListener('storage', onStorage),
+			() => window.removeEventListener('pending-synced', onPendingSynced),
+			() => window.removeEventListener('pending-sync-start', onPendingSyncStart),
+			() => window.removeEventListener('pending-sync-result', onPendingSyncResult),
+			() => window.removeEventListener('pending-changed', updatePending)
+		);
 	}
 
 	return {
@@ -206,8 +222,9 @@ export function createLayoutState() {
 			return pwaState === 'retry';
 		},
 		updatePwa: () => pwaUpdater.apply(),
-		toastManager,
 		dispose: () => {
+			for (const disposeListener of windowListenerDisposers) disposeListener();
+			windowListenerDisposers = [];
 			pwaWorkbox?.removeEventListener('waiting', pwaWaiting);
 			pwaWorkbox?.removeEventListener('controlling', pwaControlling);
 			pwaUpdater.dispose();
@@ -215,7 +232,6 @@ export function createLayoutState() {
 			stopPwaUpdateChecks = null;
 			pwaWorkbox = null;
 			pwaRegistration = null;
-			toastManager.dispose();
 		},
 		setupPwa,
 		setupWindowListeners,

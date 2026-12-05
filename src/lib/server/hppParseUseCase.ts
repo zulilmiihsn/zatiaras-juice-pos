@@ -8,6 +8,7 @@ import {
 import { consumeRateLimit } from '$lib/server/rateLimit';
 import { parseHppModelResponse, type HppParsedPurchase } from '$lib/utils/hppParse';
 import { normalizeBranch, getD1Database, type BranchId } from '$lib/server/branchResolver';
+import { DomainError } from '$lib/server/domainError';
 import type { D1Database } from '@cloudflare/workers-types';
 
 const HPP_MAX_TEXT = 2000;
@@ -17,15 +18,23 @@ const HPP_RATE_WINDOW_MS = 10 * 60 * 1000;
 type HppParseErrorCode =
 	'EMPTY_TEXT' | 'RATE_LIMITED' | 'RATE_LIMITER_UNAVAILABLE' | 'UPSTREAM_ERROR' | 'EMPTY_RESULT';
 
-export class HppParseError extends Error {
-	readonly code: HppParseErrorCode;
-	readonly retryAfterSeconds?: number;
+export class HppParseError extends DomainError {
+	override readonly code: HppParseErrorCode;
 
 	constructor(code: HppParseErrorCode, message: string, retryAfterSeconds?: number) {
-		super(message);
+		const status =
+			code === 'EMPTY_TEXT'
+				? 400
+				: code === 'RATE_LIMITED'
+					? 429
+					: code === 'RATE_LIMITER_UNAVAILABLE'
+						? 503
+						: code === 'EMPTY_RESULT'
+							? 422
+							: 502;
+		super(status, message, { code, retryAfterSeconds });
 		this.name = 'HppParseError';
 		this.code = code;
-		this.retryAfterSeconds = retryAfterSeconds;
 	}
 }
 
