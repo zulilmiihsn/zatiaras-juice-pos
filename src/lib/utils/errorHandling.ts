@@ -214,7 +214,7 @@ export async function getApiErrorMessageFromResponse(
 	response: Response,
 	fallbackMessage: string
 ): Promise<string> {
-	let payload: ApiErrorPayload | null = null;
+	let payload: ApiErrorPayload | null;
 	try {
 		payload = await response.clone().json();
 	} catch {
@@ -244,7 +244,7 @@ export async function reportApiFailureFromResponse(
 	response: Response,
 	endpoint: string
 ): Promise<void> {
-	let payload: ApiErrorPayload | null = null;
+	let payload: ApiErrorPayload | null;
 	try {
 		payload = await response.clone().json();
 	} catch {

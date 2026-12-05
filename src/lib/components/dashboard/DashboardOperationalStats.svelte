@@ -15,12 +15,8 @@
 	}: {
 		dashboard: Dashboard;
 		sesiKasSummary: {
-			modalAwal: number;
-			totalPenjualan: number;
 			pemasukanTunai: number;
 			pemasukanNonTunai: number;
-			pengeluaranTunai: number;
-			uangKasir: number;
 		};
 	} = $props();
 

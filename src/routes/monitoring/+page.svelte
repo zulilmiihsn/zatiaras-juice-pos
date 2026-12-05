@@ -126,7 +126,7 @@
 					</div>
 					{#if monitoringSummary.requests?.slowest?.length}
 						<div class="divide-y divide-slate-100">
-							{#each monitoringSummary.requests.slowest.slice(0, 10) as item}
+							{#each monitoringSummary.requests.slowest.slice(0, 10) as item, i (`${item.method}-${item.path}-${item.duration_ms}-${i}`)}
 								<div class="flex items-center justify-between gap-4 py-3 text-sm">
 									<span class="min-w-0 truncate text-slate-600">{item.method} {item.path}</span>
 									<span class="shrink-0 font-semibold">{item.duration_ms} ms</span>
@@ -149,7 +149,7 @@
 						</div>
 					{:else if monitoringSummary.backups?.recent?.length}
 						<div class="space-y-3">
-							{#each monitoringSummary.backups.recent.slice(0, 5) as backup}
+							{#each monitoringSummary.backups.recent.slice(0, 5) as backup, i (`${backup.database_name}-${backup.started_at}-${i}`)}
 								<div class="rounded-lg bg-slate-50 p-3 text-sm">
 									<div class="flex items-center justify-between gap-3">
 										<span class="font-semibold">{backup.status}</span>
@@ -170,7 +170,7 @@
 			</section>
 		{:else if isLoading}
 			<section class="grid gap-3 md:grid-cols-4">
-				{#each Array(4) as _}
+				{#each Array(4) as _, i (i)}
 					<div class="h-28 animate-pulse rounded-lg bg-white shadow-sm"></div>
 				{/each}
 			</section>

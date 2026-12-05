@@ -7,7 +7,7 @@ const PLACEHOLDER_PATTERN = /REPLACE_WITH_|your_/i;
 const CONFIG_FILES = ['wrangler.jsonc', 'wrangler.pages.jsonc', 'wrangler.realtime.jsonc'];
 
 async function loadDotEnv(path = '.env') {
-	let content = '';
+	let content;
 	try {
 		content = await readFile(resolve(path), 'utf8');
 	} catch {

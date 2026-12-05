@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
 	import { slide } from 'svelte/transition';
 	import type { BukuKasRecord } from '$lib/types/laporan';
 	import { formatRupiah } from '$lib/utils/currency';
@@ -42,7 +43,7 @@
 	let showBebanLain = $state(true);
 
 	// Track expanded items
-	let expandedItems = $state(new Set<string>());
+	const expandedItems = new SvelteSet<string>();
 
 	function toggleExpand(name: string) {
 		if (expandedItems.has(name)) {
@@ -50,7 +51,6 @@
 		} else {
 			expandedItems.add(name);
 		}
-		expandedItems = new Set(expandedItems);
 	}
 
 	function groupAndSumByName(items: BukuKasRecord[]): { nama: string; total: number }[] {
@@ -94,7 +94,7 @@
 				{#if qrisData.length === 0}
 					<li class="py-1 text-xs text-slate-400 italic">Tidak ada data</li>
 				{/if}
-				{#each groupAndSumByName(qrisData).sort((a, b) => b.total - a.total) as grouped}
+				{#each groupAndSumByName(qrisData).sort((a, b) => b.total - a.total) as grouped (grouped.nama)}
 					<li class="flex items-center justify-between text-xs text-slate-700 sm:text-sm">
 						<button
 							type="button"
@@ -113,7 +113,7 @@
 				{#if tunaiData.length === 0}
 					<li class="py-1 text-xs text-slate-400 italic">Tidak ada data</li>
 				{/if}
-				{#each groupAndSumByName(tunaiData).sort((a, b) => b.total - a.total) as grouped}
+				{#each groupAndSumByName(tunaiData).sort((a, b) => b.total - a.total) as grouped (grouped.nama)}
 					<li class="flex items-center justify-between text-xs text-slate-700 sm:text-sm">
 						<button
 							type="button"

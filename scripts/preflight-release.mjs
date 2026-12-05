@@ -120,7 +120,7 @@ export function assertProvenance() {
 }
 
 export function currentToolchain() {
-	let pnpm = '';
+	let pnpm;
 	try {
 		pnpm = run('pnpm --version');
 	} catch {

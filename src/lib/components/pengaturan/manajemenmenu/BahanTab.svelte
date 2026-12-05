@@ -145,7 +145,7 @@
 					</button>
 				{/if}
 
-				{#each availableCategories as cat}
+				{#each availableCategories as cat (cat)}
 					{@const count = getCategoryCount(cat)}
 					{#if count > 0}
 						<button
@@ -177,7 +177,7 @@
 		<div class="mx-auto max-w-5xl px-4 pb-24 md:px-6">
 			{#if isLoadingBahan}
 				<div class="flex flex-col gap-2.5 md:grid md:grid-cols-2 md:gap-3">
-					{#each Array(4) as _}
+					{#each Array(4) as _, i (i)}
 						<div class="h-24 animate-pulse rounded-2xl bg-slate-100"></div>
 					{/each}
 				</div>
@@ -204,7 +204,7 @@
 				</div>
 			{:else}
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:gap-3.5">
-					{#each filteredBahan as bahan}
+					{#each filteredBahan as bahan (bahan.id)}
 						{@const isLow =
 							Number(bahan.ambang_stok || 0) > 0 &&
 							Number(bahan.stok_saat_ini || 0) <= Number(bahan.ambang_stok || 0)}

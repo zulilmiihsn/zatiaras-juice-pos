@@ -42,11 +42,13 @@
 		return branchLabel(branch) ?? '…';
 	});
 
+	let destroyed = false;
+
 	onMount(async () => {
 		void stockPolicyState.refresh();
 
 		// Jika role belum ada di store, validasi dari session backend.
-		if (!currentUserRole) {
+		if (!userRole.value) {
 			await hydrateSessionRole();
 		}
 	});
@@ -73,6 +75,7 @@
 
 	async function cekSesiToko() {
 		const shift = await readActiveShift();
+		if (destroyed) return;
 		statusTokoDiketahui = shift !== undefined;
 		if (shift === undefined) return;
 		sesiAktif = shift;
@@ -82,6 +85,7 @@
 		if (sesiAktif?.id) {
 			try {
 				const summary = await getSesiSummary(sesiAktif.id);
+				if (destroyed) return;
 				if (summary) {
 					sesiKasSummary = {
 						modalAwal: summary.modalAwal,
@@ -96,6 +100,7 @@
 				const kasRaw = (await transactionService.getRows('buku_kas', {
 					id_sesi_toko: sesiAktif.id
 				})) as unknown as BukuKasRecord[];
+				if (destroyed) return;
 				const kas: BukuKasRecord[] = Array.isArray(kasRaw) ? kasRaw : [];
 				const penjualanTunai = kas
 					.filter((t) => t.tipe === 'in' && t.metode_bayar === 'tunai')
@@ -121,6 +126,7 @@
 					uangKasir
 				};
 			} catch {
+				if (destroyed) return;
 				sesiKasSummary = {
 					modalAwal: modalAwal ?? 0,
 					totalPenjualan: 0,
@@ -157,6 +163,7 @@
 		});
 	});
 	onDestroy(() => {
+		destroyed = true;
 		if (offDashboardRefreshBus) {
 			offDashboardRefreshBus();
 			offDashboardRefreshBus = null;
@@ -169,7 +176,7 @@
 	async function handleOpenTokoModal() {
 		// Jika kasir, cek apakah PIN sudah dikonfigurasi.
 		// Jika belum disetup pemilik, auto-bypass agar kasir bisa langsung buka/tutup sesi kios.
-		if (isKasirRole(currentUserRole)) {
+		if (isKasirRole(userRole.value)) {
 			let isPinSet = securitySettings.value?.pinConfigured;
 			if (isPinSet === undefined) {
 				try {
@@ -180,13 +187,16 @@
 				} catch {
 					isPinSet = false;
 				}
+				if (destroyed) return;
 			}
 
 			// Pending action setelah PIN benar
 			if (isPinSet && !(await requestPinAccess('beranda'))) return;
+			if (destroyed) return;
 		}
 		// Non-kasir atau PIN belum disetup langsung buka modal (auto-bypass)
 		cekSesiToko().then(() => {
+			if (destroyed) return;
 			if (!statusTokoDiketahui) {
 				showToast('Status kios belum bisa diperiksa. Coba cek lagi.', 'warning');
 				return;

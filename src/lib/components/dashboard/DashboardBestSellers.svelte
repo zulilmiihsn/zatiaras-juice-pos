@@ -39,7 +39,7 @@
 	</div>
 	{#if dashboard.isLoadingBestSellers}
 		<div class="flex flex-col gap-2.5">
-			{#each Array(3) as _}
+			{#each Array(3) as _, i (i)}
 				<div
 					class="flex animate-pulse items-center gap-3.5 rounded-[24px] bg-white p-3.5 shadow-xs"
 				>
@@ -65,7 +65,7 @@
 		</div>
 	{:else}
 		<div class="flex flex-col gap-2.5">
-			{#each dashboard.bestSellers.slice(0, 5) as m, i}
+			{#each dashboard.bestSellers.slice(0, 5) as m, i (`${m.nama}-${i}`)}
 				<div
 					class="soft-float-card relative flex items-center justify-between overflow-visible p-3.5 transition-all duration-200 hover:shadow-md active:scale-[0.99]"
 				>

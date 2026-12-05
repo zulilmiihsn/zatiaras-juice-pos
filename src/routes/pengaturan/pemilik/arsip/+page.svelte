@@ -239,7 +239,7 @@
 					disabled={!hydrated || loading || previewLoading}
 					class="mb-4 w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-base focus:border-emerald-500 focus:outline-none disabled:opacity-60"
 				>
-					{#each years as y}
+					{#each years as y (y)}
 						<option value={String(y)}
 							>Sepanjang {y}{y === currentYear ? ' (sampai hari ini)' : ''}</option
 						>
@@ -391,7 +391,7 @@
 							{/if}
 							{#if result.parts && result.parts.length > 1}
 								<div class="mt-2 flex flex-wrap items-center gap-2">
-									{#each result.parts as part}
+									{#each result.parts as part (part.jobId)}
 										<button
 											type="button"
 											onclick={() => downloadJob(part.jobId, part.filename)}

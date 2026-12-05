@@ -532,9 +532,8 @@ async function cleanupJournal({
 	repoRoot
 }) {
 	let current = journal;
-	let lookup = null;
 	if (!current.transaction_id) {
-		lookup = await lookupByIdempotency({
+		const lookup = await lookupByIdempotency({
 			journal: current,
 			config,
 			runner,

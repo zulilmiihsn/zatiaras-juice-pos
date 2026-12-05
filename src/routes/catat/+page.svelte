@@ -411,7 +411,7 @@
 
 						{#if s.isLoadingRecent}
 							<div class="flex flex-col gap-2">
-								{#each Array(3) as _}
+								{#each Array(3) as _, i (i)}
 									<div class="h-12 w-full animate-pulse rounded-xl bg-slate-100"></div>
 								{/each}
 							</div>
@@ -439,7 +439,7 @@
 							</div>
 						{:else}
 							<div class="flex flex-col gap-2">
-								{#each s.recentTransactions.slice(0, 4) as trx}
+								{#each s.recentTransactions.slice(0, 4) as trx, i (trx.id ?? `${trx.waktu ?? ''}-${i}`)}
 									<div
 										class="flex items-center justify-between rounded-xl border border-slate-100 bg-white p-2.5 transition-all hover:bg-slate-50"
 									>

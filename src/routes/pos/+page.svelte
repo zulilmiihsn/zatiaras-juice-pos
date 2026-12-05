@@ -76,7 +76,7 @@
 					onclick={s.handleSelectCategoryAll}>Semua</button
 				>
 				{#if (s.categories ?? []).length === 0 && s.pos.isLoadingProducts}
-					{#each Array(4) as _, _i}
+					{#each Array(4) as _, i (i)}
 						<div
 							class="pos-skeleton-pulse h-[44px] min-w-[96px] shrink-0 rounded-full bg-white/80"
 						></div>
@@ -150,7 +150,6 @@
 		totalItems={s.totalItems}
 		totalHarga={s.totalHarga}
 		onOpenCart={s.openCartModal}
-		onClearCart={s.clearCart}
 	/>
 </div>
 

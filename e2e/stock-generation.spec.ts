@@ -115,9 +115,18 @@ test('stale stock load cannot overwrite newer data', async ({ page }) => {
 	await doubleRefresh(page, calls);
 	await expect(page.getByText('Gula Bersih').first()).toBeVisible({ timeout: 15000 });
 
+	const staleResponse = page.waitForResponse(
+		(res) => res.request().method() === 'GET' && new URL(res.url()).pathname === '/api/bahan'
+	);
 	gate.release('marker');
-	// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
-	await page.waitForTimeout(1000);
+	expect(await (await staleResponse).json()).toEqual([MARKER_BAHAN]);
+	// Tunggu aktif kemunculan marker basi sesudah respons tiba agar tak lolos instan.
+	const staleRendered = await page
+		.getByText('STALE-MARKER-XYZ')
+		.waitFor({ timeout: 500 })
+		.then(() => true)
+		.catch(() => false);
+	expect(staleRendered).toBe(false);
 	await expect(page.getByText('STALE-MARKER-XYZ')).toHaveCount(0);
 	await expect(page.getByText('Gula Bersih').first()).toBeVisible();
 	await expect(page.getByText('Gagal memuat data stok bahan')).toHaveCount(0);

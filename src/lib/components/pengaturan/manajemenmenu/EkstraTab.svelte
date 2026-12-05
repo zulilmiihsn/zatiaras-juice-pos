@@ -48,7 +48,7 @@
 		<div class="mx-auto max-w-5xl px-4 pb-24 md:px-6">
 			{#if isLoadingEkstra}
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:gap-3.5 lg:grid-cols-3">
-					{#each Array(6) as _}
+					{#each Array(6) as _, i (i)}
 						<div class="h-20 animate-pulse rounded-2xl bg-slate-100"></div>
 					{/each}
 				</div>
@@ -68,7 +68,7 @@
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:gap-3.5 lg:grid-cols-3">
 					{#each ekstraList.filter((e) => e.nama
 							.toLowerCase()
-							.includes(searchEkstra.trim().toLowerCase())) as ekstra}
+							.includes(searchEkstra.trim().toLowerCase())) as ekstra (ekstra.id)}
 						<div
 							class="group relative flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs transition-all hover:border-pink-200 hover:shadow-md active:scale-[0.99]"
 						>

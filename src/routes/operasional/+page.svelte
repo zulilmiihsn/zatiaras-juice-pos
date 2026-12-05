@@ -214,7 +214,7 @@
 			<p>ID: {form.receiptId}</p>
 			<p>{form.receipt.committed_at}</p>
 			<ul>
-				{#each form.receipt.items as item}
+				{#each form.receipt.items as item, i (`${i}-${item.nama}`)}
 					<li>{item.jumlah} × {item.nama} · {rupiah(item.nominal)}</li>
 				{/each}
 			</ul>

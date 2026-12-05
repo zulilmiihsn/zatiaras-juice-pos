@@ -110,7 +110,7 @@
 								bind:value={s.mutasiUnit}
 								class="cursor-pointer appearance-none rounded-2xl border border-pink-200/90 bg-white py-2.5 pr-8 pl-3.5 text-xs font-black text-pink-700 shadow-2xs transition-all hover:bg-pink-50/50 focus:border-pink-500 focus:outline-none sm:text-sm"
 							>
-								{#each s.mutasiCompatibleUnits as unit}
+								{#each s.mutasiCompatibleUnits as unit (unit.value)}
 									<option value={unit.value}>{unit.label}</option>
 								{/each}
 							</select>
@@ -191,7 +191,7 @@
 
 						<!-- Standard Numerical Presets based on mutasiType -->
 						{#if s.mutasiType === 'tambah'}
-							{#each [1, 2, 5, 10, 20] as val}
+							{#each [1, 2, 5, 10, 20] as val (val)}
 								<button
 									type="button"
 									onclick={() => s.setQuickAmount(val)}
@@ -201,7 +201,7 @@
 								</button>
 							{/each}
 						{:else}
-							{#each [1, 2, 5, 10] as val}
+							{#each [1, 2, 5, 10] as val (val)}
 								<button
 									type="button"
 									onclick={() => s.setQuickAmount(val)}
@@ -248,7 +248,7 @@
 					<!-- Quick Tag Pills -->
 					<div class="flex flex-wrap gap-1.5 pt-1">
 						{#if s.mutasiType === 'tambah'}
-							{#each ['Pasar Subuh', 'Supplier Grosir', 'Supermarket', 'Restock Toko'] as tag}
+							{#each ['Pasar Subuh', 'Supplier Grosir', 'Supermarket', 'Restock Toko'] as tag (tag)}
 								<button
 									type="button"
 									onclick={() => s.setQuickNote(tag)}
@@ -258,7 +258,7 @@
 								</button>
 							{/each}
 						{:else}
-							{#each ['Kadaluarsa / Basi', 'Tumpah / Pecah', 'Koreksi Hitungan', 'Penyusutan Alami'] as tag}
+							{#each ['Kadaluarsa / Basi', 'Tumpah / Pecah', 'Koreksi Hitungan', 'Penyusutan Alami'] as tag (tag)}
 								<button
 									type="button"
 									onclick={() => s.setQuickNote(tag)}
@@ -497,7 +497,7 @@
 								</p>
 							{:else}
 								<div class="no-scrollbar flex max-h-[195px] flex-col gap-2 overflow-y-auto pr-1">
-									{#each s.filteredMutations as preset}
+									{#each s.filteredMutations as preset (preset.key)}
 										<button
 											type="button"
 											onclick={() => s.applyMutationFromHistory(preset)}

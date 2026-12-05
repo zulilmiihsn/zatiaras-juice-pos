@@ -142,7 +142,7 @@
 					}}
 				>
 					<option value="">-- Tanpa Bahan Baku (Add-on Saja) --</option>
-					{#each bahanList.filter((b) => b.is_active !== false) as bahan}
+					{#each bahanList.filter((b) => b.is_active !== false) as bahan (bahan.id)}
 						<option value={String(bahan.id)}>
 							{bahan.nama} ({bahan.satuan})
 						</option>
@@ -179,7 +179,7 @@
 								class="w-full cursor-pointer appearance-none rounded-xl border border-slate-200/90 bg-white py-2 pr-7 pl-2.5 text-xs font-semibold text-slate-800 transition-all hover:border-pink-300 focus:border-pink-500 focus:ring-2 focus:ring-pink-500/20 focus:outline-none"
 								bind:value={ekstraForm.satuan_resep}
 							>
-								{#each ekstraCompatibleUnits as unit}
+								{#each ekstraCompatibleUnits as unit (unit.value)}
 									<option value={unit.value}>{unit.label}</option>
 								{/each}
 							</select>

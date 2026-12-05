@@ -1,3 +1,4 @@
+// @ts-check
 import { dispatchOrderNotifications } from './orderNotifications/delivery';
 import { BRANCH_GROUPS, branchContext, getD1Database } from './branchResolver';
 import { drainAuditOutbox } from './auditDrain';

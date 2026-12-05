@@ -22,7 +22,7 @@
 </script>
 
 <ul class="divide-y divide-slate-100 border-t border-slate-100 {padat ? 'mt-3' : 'mt-4'}">
-	{#each items as item}
+	{#each items as item, idx (`${idx}-${item.nama}`)}
 		<li class={padat ? 'py-2.5' : 'py-3'}>
 			<div class="flex items-start justify-between gap-3">
 				<span class="text-sm font-bold text-slate-800">
@@ -49,7 +49,7 @@
 							{formatLevelLabel('es', item.es)}
 						</span>
 					{/if}
-					{#each item.tambahan as extra}
+					{#each item.tambahan as extra, extraIdx (`${extraIdx}-${extra.nama}`)}
 						<span
 							class={padat
 								? 'rounded-md bg-pink-50 px-1.5 py-0.5 font-medium text-pink-700'

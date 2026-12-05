@@ -482,12 +482,15 @@ for (const viewport of [
 			await expect(historyCard).toBeVisible({ timeout: 30_000 });
 			const settingsRequestsBeforePrint = currentSettingsRequests;
 			await historyCard.click();
-			await expect(page.getByRole('dialog')).toBeVisible();
-			await page
-				.getByRole('button', { name: 'Cetak Struk', exact: true })
-				.click({ noWaitAfter: true });
-			// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
-			await page.waitForTimeout(500);
+			const historyDialog = page.getByRole('dialog');
+			await expect(historyDialog).toBeVisible();
+			const reprintButton = historyDialog.getByRole('button', {
+				name: 'Cetak Struk',
+				exact: true
+			});
+			await reprintButton.click({ noWaitAfter: true });
+			await expect(page.getByText('Gagal mencetak struk', { exact: true })).toBeVisible();
+			await expect(reprintButton).toBeEnabled();
 			expect(
 				historyDetailRequests,
 				'snapshot reprint must not query current transaction details'
