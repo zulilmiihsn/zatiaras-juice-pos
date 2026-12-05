@@ -23,6 +23,7 @@ import {
 	ownerUsernameForTest
 } from './e2e-environment.mjs';
 import { runE2e } from './run-playwright-local.mjs';
+import { attachE2eSocketGuard } from './e2e-server.mjs';
 
 test('UI owner assignment is deterministic, seeded and distributed without bypassing auth limits', () => {
 	const titles = Array.from({ length: 1000 }, (_, index) => `Isolated owner behavior ${index}`);
@@ -437,5 +438,26 @@ test('configuration initialization failure does not touch project state', () => 
 	assert.throws(
 		() => createE2eEnvironment(join(tmpdir(), 'nonexistent-e2e-parent', 'nested')),
 		/ENOENT/
+	);
+});
+
+test('e2e-server socket guard ignores expected client disconnects and rethrows unexpected errors', () => {
+	const fakeHttpServer = new EventEmitter();
+	attachE2eSocketGuard(fakeHttpServer);
+	assert.equal(fakeHttpServer.keepAliveTimeout, 120_000);
+	assert.equal(fakeHttpServer.headersTimeout, 121_000);
+
+	const socket = new EventEmitter();
+	fakeHttpServer.emit('connection', socket);
+
+	assert.doesNotThrow(() =>
+		socket.emit('error', Object.assign(new Error('reset'), { code: 'ECONNRESET' }))
+	);
+	assert.doesNotThrow(() =>
+		socket.emit('error', Object.assign(new Error('pipe'), { code: 'EPIPE' }))
+	);
+	assert.throws(
+		() => socket.emit('error', Object.assign(new Error('denied'), { code: 'EACCES' })),
+		{ code: 'EACCES' }
 	);
 });
