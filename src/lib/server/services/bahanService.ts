@@ -45,7 +45,7 @@ const BAHAN_SELECT_COLUMNS = {
 	updated_at: bahan.updated_at
 };
 
-// Kolom idempotency internal (operation_key, request_fingerprint) hanya dipakai oleh purchaseUseCase.
+// Kolom internal server (request_fingerprint) sengaja tidak diproyeksikan; operation_key tetap disertakan untuk jejak idempotency kulakan.
 const BAHAN_MUTASI_SELECT_COLUMNS = {
 	id: bahanMutasi.id,
 	cabang_id: bahanMutasi.cabang_id,
@@ -54,6 +54,7 @@ const BAHAN_MUTASI_SELECT_COLUMNS = {
 	stok_setelah: bahanMutasi.stok_setelah,
 	sumber: bahanMutasi.sumber,
 	referensi_id: bahanMutasi.referensi_id,
+	operation_key: bahanMutasi.operation_key,
 	catatan: bahanMutasi.catatan,
 	dibuat_oleh: bahanMutasi.dibuat_oleh,
 	created_at: bahanMutasi.created_at
