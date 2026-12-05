@@ -27,7 +27,7 @@ export async function clearTerminalArchiveJob(
 		.bind(branch, id)
 		.first<{ status: string }>();
 	if (!row) throw new DomainError(503, 'Klaim arsip cabang belum dapat diperiksa.');
-	if (['completed', 'orphan', 'failed'].includes(row.status))
+	if (['completed', 'restored', 'orphan', 'failed'].includes(row.status))
 		await storage.transaction(async (tx) => {
 			if ((await tx.get(KIOSK_ARCHIVE_JOB)) === id) await tx.delete(KIOSK_ARCHIVE_JOB);
 		});

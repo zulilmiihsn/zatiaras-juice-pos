@@ -486,6 +486,43 @@ try {
 				);
 				assert.equal((await archive('reserve')).status, 409);
 				await post(branch, 'project', null);
+				// Simulate a lost release after commit, followed by a restore before the next open.
+				await db
+					.prepare("UPDATE archive_jobs SET status='uploading' WHERE cabang_id=? AND id=?")
+					.bind(branch, id)
+					.run();
+				assert.equal((await archive('reserve')).status, 200);
+				for (const status of ['completed', 'restored']) {
+					await db
+						.prepare('UPDATE archive_jobs SET status=? WHERE cabang_id=? AND id=?')
+						.bind(status, branch, id)
+						.run();
+				}
+				const nextId = 'after-restored-archive';
+				assert.equal(
+					(
+						await post(branch, 'owner/shift-open', {
+							branch,
+							actorId: 'owner',
+							id: nextId,
+							pin: '9876',
+							openingCash: 0
+						})
+					).status,
+					'opened'
+				);
+				assert.equal(
+					(
+						await post(branch, 'owner/shift-close', {
+							branch,
+							actorId: 'owner',
+							id: nextId,
+							pin: '9876'
+						})
+					).status,
+					'closed'
+				);
+				await post(branch, 'project', null);
 			}
 			await post(branch, 'quota', quota);
 			if (index === 0 && (branchOrigin || process.argv.includes('--browser')))
