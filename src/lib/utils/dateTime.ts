@@ -151,7 +151,7 @@ export function witaToUtcRange(dateStr: string): { startUtc: string; endUtc: str
 			endUtc: endUtc.toISOString()
 		};
 	} catch (error) {
-		throw new Error(`Failed to convert date: ${dateStr}`);
+		throw new Error(`Failed to convert date: ${dateStr}`, { cause: error });
 	}
 }
 

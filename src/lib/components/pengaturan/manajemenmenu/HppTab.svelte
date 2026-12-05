@@ -308,7 +308,7 @@
 
 			<!-- Menu Grid List -->
 			<div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-2">
-				{#each filteredHppMenus as menu}
+				{#each filteredHppMenus as menu (menu.id)}
 					{@const overhead = Math.round(Number(liveOverheadPerItem || 0))}
 					{@const hasJumbo = Number(menu.harga_jumbo || 0) > 0}
 

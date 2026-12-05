@@ -161,7 +161,7 @@ export async function buildPosCatalog(
 		}))
 	);
 	const policy = await loadStockPolicy(db, branch);
-	let epochToken = '';
+	let epochToken: string;
 	try {
 		epochToken = await signStockPolicyEpoch(platform?.env, {
 			branch,

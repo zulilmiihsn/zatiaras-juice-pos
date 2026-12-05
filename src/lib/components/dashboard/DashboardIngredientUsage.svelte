@@ -70,7 +70,7 @@
 		</div>
 	{:else}
 		<div class="flex flex-col gap-2.5">
-			{#each dashboard.topIngredients as ing, i}
+			{#each dashboard.topIngredients as ing, i (`${ing.nama}-${i}`)}
 				<div
 					class="soft-float-card relative flex items-center justify-between overflow-visible p-3.5 transition-all duration-200 hover:shadow-md active:scale-[0.99] {ing.is_low
 						? 'border border-rose-200/80 bg-rose-50/20'

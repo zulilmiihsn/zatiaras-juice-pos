@@ -72,7 +72,7 @@
 			role="group"
 			aria-labelledby="filter-type-label"
 		>
-			{#each [{ id: 'harian', label: 'Harian' }, { id: 'mingguan', label: 'Mingguan' }, { id: 'bulanan', label: 'Bulanan' }, { id: 'tahunan', label: 'Tahunan' }] as p}
+			{#each [{ id: 'harian', label: 'Harian' }, { id: 'mingguan', label: 'Mingguan' }, { id: 'bulanan', label: 'Bulanan' }, { id: 'tahunan', label: 'Tahunan' }] as p (p.id)}
 				<button
 					type="button"
 					class="cursor-pointer rounded-full px-4 py-2.5 text-xs font-extrabold transition-all duration-200 active:scale-95 {filterType ===
@@ -127,7 +127,7 @@
 					class="flex-1 rounded-2xl border border-slate-200/90 bg-slate-50/70 px-3.5 py-2.5 text-sm font-bold text-slate-900 shadow-xs transition-all outline-none focus:border-pink-500 focus:bg-white focus:ring-4 focus:ring-pink-500/15"
 					bind:value={filterMonth}
 				>
-					{#each Array(12) as _, i}
+					{#each Array(12) as _, i (i)}
 						<option value={(i + 1).toString().padStart(2, '0')}>
 							{new Date(2024, i).toLocaleDateString('id-ID', { month: 'long' })}
 						</option>
@@ -138,7 +138,7 @@
 					class="flex-1 rounded-2xl border border-slate-200/90 bg-slate-50/70 px-3.5 py-2.5 text-sm font-bold text-slate-900 shadow-xs transition-all outline-none focus:border-pink-500 focus:bg-white focus:ring-4 focus:ring-pink-500/15"
 					bind:value={filterYear}
 				>
-					{#each availableYears as yr}
+					{#each availableYears as yr (yr)}
 						<option value={yr}>{yr}</option>
 					{/each}
 				</select>
@@ -151,7 +151,7 @@
 				Pilih Tahun
 			</label>
 			<select id="tahunan-year" class="form-input-soft" bind:value={filterYear}>
-				{#each availableYears as yr}
+				{#each availableYears as yr (yr)}
 					<option value={yr}>{yr}</option>
 				{/each}
 			</select>

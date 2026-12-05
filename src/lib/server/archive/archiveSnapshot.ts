@@ -208,7 +208,7 @@ export function summarizeManualRows(bukuKas: ArchiveRow[]): Map<string, ManualSu
 		if (sumber === 'pos') continue;
 
 		const waktuStr = String(r.waktu || '');
-		let tanggalWita = '';
+		let tanggalWita: string;
 		try {
 			const d = new Date(waktuStr);
 			const witaTime = new Date(d.getTime() + 8 * 60 * 60 * 1000);

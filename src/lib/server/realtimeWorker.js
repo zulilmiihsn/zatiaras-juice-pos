@@ -1,3 +1,4 @@
+// @ts-check
 import { dispatchOrderNotifications } from './orderNotifications/delivery';
 import {
 	BRANCH_GROUPS,

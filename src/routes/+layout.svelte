@@ -373,6 +373,20 @@
 	{/if}
 {/snippet}
 
+{#if !offlineSummaryView}
+	<PinModal
+		bind:show={showPinModal}
+		title={pinAccess.request ? 'Verifikasi Aksi' : 'Akses Terkunci'}
+		subtitle={pinAccess.request
+			? 'Masukkan PIN untuk melanjutkan'
+			: 'Masukkan PIN untuk mengakses halaman ini'}
+		onVerify={(pin) => verifyPagePin(pin, currentLockedPage)}
+		onSuccess={handlePinSuccess}
+		onError={handlePinError}
+		onClose={handlePinClose}
+	/>
+{/if}
+
 {#if showNav}
 	<div class="page-transition bg-canvas flex min-h-dvh flex-col">
 		<!-- Tanpa overflow-y-auto: container ini tidak pernah overflow
@@ -381,19 +395,6 @@
 		<div class="min-h-0 flex-1 pl-(--app-nav-width)">
 			{@render content()}
 		</div>
-		{#if showPinModal && !offlineSummaryView}
-			<PinModal
-				show={showPinModal}
-				title={pinAccess.request ? 'Verifikasi Aksi' : 'Akses Terkunci'}
-				subtitle={pinAccess.request
-					? 'Masukkan PIN untuk melanjutkan'
-					: 'Masukkan PIN untuk mengakses halaman ini'}
-				onVerify={(pin) => verifyPagePin(pin, currentLockedPage)}
-				onSuccess={handlePinSuccess}
-				onError={handlePinError}
-				onClose={handlePinClose}
-			/>
-		{/if}
 		<AppNav />
 	</div>
 {:else}
@@ -401,19 +402,6 @@
 		<div class="min-h-0 flex-1">
 			{@render content()}
 		</div>
-		{#if showPinModal && !offlineSummaryView}
-			<PinModal
-				show={showPinModal}
-				title={pinAccess.request ? 'Verifikasi Aksi' : 'Akses Terkunci'}
-				subtitle={pinAccess.request
-					? 'Masukkan PIN untuk melanjutkan'
-					: 'Masukkan PIN untuk mengakses halaman ini'}
-				onVerify={(pin) => verifyPagePin(pin, currentLockedPage)}
-				onSuccess={handlePinSuccess}
-				onError={handlePinError}
-				onClose={handlePinClose}
-			/>
-		{/if}
 	</div>
 {/if}
 

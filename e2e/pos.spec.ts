@@ -962,15 +962,17 @@ for (const viewport of [
 			await expect(historyCard).toBeVisible({ timeout: 30_000 });
 			const settingsRequestsBeforePrint = currentSettingsRequests;
 			await historyCard.click();
-			await expect(page.getByRole('dialog')).toBeVisible();
-			const reprint = page
-				.getByRole('dialog')
-				.getByRole('button', { name: 'Cetak Struk', exact: true });
-			await reprint.click();
+			const historyDialog = page.getByRole('dialog');
+			await expect(historyDialog).toBeVisible();
+			const reprintButton = historyDialog.getByRole('button', {
+				name: 'Cetak Struk',
+				exact: true
+			});
+			await reprintButton.click({ noWaitAfter: true });
 			// This desktop fixture selects the Android printer. The toast marks completion,
 			// including any reads that a snapshot reprint must not perform.
 			await expect(page.getByText('Gagal mencetak struk', { exact: true })).toBeVisible();
-			await expect(reprint).toBeEnabled();
+			await expect(reprintButton).toBeEnabled();
 			expect(
 				historyDetailRequests,
 				'snapshot reprint must not query current transaction details'

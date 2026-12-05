@@ -92,21 +92,26 @@ async function dispatchSale(page: Page): Promise<void> {
 	});
 }
 
+const isBahanUrl = (url: string): boolean => new URL(url).pathname === '/api/bahan';
+
 // Navigasi SPA via tautan navbar (tanpa muat ulang dokumen)
 // agar destroy komponen benar-benar diuji, bukan dokumen baru.
 async function spaGoBeranda(page: Page): Promise<void> {
 	await page.getByRole('link', { name: 'Beranda' }).first().click();
 	await expect(page).toHaveURL(/\/$/);
-	// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
-	await page.waitForTimeout(1000);
+	await expect(page.getByRole('main', { name: 'Halaman stok dan inventaris' })).toBeHidden();
+	await expect(page.getByRole('main', { name: 'Dashboard' })).toBeVisible();
 }
 
 async function spaGoStok(page: Page): Promise<void> {
+	const bahanResponse = page.waitForResponse(
+		(res) => res.request().method() === 'GET' && isBahanUrl(res.url())
+	);
 	await page.getByRole('link', { name: 'Stok' }).first().click();
 	await expect(page).toHaveURL(/\/stok/);
+	await expect(page.getByRole('main', { name: 'Halaman stok dan inventaris' })).toBeVisible();
+	await (await bahanResponse).finished();
 	await expect(page.getByText('Gula Bersih').first()).toBeVisible({ timeout: 15000 });
-	// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
-	await page.waitForTimeout(500);
 }
 
 // Halaman mati tak boleh bereaksi; mount ulang tak gandakan request.
@@ -119,9 +124,12 @@ test('destroyed stock page ignores events and remount stays single', async ({ pa
 	// Pergi SPA: event sesudah destroy tak boleh fetch (listener yatim).
 	await spaGoBeranda(page);
 	const settled = calls();
+	const unexpectedFetch = page
+		.waitForRequest((req) => req.method() === 'GET' && isBahanUrl(req.url()), { timeout: 600 })
+		.then(() => true)
+		.catch(() => false);
 	await dispatchSale(page);
-	// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
-	await page.waitForTimeout(800);
+	expect(await unexpectedFetch).toBe(false);
 	expect(calls()).toBe(settled);
 
 	// Mount ulang: satu load awal per siklus.
@@ -134,10 +142,16 @@ test('destroyed stock page ignores events and remount stays single', async ({ pa
 
 	// Satu event = satu fetch, bukan ganda sisa mount lama.
 	const beforeEvent = calls();
+	const saleRefreshResponse = page.waitForResponse(
+		(res) => res.request().method() === 'GET' && isBahanUrl(res.url())
+	);
 	await dispatchSale(page);
-	await expect.poll(() => calls()).toBe(beforeEvent + 1);
-	// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
-	await page.waitForTimeout(800);
+	await (await saleRefreshResponse).finished();
+	const unexpectedExtraFetch = await page
+		.waitForRequest((req) => req.method() === 'GET' && isBahanUrl(req.url()), { timeout: 600 })
+		.then(() => true)
+		.catch(() => false);
+	expect(unexpectedExtraFetch).toBe(false);
 	expect(calls()).toBe(beforeEvent + 1);
 });
 
@@ -149,14 +163,19 @@ test('leaving during pending load registers nothing', async ({ page }) => {
 	await expect.poll(() => calls()).toBe(1);
 
 	await spaGoBeranda(page);
+	const heldResponse = page.waitForResponse(
+		(res) => res.request().method() === 'GET' && isBahanUrl(res.url())
+	);
 	release();
-	// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
-	await page.waitForTimeout(800);
+	await (await heldResponse).finished();
 	expect(calls()).toBe(1);
 
 	// Event sesudah destroy tak memanggil handler lama.
+	const unexpectedFetch = page
+		.waitForRequest((req) => req.method() === 'GET' && isBahanUrl(req.url()), { timeout: 600 })
+		.then(() => true)
+		.catch(() => false);
 	await dispatchSale(page);
-	// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
-	await page.waitForTimeout(800);
+	expect(await unexpectedFetch).toBe(false);
 	expect(calls()).toBe(1);
 });

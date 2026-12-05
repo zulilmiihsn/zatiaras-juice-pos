@@ -95,7 +95,7 @@
 					Jenis Gula
 				</div>
 				<div class="grid grid-cols-3 gap-2.5">
-					{#each s.sugarOptions as sugar}
+					{#each s.sugarOptions as sugar (sugar.id)}
 						<button
 							class="flex min-h-[46px] cursor-pointer items-center justify-center rounded-2xl px-3 py-2 text-xs font-bold transition-colors duration-150 sm:text-sm {s.selectedSugar ===
 							sugar.id
@@ -115,7 +115,7 @@
 					Jenis Es
 				</div>
 				<div class="grid grid-cols-3 gap-2.5">
-					{#each s.iceOptions as i}
+					{#each s.iceOptions as i (i.id)}
 						<button
 							class="flex min-h-[46px] cursor-pointer items-center justify-center rounded-2xl px-3 py-2 text-xs font-bold transition-colors duration-150 sm:text-sm {s.selectedIce ===
 							i.id

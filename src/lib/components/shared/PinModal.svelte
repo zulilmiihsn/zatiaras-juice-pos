@@ -37,6 +37,16 @@
 		}
 	}
 
+	function resetPinState() {
+		pinInput = '';
+		pinError = '';
+		isShaking = false;
+		if (errorTimeout) {
+			clearTimeout(errorTimeout);
+			errorTimeout = undefined;
+		}
+	}
+
 	function handleDelete() {
 		if (!isVerifying) pinInput = pinInput.slice(0, -1);
 	}
@@ -53,10 +63,9 @@
 		}
 		isVerifying = false;
 		if (result.ok) {
-			if (onSuccess) onSuccess();
+			resetPinState();
 			show = false;
-			pinInput = '';
-			pinError = '';
+			if (onSuccess) onSuccess();
 		} else {
 			pinError = result.message || 'PIN salah';
 			isShaking = true;
@@ -98,6 +107,7 @@
 	backdropClose={false}
 	onkeydown={handleKeyDown}
 	onClose={() => {
+		resetPinState();
 		show = false;
 		onClose?.();
 	}}
@@ -114,6 +124,7 @@
 					type="button"
 					class="absolute top-4 right-4 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/20 text-white transition-all hover:bg-white/30 active:scale-95"
 					onclick={() => {
+						resetPinState();
 						show = false;
 						if (onClose) onClose();
 					}}
@@ -148,7 +159,7 @@
 
 			<!-- PIN Display (Fixed 4 Digits) -->
 			<div class="mb-2 flex justify-center gap-3.5 {isShaking ? 'animate-shake' : ''}">
-				{#each Array(4) as _, i}
+				{#each Array(4) as _, i (i)}
 					<div
 						class="h-4 w-4 rounded-full transition-all duration-150 {pinInput.length > i
 							? 'scale-110 bg-white shadow-xs'
@@ -168,7 +179,7 @@
 
 			<!-- Numpad -->
 			<div class="mb-3 grid grid-cols-3 justify-items-center gap-3">
-				{#each [1, 2, 3, 4, 5, 6, 7, 8, 9] as num}
+				{#each [1, 2, 3, 4, 5, 6, 7, 8, 9] as num (num)}
 					<button
 						type="button"
 						class="h-16 w-16 rounded-2xl border border-white/30 bg-white/20 text-2xl font-bold text-white shadow-lg backdrop-blur-sm transition-all duration-200 hover:bg-white/30 active:bg-white/40 active:shadow-[0_0_20px_rgba(255,255,255,0.5)] disabled:cursor-not-allowed disabled:opacity-50"

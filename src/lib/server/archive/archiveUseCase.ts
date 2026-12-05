@@ -217,7 +217,7 @@ async function findResumedArchive(
 ): Promise<Extract<ArchiveResult, { kind: 'resumed' }> | null> {
 	const completed = await getCompletedJobForYear(rawDb, branch, year).catch(() => null);
 	if (completed?.object_key) {
-		let count = 0;
+		let count: number;
 		try {
 			count = Number((JSON.parse(completed.counts || '{}') as { total?: number }).total || 0);
 		} catch {

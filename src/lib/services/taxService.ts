@@ -279,7 +279,7 @@ async function persistTaxSettings(
 		settings?: unknown;
 		message?: string;
 	};
-	let json: SaveTaxResponse | null = null;
+	let json: SaveTaxResponse | null;
 	try {
 		json = (await res.json()) as SaveTaxResponse;
 	} catch {

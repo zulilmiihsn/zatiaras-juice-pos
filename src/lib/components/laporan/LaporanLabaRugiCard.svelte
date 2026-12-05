@@ -74,7 +74,7 @@
 			<div
 				class="flex flex-col gap-1.5 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 text-xs text-slate-600"
 			>
-				{#each summary.taxBreakdown as b}
+				{#each summary.taxBreakdown as b, i (`${b.nama}-${i}`)}
 					<div class="flex items-center justify-between text-[11px]">
 						<span class="text-slate-500">↳ {b.nama} ({b.persentase}%):</span>
 						<span class="font-bold text-slate-800">Rp {formatRupiah(b.nominal)}</span>

@@ -325,7 +325,7 @@
 						Rekomendasi Pertanyaan
 					</span>
 					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-						{#each visibleSuggestions as item}
+						{#each visibleSuggestions as item (item.query)}
 							{@const IconComponent = item.icon}
 							<button
 								type="button"
@@ -448,6 +448,8 @@
 								<div
 									class="prose prose-sm max-w-none min-w-0 [overflow-wrap:anywhere] break-words text-slate-800"
 								>
+									<!-- renderMarkdown meng-escape semua &, <, > sebelum menyusun tag aman -->
+									<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 									{@html renderMarkdown(msg.content)}
 								</div>
 								{#if msg.isStreaming}
@@ -468,7 +470,7 @@
 			<!-- Saran Pertanyaan Lanjutan -->
 			{#if !s.isLoading}
 				<div class="mt-1 flex flex-wrap gap-1.5 pt-1">
-					{#each visibleFollowUps as item}
+					{#each visibleFollowUps as item (item.query)}
 						<button
 							type="button"
 							onclick={() => handleAiAsk(item.query)}

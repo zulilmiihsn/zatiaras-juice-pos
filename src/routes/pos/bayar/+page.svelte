@@ -202,7 +202,7 @@
 										<div
 											class="mt-1 flex flex-col gap-0.5 rounded-xl bg-slate-50/80 px-3 py-1.5 text-xs"
 										>
-											{#each item.addOns as ekstra}
+											{#each item.addOns as ekstra (ekstra.id)}
 												<div class="flex justify-between gap-3 font-medium text-slate-600">
 													<span class="truncate">+ {ekstra.nama}</span>
 													<span class="shrink-0 font-bold"
@@ -231,7 +231,7 @@
 							Pilih Metode Pembayaran
 						</div>
 						<div class="grid grid-cols-2 gap-3">
-							{#each paymentOptions as opt}
+							{#each paymentOptions as opt (opt.id)}
 								{@const unavailable = s.kiosk && s.isOffline && opt.id !== 'tunai'}
 								<button
 									type="button"
@@ -351,7 +351,7 @@
 				>
 					Uang Pas (Rp {formatRupiah(s.totalHarga)})
 				</button>
-				{#each cashTemplates as t}
+				{#each cashTemplates as t (t)}
 					<button
 						type="button"
 						class="min-h-[44px] cursor-pointer rounded-full border border-pink-200/80 bg-pink-50/70 px-4 py-2 text-xs font-extrabold text-pink-600 shadow-2xs transition-all hover:border-pink-300 hover:bg-pink-100 active:scale-95 md:px-6 md:text-sm"
@@ -362,8 +362,8 @@
 				{/each}
 			</div>
 			<div class="mx-auto grid w-full grid-cols-3 gap-2.5 md:gap-4">
-				{#each keypad as row}
-					{#each row as key}
+				{#each keypad as row, rowIdx (rowIdx)}
+					{#each row as key (key)}
 						<button
 							type="button"
 							class="flex min-h-[50px] w-full cursor-pointer items-center justify-center rounded-2xl bg-slate-100/90 py-3 text-lg font-bold text-slate-800 shadow-2xs transition-all hover:bg-slate-200 active:scale-95 md:py-6 md:text-2xl {key ===

@@ -647,6 +647,7 @@ export async function runBackup({
 			};
 			await atomicWriteJson(join(runDir, 'FAILED.json'), failed, fs).catch(() => undefined);
 		}
+		// eslint-disable-next-line preserve-caught-error -- Sengaja tidak menempelkan cause mentah agar nilai secret tidak bocor.
 		throw new Error(redactValues(error instanceof Error ? error.message : String(error), secrets));
 	}
 }

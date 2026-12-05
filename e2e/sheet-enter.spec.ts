@@ -31,15 +31,21 @@ test('enter in cash input keeps sheet and value', async ({ page }) => {
 	const cashInput = sheet.getByPlaceholder('0');
 	await cashInput.focus();
 	await cashInput.pressSequentially('50000', { delay: 30 });
+	await expect(cashInput).toHaveValue('50.000');
 	await page.keyboard.press('Enter');
-	// Sengaja tidur: jendela "tidak ada yang terjadi", tak ada sinyal DOM untuk ditunggu.
-	await page.waitForTimeout(500);
+	// Tunggu aktif penutupan sheet: lolos hanya bila Enter tidak memicu outro modal.
+	const sheetClosed = await sheet
+		.waitFor({ state: 'hidden', timeout: 500 })
+		.then(() => true)
+		.catch(() => false);
+	expect(sheetClosed).toBe(false);
 	await expect(sheet).toBeVisible();
-	expect(await cashInput.inputValue()).toBe('50.000');
+	await expect(cashInput).toBeFocused();
+	await expect(cashInput).toHaveValue('50.000');
 
 	// Tombol tetap aktif (aktivasi button utuh): Uang Pas mengisi nominal.
 	await page.getByRole('button', { name: /^Uang Pas/ }).click();
-	expect(await cashInput.inputValue()).not.toBe('');
+	await expect(cashInput).not.toHaveValue('');
 
 	// Escape batalkan + fokus aman (sheet tutup, halaman bayar utuh).
 	await cashInput.focus();

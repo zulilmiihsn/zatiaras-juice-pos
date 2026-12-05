@@ -164,7 +164,7 @@
 
 				<!-- Loop Kartu Pajak -->
 				<div class="flex flex-col gap-3">
-					{#each taxState.settings.taxes as tax}
+					{#each taxState.settings.taxes as tax (tax.id)}
 						<div
 							class="soft-float-card flex flex-col p-4.5 transition-all duration-200 md:p-5 {tax.isEnabled
 								? 'border-pink-200/90 bg-white ring-1 ring-pink-500/10'
@@ -384,7 +384,7 @@
 					{#if simResult.breakdowns.length > 0}
 						<!-- Active Tax Breakdown Lines -->
 						<div class="my-0.5 flex flex-col gap-2 border-t border-slate-200/70 pt-2.5">
-							{#each simResult.breakdowns as b}
+							{#each simResult.breakdowns as b, i (`${b.nama}-${i}`)}
 								<div class="flex items-center justify-between text-xs sm:text-sm">
 									<span class="font-medium text-slate-500">↳ {b.nama} ({b.persentase}%):</span>
 									<span class="font-bold text-rose-600">- Rp {formatRupiah(b.nominalPajak)}</span>

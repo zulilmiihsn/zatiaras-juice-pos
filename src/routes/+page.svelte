@@ -50,11 +50,13 @@
 		return branchLabel(branch) ?? '…';
 	});
 
+	let destroyed = false;
+
 	onMount(async () => {
 		void stockPolicyState.refresh();
 
 		// Jika role belum ada di store, validasi dari session backend.
-		if (!currentUserRole) {
+		if (!userRole.value) {
 			await hydrateSessionRole();
 		}
 		if (localStorage.getItem('zatiaras_session')) void cekSesiToko();
@@ -120,7 +122,7 @@
 		}
 		kioskControl = null;
 		const shift = await readActiveShift();
-		if (!isCurrent()) return false;
+		if (destroyed || !isCurrent()) return false;
 		statusTokoDiketahui = shift !== undefined;
 		if (shift === undefined) return false;
 		sesiAktif = shift;
@@ -130,7 +132,7 @@
 		if (sesiAktif?.id) {
 			try {
 				const summary = await getSesiSummary(sesiAktif.id);
-				if (!isCurrent()) return false;
+				if (destroyed || !isCurrent()) return false;
 				if (summary) {
 					sesiKasSummary = {
 						modalAwal: summary.modalAwal,
@@ -145,7 +147,7 @@
 				const kasRaw = (await transactionService.getRows('buku_kas', {
 					id_sesi_toko: sesiAktif.id
 				})) as unknown as BukuKasRecord[];
-				if (!isCurrent()) return false;
+				if (destroyed || !isCurrent()) return false;
 				const kas: BukuKasRecord[] = Array.isArray(kasRaw) ? kasRaw : [];
 				const penjualanTunai = kas
 					.filter((t) => t.tipe === 'in' && t.metode_bayar === 'tunai')
@@ -171,7 +173,7 @@
 					uangKasir
 				};
 			} catch {
-				if (!isCurrent()) return false;
+				if (destroyed || !isCurrent()) return false;
 				sesiKasSummary = {
 					modalAwal: modalAwal ?? 0,
 					totalPenjualan: 0,
@@ -208,6 +210,7 @@
 		});
 	});
 	onDestroy(() => {
+		destroyed = true;
 		shiftRequest++;
 		latestShiftRead = null;
 		if (offDashboardRefreshBus) {
@@ -223,7 +226,7 @@
 		const sameContext = captureShiftContext();
 		// Jika kasir, cek apakah PIN sudah dikonfigurasi.
 		// Jika belum disetup pemilik, auto-bypass agar kasir bisa langsung buka/tutup sesi kios.
-		if (isKasirRole(currentUserRole)) {
+		if (isKasirRole(userRole.value)) {
 			let isPinSet = securitySettings.value?.pinConfigured;
 			if (isPinSet === undefined) {
 				try {
@@ -234,21 +237,23 @@
 				} catch {
 					isPinSet = false;
 				}
+				if (destroyed) return;
 			}
 
 			// Pending action setelah PIN benar
 			if (isPinSet && !(await requestPinAccess('beranda'))) return;
+			if (destroyed) return;
 		}
-		if (!sameContext()) return;
+		if (destroyed || !sameContext()) return;
 		let pending = cekSesiToko();
 		let confirmed = await pending;
 		// Refresh after PIN verification can replace this action's read. Only the latest result
 		// can open the modal; being superseded is not a failed status check.
-		while (sameContext() && latestShiftRead && latestShiftRead !== pending) {
+		while (!destroyed && sameContext() && latestShiftRead && latestShiftRead !== pending) {
 			pending = latestShiftRead;
 			confirmed = await pending;
 		}
-		if (!sameContext() || latestShiftRead !== pending) return;
+		if (destroyed || !sameContext() || latestShiftRead !== pending) return;
 		if (!confirmed) {
 			showToast('Status kios belum bisa diperiksa. Coba cek lagi.', 'warning');
 			return;

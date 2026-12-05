@@ -179,7 +179,7 @@
 			<div class="flex-1" id="stok-list-container">
 				{#if s.isLoading}
 					<div class="flex flex-col gap-2.5">
-						{#each Array(4) as _}
+						{#each Array(4) as _, i (i)}
 							<div class="h-24 animate-pulse rounded-3xl bg-white/70"></div>
 						{/each}
 					</div>
