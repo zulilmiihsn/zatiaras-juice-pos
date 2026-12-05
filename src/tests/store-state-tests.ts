@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { createServer, type ViteDevServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { calculateCartTotal } from '../lib/utils/cartPricing.js';
+import { normalizeStoredCartItems } from '../lib/utils/cartKey.js';
 
 interface HarnessProps {
 	emptyCart?: boolean;
@@ -97,6 +98,50 @@ export function dispose() { smartCache.destroy(); }`;
 		const emptyActual = state({ emptyCart: true });
 		assert.equal(Number(emptyActual.total), 0);
 		assert.equal(Number(emptyActual.qty), 0);
+	});
+
+	await test('legacy cart drafts without jumlah default to one while corrupt quantities are rejected', () => {
+		assert.deepEqual(calculateCartTotal([{ product: { harga: 10_000 } }]), {
+			items: 1,
+			total: 10_000
+		});
+		assert.deepEqual(calculateCartTotal([{ product: { harga: 10_000 }, jumlah: Number.NaN }]), {
+			items: 0,
+			total: 0
+		});
+
+		const legacyNormalized = normalizeStoredCartItems([
+			{
+				product: {
+					id: 'p-1',
+					nama: 'Es Teh',
+					harga: 10_000,
+					price_token: 'tok-legacy'
+				}
+			}
+		]);
+		assert.equal(legacyNormalized.length, 1);
+		assert.equal(legacyNormalized[0].jumlah, 1);
+		assert.equal(legacyNormalized[0].product.price_token, 'tok-legacy');
+		assert.deepEqual(calculateCartTotal(legacyNormalized), { items: 1, total: 10_000 });
+
+		const envelopeNormalized = normalizeStoredCartItems({
+			schema_version: 2,
+			branch: 'samarinda',
+			items: [
+				{ product: { id: 'p-ok', nama: 'Jus Mangga', harga: 12_000 } },
+				{ product: { id: 'p-zero', nama: 'Nol', harga: 10_000 }, jumlah: 0 },
+				{ product: { id: 'p-neg', nama: 'Negatif', harga: 10_000 }, jumlah: -2 },
+				{ product: { id: 'p-float', nama: 'Pecahan', harga: 10_000 }, jumlah: 1.5 },
+				{ product: { id: 'p-str', nama: 'Teks', harga: 10_000 }, jumlah: 'dua' },
+				{ product: { id: 'p-bad-price', nama: 'Harga Rusak', harga: -100 }, jumlah: 1 },
+				{ jumlah: 1 }
+			]
+		});
+		assert.equal(envelopeNormalized.length, 1);
+		assert.equal(envelopeNormalized[0].product.id, 'p-ok');
+		assert.equal(envelopeNormalized[0].jumlah, 1);
+		assert.deepEqual(calculateCartTotal(envelopeNormalized), { items: 1, total: 12_000 });
 	});
 
 	await test('actual canPay rejects empty cart, missing customer, and missing payment', () => {

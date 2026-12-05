@@ -1,6 +1,6 @@
 import { browser } from '$app/environment';
 import { calculateCartTotal } from '$lib/utils/cartPricing';
-import { buildCartItemKey } from '$lib/utils/cartKey';
+import { buildCartItemKey, normalizeStoredCartItems } from '$lib/utils/cartKey';
 import type { CartItem } from '$lib/types/cart';
 import type { PosProduct, PosAddOn } from '$lib/stores/posState.svelte';
 
@@ -19,9 +19,12 @@ function readCart(key: string): CartSnapshot {
 	const saved = localStorage.getItem(key);
 	if (!saved) return emptyCart();
 	const parsed = JSON.parse(saved);
-	if (Array.isArray(parsed)) return { items: parsed, revision: 'legacy' };
+	if (Array.isArray(parsed)) return { items: normalizeStoredCartItems(parsed), revision: 'legacy' };
 	if (Array.isArray(parsed?.items)) {
-		return { items: parsed.items, revision: parsed.revision ?? parsed.updated_at ?? 'legacy' };
+		return {
+			items: normalizeStoredCartItems(parsed.items),
+			revision: parsed.revision ?? parsed.updated_at ?? 'legacy'
+		};
 	}
 	throw new Error('Keranjang tersimpan tidak valid.');
 }
@@ -36,20 +39,21 @@ function loadCartFromStorage(scopedKey?: string): CartSnapshot {
 		// Migrasi otomatis dari key warisan global pos_cart
 		const legacy = localStorage.getItem('pos_cart');
 		if (legacy) {
-			const parsedLegacy = JSON.parse(legacy);
-			if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
+			const migrated = normalizeStoredCartItems(JSON.parse(legacy));
+			if (migrated.length > 0) {
 				localStorage.setItem(
 					key,
 					JSON.stringify({
 						schema_version: 2,
 						branch,
-						items: parsedLegacy,
+						items: migrated,
 						updated_at: new Date().toISOString()
 					})
 				);
 				localStorage.removeItem('pos_cart');
 				return readCart(key);
 			}
+			localStorage.removeItem('pos_cart');
 		}
 	} catch (error) {
 		// Local cart is best-effort when storage is blocked/corrupt; start empty and keep POS usable.
