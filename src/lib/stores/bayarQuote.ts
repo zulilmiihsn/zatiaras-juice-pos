@@ -1,5 +1,5 @@
 /**
- * Helper quote dan kalkulasi pembayaran POS: hitung total keranjang, kunci item,
+ * Helper quote dan kalkulasi pembayaran POS: kunci item,
  * cek stok ketat, permintaan `/api/pos/quote`, validasi katalog offline, dan keypad tunai.
  */
 
@@ -36,23 +36,6 @@ export type OnlineQuoteOutcome =
 			changedMessage?: string;
 	  }
 	| { status: 'failed'; errorMessage: string };
-
-export function calculateBayarCartTotal(cart: CartItem[]): number {
-	return cart.reduce((sum, item) => {
-		const isJumbo = item.porsi === 'jumbo';
-		const basePrice = isJumbo
-			? (item.product.harga_jumbo ?? item.product.harga ?? 0)
-			: (item.product.harga ?? 0);
-		let itemTotal = item.jumlah * basePrice;
-		if (item.addOns) {
-			itemTotal += item.addOns.reduce(
-				(total, addOn) => total + (addOn.harga ?? 0) * item.jumlah,
-				0
-			);
-		}
-		return sum + itemTotal;
-	}, 0);
-}
 
 export function createBayarCartItemKey(item: CartItem): string {
 	return buildCartItemKey({

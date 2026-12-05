@@ -6,6 +6,7 @@
 
 import { goto } from '$app/navigation';
 import { formatRupiah } from '$lib/utils/currency';
+import { calculateCartTotal } from '$lib/utils/performance';
 import { userRole } from '$lib/stores/userRole.svelte';
 import { posCart } from '$lib/stores/posCart.svelte';
 import { showToast } from '$lib/stores/toastState.svelte';
@@ -53,9 +54,9 @@ class BayarState {
 	};
 
 	readonly currentUserRole = $derived(userRole.value || '');
-	readonly totalQty = $derived(this.cart.reduce((sum, item) => sum + item.jumlah, 0));
-	#cartTotalHarga = $derived(bayarQuote.calculateBayarCartTotal(this.cart));
-	readonly totalHarga = $derived(this.#quotedTotal ?? this.#cartTotalHarga);
+	#cartSummary = $derived(calculateCartTotal(this.cart));
+	readonly totalQty = $derived(this.#cartSummary.items);
+	readonly totalHarga = $derived(this.#quotedTotal ?? this.#cartSummary.total);
 	readonly kembalian = $derived(
 		this.#committedReceipt?.change ?? (parseInt(this.cashReceived) || 0) - this.totalHarga
 	);
@@ -171,7 +172,7 @@ class BayarState {
 	};
 
 	#prepareOnlineQuote = async (): Promise<'ready' | 'changed' | 'failed'> => {
-		const outcome = await bayarQuote.requestOnlinePosQuote(this.cart, this.#cartTotalHarga);
+		const outcome = await bayarQuote.requestOnlinePosQuote(this.cart, this.#cartSummary.total);
 		if (outcome.status === 'fallback_offline') return this.#prepareLocalPrice();
 		if (outcome.status === 'failed') {
 			this.#meta.activeQuoteToken = '';

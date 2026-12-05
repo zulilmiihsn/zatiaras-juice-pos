@@ -92,7 +92,11 @@ export function dispose() { smartCache.destroy(); }`;
 			]);
 			assert.equal(calculated.total, expected);
 			assert.equal(calculated.items, props.quantity ?? 2);
+			assert.equal(Number(actual.qty), calculated.items);
 		}
+		const emptyActual = state({ emptyCart: true });
+		assert.equal(Number(emptyActual.total), 0);
+		assert.equal(Number(emptyActual.qty), 0);
 	});
 
 	await test('actual canPay rejects empty cart, missing customer, and missing payment', () => {

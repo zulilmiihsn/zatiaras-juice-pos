@@ -24,25 +24,29 @@ export function throttle<T extends (...args: never[]) => unknown>(
 	};
 }
 
-// Cart calculations (without memoization)
-export const calculateCartTotal = <T>(cart: T[]) => {
+export interface CartTotalItem {
+	product?: {
+		harga?: number | null;
+		harga_jumbo?: number | null;
+	} | null;
+	jumlah?: number | null;
+	porsi?: 'reguler' | 'jumbo' | string;
+	addOns?: ReadonlyArray<{ harga?: number | null }> | null;
+}
+
+// Kalkulasi kanonik kuantitas dan total harga keranjang POS (dipakai bersama oleh posCart dan bayarState).
+export const calculateCartTotal = (cart: readonly CartTotalItem[]) => {
 	let items = 0;
 	let total = 0;
 	for (const item of cart) {
-		const record = item as Record<string, unknown>;
-		const product = record.product as Record<string, unknown> | undefined;
-		const isJumbo = record.porsi === 'jumbo';
+		const qty = item.jumlah ?? 0;
+		const isJumbo = item.porsi === 'jumbo';
 		const basePrice = isJumbo
-			? ((product?.harga_jumbo as number) ?? (product?.harga as number) ?? 0)
-			: ((product?.harga as number) ?? 0);
-		const itemTotal = basePrice * ((record.jumlah as number) ?? 1);
-		const addOnsTotal =
-			((record.addOns as Array<Record<string, unknown>>) || []).reduce(
-				(sum: number, addon: Record<string, unknown>) => sum + ((addon.harga as number) ?? 0),
-				0
-			) * ((record.jumlah as number) ?? 1);
-		total += itemTotal + addOnsTotal;
-		items += (record.jumlah as number | null | undefined) ?? 1;
+			? (item.product?.harga_jumbo ?? item.product?.harga ?? 0)
+			: (item.product?.harga ?? 0);
+		const addOnsUnitTotal = (item.addOns ?? []).reduce((sum, addOn) => sum + (addOn.harga ?? 0), 0);
+		total += (basePrice + addOnsUnitTotal) * qty;
+		items += qty;
 	}
 	return { items, total };
 };
