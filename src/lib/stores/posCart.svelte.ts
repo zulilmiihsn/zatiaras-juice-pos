@@ -21,12 +21,19 @@ function loadCartFromStorage(): CartItem[] {
 			return normalizeStoredCartItems(JSON.parse(saved));
 		}
 
-		// Migrasi otomatis dari key warisan global pos_cart
+		// Migrasi otomatis dari key warisan global pos_cart: simpan salinan baru dulu baru hapus key lama.
 		const legacy = localStorage.getItem('pos_cart');
 		if (legacy) {
 			const migrated = normalizeStoredCartItems(JSON.parse(legacy));
-			localStorage.removeItem('pos_cart');
-			if (migrated.length > 0) {
+			if (migrated.length === 0) {
+				try {
+					localStorage.removeItem('pos_cart');
+				} catch {
+					// Abaikan bila akses storage dibatasi browser
+				}
+				return [];
+			}
+			try {
 				localStorage.setItem(
 					key,
 					JSON.stringify({
@@ -36,8 +43,11 @@ function loadCartFromStorage(): CartItem[] {
 						updated_at: new Date().toISOString()
 					})
 				);
-				return migrated;
+				localStorage.removeItem('pos_cart');
+			} catch {
+				// Penyimpanan penuh: pertahankan pos_cart lama agar reload berikutnya tetap memuat draf.
 			}
+			return migrated;
 		}
 	} catch (error) {
 		// Local cart is best-effort when storage is blocked/corrupt; start empty and keep POS usable.
