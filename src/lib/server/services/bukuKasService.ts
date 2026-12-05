@@ -18,6 +18,41 @@ import { rentangHariWitaUtc } from '$lib/utils/dateTime';
 export type Database = ReturnType<typeof getDb>;
 export type SessionUser = App.Locals['authSession'];
 
+// Kolom internal server (mutation_token, request_fingerprint) sengaja tidak diproyeksikan ke pembaca API.
+const BUKU_KAS_SELECT_COLUMNS = {
+	id: bukuKas.id,
+	cabang_id: bukuKas.cabang_id,
+	waktu: bukuKas.waktu,
+	sumber: bukuKas.sumber,
+	tipe: bukuKas.tipe,
+	jenis: bukuKas.jenis,
+	nominal: bukuKas.nominal,
+	jumlah: bukuKas.jumlah,
+	deskripsi: bukuKas.deskripsi,
+	nama_pelanggan: bukuKas.nama_pelanggan,
+	metode_bayar: bukuKas.metode_bayar,
+	transaction_id: bukuKas.transaction_id,
+	nomor_harian: bukuKas.nomor_harian,
+	tanggal_nomor: bukuKas.tanggal_nomor,
+	idempotency_key: bukuKas.idempotency_key,
+	receipt_snapshot: bukuKas.receipt_snapshot,
+	stock_policy_mode: bukuKas.stock_policy_mode,
+	stock_policy_revision: bukuKas.stock_policy_revision,
+	stock_replay_disposition: bukuKas.stock_replay_disposition,
+	preparation_state: bukuKas.preparation_state,
+	preparation_started_at: bukuKas.preparation_started_at,
+	preparation_revision: bukuKas.preparation_revision,
+	preparation_completed_at: bukuKas.preparation_completed_at,
+	preparation_completed_by: bukuKas.preparation_completed_by,
+	restored_from_archive: bukuKas.restored_from_archive,
+	revision: bukuKas.revision,
+	id_sesi_toko: bukuKas.id_sesi_toko,
+	created_at: bukuKas.created_at,
+	updated_at: bukuKas.updated_at
+};
+
+type BukuKasListRow = Awaited<ReturnType<typeof getBukuKasQuery>>[number];
+
 interface BukuKasFilter {
 	startTime?: string | null;
 	endTime?: string | null;
@@ -101,7 +136,7 @@ async function getBukuKasQuery(
 	}
 
 	return db
-		.select()
+		.select(BUKU_KAS_SELECT_COLUMNS)
 		.from(bukuKas)
 		.where(and(...filters))
 		.orderBy(
@@ -459,7 +494,7 @@ export async function getOrderHistoryForBranch(
 		cursor,
 		cursorPagination
 	);
-	const order = (row: typeof bukuKas.$inferSelect) => ({
+	const order = (row: BukuKasListRow) => ({
 		id: row.id,
 		transaction_id: row.transaction_id,
 		nomor_harian: row.nomor_harian,

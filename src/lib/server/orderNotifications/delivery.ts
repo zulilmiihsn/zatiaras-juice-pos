@@ -1,6 +1,7 @@
 import type { BranchContext } from '../branchResolver';
 import type { OrderPushMessage } from '../../types/orderNotifications';
 import {
+	NOTIFICATION_DEVICE_COLUMNS,
 	deviceById,
 	eventPage,
 	isOriginDevice,
@@ -22,6 +23,7 @@ interface DeliveryRow {
 }
 const MAX_ATTEMPTS = 8;
 const LEASE_MS = 60000;
+const NOTIFICATION_DELIVERY_COLUMNS = 'event_id, device_id, context_id, attempts, lease_id';
 export async function dispatchOrderNotifications(
 	env: NotificationEnv,
 	branch: BranchContext,
@@ -37,7 +39,7 @@ export async function dispatchOrderNotifications(
 	for (;;) {
 		const recipients = await registry
 			.prepare(
-				`SELECT * FROM antrean_notification_devices
+				`SELECT ${NOTIFICATION_DEVICE_COLUMNS} FROM antrean_notification_devices
    WHERE cabang_id=? AND active=1 AND subscription IS NOT NULL AND expires_at>? AND device_id>?
    ORDER BY device_id LIMIT 100`
 			)
@@ -84,7 +86,7 @@ export async function dispatchOrderNotifications(
 	}
 	const due = await db
 		.prepare(
-			`SELECT event_id,device_id,context_id,attempts,lease_id FROM antrean_notification_deliveries
+			`SELECT ${NOTIFICATION_DELIVERY_COLUMNS} FROM antrean_notification_deliveries
   WHERE cabang_id=? AND ((state='pending' AND next_attempt_at<=?) OR (state='leased' AND lease_until<=?))
   ORDER BY next_attempt_at,event_id,device_id LIMIT ?`
 		)
@@ -97,7 +99,7 @@ export async function dispatchOrderNotifications(
 			.prepare(
 				`UPDATE antrean_notification_deliveries SET state='leased',lease_id=?,lease_until=?,attempts=attempts+1
    WHERE cabang_id=? AND event_id=? AND device_id=? AND context_id=? AND attempts<?
-   AND ((state='pending' AND next_attempt_at<=?) OR (state='leased' AND lease_until<=?)) RETURNING *`
+   AND ((state='pending' AND next_attempt_at<=?) OR (state='leased' AND lease_until<=?)) RETURNING ${NOTIFICATION_DELIVERY_COLUMNS}`
 			)
 			.bind(
 				lease,

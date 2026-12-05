@@ -9,6 +9,19 @@ import { finiteNumber } from '$lib/server/payloadFields';
 export type Database = ReturnType<typeof getDb>;
 export type SessionUser = App.Locals['authSession'];
 
+const RESEP_PRODUK_SELECT_COLUMNS = {
+	id: resepProduk.id,
+	cabang_id: resepProduk.cabang_id,
+	produk_id: resepProduk.produk_id,
+	bahan_id: resepProduk.bahan_id,
+	porsi: resepProduk.porsi,
+	jumlah_per_item: resepProduk.jumlah_per_item,
+	satuan_resep: resepProduk.satuan_resep,
+	jumlah_dasar_per_item: resepProduk.jumlah_dasar_per_item,
+	created_at: resepProduk.created_at,
+	updated_at: resepProduk.updated_at
+};
+
 /**
  * Mengambil daftar resep produk, dengan opsi filter produk_id.
  */
@@ -22,7 +35,7 @@ export async function getResepList(
 	if (productId) filters.push(eq(resepProduk.produk_id, productId));
 
 	return db
-		.select()
+		.select(RESEP_PRODUK_SELECT_COLUMNS)
 		.from(resepProduk)
 		.where(and(...filters))
 		.orderBy(desc(resepProduk.created_at))

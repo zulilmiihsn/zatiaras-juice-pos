@@ -650,7 +650,7 @@ try {
 		get(target, property, receiver) {
 			if (property === 'prepare')
 				return (query: string) => {
-					if (query === 'SELECT * FROM antrean_notification_devices WHERE device_id=?') {
+					if (query.includes('FROM antrean_notification_devices WHERE device_id=?')) {
 						registryFailures++;
 						throw new Error('injected registry outage');
 					}

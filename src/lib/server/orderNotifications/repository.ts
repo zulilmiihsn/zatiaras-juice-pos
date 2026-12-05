@@ -3,6 +3,8 @@ import { getD1Database, normalizeBranch, type BranchContext } from '../branchRes
 import { isStaffRole } from '$lib/utils/roles';
 
 export type NotificationEnv = Record<string, unknown> | undefined;
+export const NOTIFICATION_DEVICE_COLUMNS =
+	'device_id, token_hash, cabang_id, user_id, session_id, context_id, active, sound_enabled, subscription, expires_at, baseline_cursor, seen_cursor, delivered_cursor, dispatch_cursor, updated_at';
 export interface DeviceRow {
 	device_id: string;
 	token_hash: string;
@@ -100,7 +102,9 @@ export async function eventPage(
 }
 export async function deviceById(env: NotificationEnv, id: string): Promise<DeviceRow | null> {
 	return registryDb(env)
-		.prepare('SELECT * FROM antrean_notification_devices WHERE device_id=?')
+		.prepare(
+			`SELECT ${NOTIFICATION_DEVICE_COLUMNS} FROM antrean_notification_devices WHERE device_id=?`
+		)
 		.bind(id)
 		.first<DeviceRow>();
 }

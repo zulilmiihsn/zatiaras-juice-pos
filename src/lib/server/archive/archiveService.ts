@@ -3,6 +3,8 @@ import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchId } from '$lib/server/branchResolver';
 
 const ARCHIVE_LEASE_MS = 10 * 60 * 1000;
+const ARCHIVE_JOB_COLUMNS =
+	'id, cabang_id, before_year, cutoff, status, owner_token, lease_expires_at, object_key, checksum, counts, created_at, updated_at';
 
 type ArchiveJobStatus = 'claimed' | 'uploading' | 'finalizing' | 'completed' | 'failed' | 'orphan';
 
@@ -79,7 +81,7 @@ export async function acquireArchiveJob(
 			.run()) as unknown;
 		if (singleChange(r) === 1) {
 			const job = (await rawDb
-				.prepare(`SELECT * FROM archive_jobs WHERE id = ?`)
+				.prepare(`SELECT ${ARCHIVE_JOB_COLUMNS} FROM archive_jobs WHERE id = ?`)
 				.bind(jobId)
 				.first()) as unknown as ArchiveJob;
 			return job;
@@ -89,7 +91,7 @@ export async function acquireArchiveJob(
 	}
 	const active = (await rawDb
 		.prepare(
-			`SELECT * FROM archive_jobs WHERE cabang_id = ? AND status IN ('claimed','uploading','finalizing') LIMIT 1`
+			`SELECT ${ARCHIVE_JOB_COLUMNS} FROM archive_jobs WHERE cabang_id = ? AND status IN ('claimed','uploading','finalizing') LIMIT 1`
 		)
 		.bind(branch)
 		.first()) as unknown as ArchiveJob | null;
@@ -130,7 +132,7 @@ export async function acquireArchiveJob(
 		)
 		.run();
 	const job = (await rawDb
-		.prepare(`SELECT * FROM archive_jobs WHERE id = ?`)
+		.prepare(`SELECT ${ARCHIVE_JOB_COLUMNS} FROM archive_jobs WHERE id = ?`)
 		.bind(retryId)
 		.first()) as unknown as ArchiveJob;
 	return job;
@@ -143,7 +145,7 @@ export async function getCompletedJobForYear(
 ): Promise<ArchiveJob | null> {
 	return (await rawDb
 		.prepare(
-			`SELECT * FROM archive_jobs WHERE cabang_id = ? AND before_year = ? AND status = 'completed' AND (counts IS NULL OR (json_valid(counts) AND json_type(counts, '$.range') IS NULL)) ORDER BY updated_at DESC LIMIT 1`
+			`SELECT ${ARCHIVE_JOB_COLUMNS} FROM archive_jobs WHERE cabang_id = ? AND before_year = ? AND status = 'completed' AND (counts IS NULL OR (json_valid(counts) AND json_type(counts, '$.range') IS NULL)) ORDER BY updated_at DESC LIMIT 1`
 		)
 		.bind(branch, year)
 		.first()) as unknown as ArchiveJob | null;

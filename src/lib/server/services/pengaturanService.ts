@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { pengaturan } from '$lib/database/schema';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
@@ -34,18 +34,35 @@ function containsProtectedDetailFields(value: unknown): boolean {
 	);
 }
 
+const PENGATURAN_SELECT_COLUMNS = {
+	id: pengaturan.id,
+	cabang_id: pengaturan.cabang_id,
+	kunci: pengaturan.kunci,
+	nilai: pengaturan.nilai,
+	halaman_terkunci: pengaturan.halaman_terkunci,
+	nama_toko: pengaturan.nama_toko,
+	alamat: pengaturan.alamat,
+	telepon: pengaturan.telepon,
+	instagram: pengaturan.instagram,
+	ucapan: pengaturan.ucapan,
+	created_at: pengaturan.created_at,
+	updated_at: pengaturan.updated_at,
+	// Hitung status PIN di SQL agar kolom pin dan pin_hash tidak pernah keluar dari DB.
+	pinConfigured: sql<number>`CASE WHEN (${pengaturan.pin_hash} IS NOT NULL AND ${pengaturan.pin_hash} != '') OR (${pengaturan.pin} IS NOT NULL AND ${pengaturan.pin} != '' AND ${pengaturan.pin} != '1234') THEN 1 ELSE 0 END`
+};
+
 /**
  * Mengambil pengaturan cabang toko (1 baris utama per cabang, kunci IS NULL).
  */
 export async function getPengaturan(db: Database, branch: string) {
 	const rows = await db
-		.select()
+		.select(PENGATURAN_SELECT_COLUMNS)
 		.from(pengaturan)
 		.where(and(eq(pengaturan.cabang_id, branch), isNull(pengaturan.kunci)))
 		.limit(1);
-	return rows.map(({ pin, pin_hash, ...row }) => ({
+	return rows.map(({ pinConfigured, ...row }) => ({
 		...row,
-		pinConfigured: Boolean(pin_hash || (pin && pin !== '1234'))
+		pinConfigured: Boolean(pinConfigured)
 	}));
 }
 

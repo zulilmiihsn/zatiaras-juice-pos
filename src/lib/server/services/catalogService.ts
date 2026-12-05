@@ -9,6 +9,49 @@ export type SessionUser = App.Locals['authSession'];
 
 const CATALOG_NAME_MAX = 120;
 
+const PRODUK_SELECT_COLUMNS = {
+	id: produk.id,
+	cabang_id: produk.cabang_id,
+	nama: produk.nama,
+	harga: produk.harga,
+	harga_jumbo: produk.harga_jumbo,
+	stok: produk.stok,
+	lacak_stok: produk.lacak_stok,
+	lacak_bahan: produk.lacak_bahan,
+	gambar: produk.gambar,
+	kategori_id: produk.kategori_id,
+	tipe: produk.tipe,
+	deskripsi: produk.deskripsi,
+	ekstra_ids: produk.ekstra_ids,
+	is_active: produk.is_active,
+	created_at: produk.created_at,
+	updated_at: produk.updated_at
+};
+
+const KATEGORI_SELECT_COLUMNS = {
+	id: kategori.id,
+	cabang_id: kategori.cabang_id,
+	nama: kategori.nama,
+	deskripsi: kategori.deskripsi,
+	is_active: kategori.is_active,
+	created_at: kategori.created_at,
+	updated_at: kategori.updated_at
+};
+
+const TAMBAHAN_SELECT_COLUMNS = {
+	id: tambahan.id,
+	cabang_id: tambahan.cabang_id,
+	nama: tambahan.nama,
+	harga: tambahan.harga,
+	bahan_id: tambahan.bahan_id,
+	jumlah_bahan: tambahan.jumlah_bahan,
+	satuan_resep: tambahan.satuan_resep,
+	jumlah_dasar_per_item: tambahan.jumlah_dasar_per_item,
+	is_active: tambahan.is_active,
+	created_at: tambahan.created_at,
+	updated_at: tambahan.updated_at
+};
+
 const PRODUK_INSERT_COLUMNS = [
 	'id',
 	'nama',
@@ -129,7 +172,7 @@ export async function getProdukListForBranch(
 ) {
 	const db = getDb(platform, branch);
 	return db
-		.select()
+		.select(PRODUK_SELECT_COLUMNS)
 		.from(produk)
 		.where(eq(produk.cabang_id, branch))
 		.orderBy(desc(produk.created_at))
@@ -284,7 +327,7 @@ export async function getKategoriListForBranch(
 ) {
 	const db = getDb(platform, branch);
 	return db
-		.select()
+		.select(KATEGORI_SELECT_COLUMNS)
 		.from(kategori)
 		.where(eq(kategori.cabang_id, branch))
 		.orderBy(desc(kategori.created_at))
@@ -379,7 +422,7 @@ export async function getTambahanListForBranch(
 ) {
 	const db = getDb(platform, branch);
 	return db
-		.select()
+		.select(TAMBAHAN_SELECT_COLUMNS)
 		.from(tambahan)
 		.where(eq(tambahan.cabang_id, branch))
 		.orderBy(desc(tambahan.created_at))

@@ -7,6 +7,20 @@ import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHe
 export type Database = ReturnType<typeof getDb>;
 export type SessionUser = App.Locals['authSession'];
 
+const HPP_SETTINGS_SELECT_COLUMNS = {
+	id: hppSettings.id,
+	cabang_id: hppSettings.cabang_id,
+	sewa_bulanan: hppSettings.sewa_bulanan,
+	listrik_bulanan: hppSettings.listrik_bulanan,
+	air_bulanan: hppSettings.air_bulanan,
+	gaji_bulanan: hppSettings.gaji_bulanan,
+	lainnya_bulanan: hppSettings.lainnya_bulanan,
+	rincian_biaya: hppSettings.rincian_biaya,
+	target_item_bulanan: hppSettings.target_item_bulanan,
+	created_at: hppSettings.created_at,
+	updated_at: hppSettings.updated_at
+};
+
 export type HppSettingsInput = {
 	sewa_bulanan?: number;
 	listrik_bulanan?: number;
@@ -22,7 +36,11 @@ export type HppSettingsInput = {
  * dengan id tetap `${branch}:default`.
  */
 export async function getHppSettings(db: Database, branch: string) {
-	return db.select().from(hppSettings).where(eq(hppSettings.cabang_id, branch)).limit(1);
+	return db
+		.select(HPP_SETTINGS_SELECT_COLUMNS)
+		.from(hppSettings)
+		.where(eq(hppSettings.cabang_id, branch))
+		.limit(1);
 }
 
 export async function upsertHppSettings(
