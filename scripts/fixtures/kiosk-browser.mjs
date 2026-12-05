@@ -74,6 +74,8 @@ function backendOptions(branch, db, bridge, quota) {
 						fetch: async (req) => {
 							const path = new URL(req.url).pathname;
 							if (path === '/rate-limit') return Response.json({ allowed: true });
+							if (path === '/connect')
+								return new Response('Expected WebSocket upgrade', { status: 426 });
 							if (name !== `cashier:${branch}`) return new Response(null, { status: 404 });
 							return bridge(path, await req.json());
 						}
@@ -177,6 +179,7 @@ export async function exerciseKioskBrowser({
 				data: { confirm: `rollback-${branch}-production` }
 			});
 			expect(response.ok(), `${branch}: ${await response.text()} ${errors.join('; ')}`).toBe(true);
+			expect(errors).toEqual([]);
 			return;
 		}
 		const login = async (page) => {

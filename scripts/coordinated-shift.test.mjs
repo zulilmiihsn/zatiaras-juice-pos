@@ -1,5 +1,6 @@
 // Local workerd and disposable D1 only. No deployment credentials or network service.
 import assert from 'node:assert/strict';
+import { request as httpRequest } from 'node:http';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -42,11 +43,48 @@ try {
 		})
 	);
 	const address = await runtime.ready;
-	const send = async (branch, action, input, scope = '') => {
-		const res = await runtime.dispatchFetch(new URL(`/${branch}/${action}${scope}`, address), {
-			method: 'POST',
-			body: JSON.stringify(input)
+	// Fresh loopback sockets avoid reusing idle undici keep-alive connections closed by workerd during browser pauses.
+	const dispatchPost = (targetPath, payload) =>
+		new Promise((resolveResponse, reject) => {
+			const body = Buffer.from(JSON.stringify(payload));
+			const outgoing = httpRequest(
+				new URL(targetPath, address),
+				{
+					method: 'POST',
+					headers: {
+						'content-type': 'application/json',
+						'content-length': String(body.byteLength)
+					},
+					agent: false
+				},
+				(incoming) => {
+					const chunks = [];
+					incoming.on('data', (chunk) => chunks.push(chunk));
+					incoming.on('error', reject);
+					incoming.on('end', () => {
+						const responseHeaders = new Headers();
+						for (const [key, value] of Object.entries(incoming.headers)) {
+							if (Array.isArray(value)) {
+								for (const item of value) responseHeaders.append(key, item);
+							} else if (typeof value === 'string') {
+								responseHeaders.set(key, value);
+							}
+						}
+						resolveResponse(
+							new Response(Buffer.concat(chunks), {
+								status: incoming.statusCode ?? 500,
+								headers: responseHeaders
+							})
+						);
+						outgoing.destroy();
+					});
+				}
+			);
+			outgoing.on('error', reject);
+			outgoing.end(body);
 		});
+	const send = async (branch, action, input, scope = '') => {
+		const res = await dispatchPost(`/${branch}/${action}${scope}`, input);
 		const body = await res.json();
 		assert.equal(res.status, body?.ok === false ? 401 : action === 'device/enroll' ? 201 : 200);
 		return body;
@@ -540,11 +578,7 @@ try {
 					quota,
 					password,
 					username: profile.username,
-					bridge: (path, body) =>
-						runtime.dispatchFetch(new URL(`/${branch}${path}?recovery`, address), {
-							method: 'POST',
-							body: JSON.stringify(body)
-						})
+					bridge: (path, body) => dispatchPost(`/${branch}${path}?recovery`, body)
 				});
 			} else {
 				const devices = await Promise.all([
@@ -770,22 +804,13 @@ try {
 					if (path === '/device/enroll') {
 						assert.equal(body.userId, 'fixture-owner');
 						assert.equal(body.username, 'pemilik-uji');
-						return runtime.dispatchFetch(new URL(`/${branch}${path}?recovery`, address), {
-							method: 'POST',
-							body: JSON.stringify(body)
-						});
+						return dispatchPost(`/${branch}${path}?recovery`, body);
 					}
 					if (path !== '/projection/rollback-production')
 						return Response.json({ ok: false }, { status: 404 });
 					assert.deepEqual(body, { branch });
 					try {
-						const response = await runtime.dispatchFetch(
-							new URL(`/${branch}/rollback?recovery`, address),
-							{
-								method: 'POST',
-								body: JSON.stringify(body)
-							}
-						);
+						const response = await dispatchPost(`/${branch}/rollback?recovery`, body);
 						const outcome = await response.json();
 						if (outcome.failed || !response.ok) console.error(`${branch}: ${outcome.error}`);
 						return Response.json(outcome, { status: response.status });
