@@ -1,6 +1,6 @@
 import { error as kitError } from '@sveltejs/kit';
 import { branchContext, normalizeBranch, type BranchContext } from '$lib/server/branchResolver';
-import { DomainError } from '$lib/server/domainError';
+import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 
 type AppLocals = App.Locals;
 
@@ -20,10 +20,7 @@ export function requireSessionBranch(locals: AppLocals, requestedBranch?: unknow
 		sessionBranch = normalizeBranch(session.branch);
 		requested = requestedBranch ? normalizeBranch(requestedBranch) : sessionBranch;
 	} catch (cause) {
-		if (cause instanceof DomainError) {
-			throw kitError(cause.status, { message: cause.message, code: cause.code });
-		}
-		throw cause;
+		httpErrorFromDomain(cause);
 	}
 
 	if (requested !== sessionBranch && session.role !== 'admin') {
