@@ -1,8 +1,13 @@
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
-import { getD1Database, normalizeBranch, type BranchContext } from '../branchResolver';
+import {
+	getD1Database,
+	normalizeBranch,
+	type BranchContext,
+	type PlatformEnv
+} from '../branchResolver';
 import { isStaffRole } from '$lib/utils/roles';
 
-export type NotificationEnv = Record<string, unknown> | undefined;
+export type NotificationEnv = PlatformEnv;
 export const NOTIFICATION_DEVICE_COLUMNS =
 	'device_id, token_hash, cabang_id, user_id, session_id, context_id, active, sound_enabled, subscription, expires_at, baseline_cursor, seen_cursor, delivered_cursor, dispatch_cursor, updated_at';
 export interface DeviceRow {

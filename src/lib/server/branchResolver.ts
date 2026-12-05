@@ -49,12 +49,11 @@ export function getBranchDbBinding(branch: BranchId): BranchDbBinding {
 	throw new DomainError(400, 'Branch tidak valid', 'INVALID_BRANCH');
 }
 
-export function getD1Database(
-	env: Record<string, unknown> | undefined,
-	branch: BranchId
-): D1Database {
+export type PlatformEnv = App.Platform['env'] | Record<string, unknown> | undefined;
+
+export function getD1Database(env: PlatformEnv, branch: BranchId): D1Database {
 	const binding = getBranchDbBinding(branch);
-	const db = env?.[binding];
+	const db = (env as Record<string, unknown> | undefined)?.[binding];
 	if (!db) {
 		throw new DomainError(503, `Database binding ${binding} tidak tersedia`, 'SERVICE_UNAVAILABLE');
 	}
@@ -62,7 +61,7 @@ export function getD1Database(
 }
 
 export function getDrizzleDb(platform: App.Platform | undefined, branch: BranchId) {
-	return drizzle(getD1Database(platform?.env as Record<string, unknown> | undefined, branch));
+	return drizzle(getD1Database(platform?.env, branch));
 }
 
 /** Tipe instance Drizzle D1 yang dipakai handler /api/data. */

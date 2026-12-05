@@ -85,7 +85,7 @@ export async function attemptLogin(
 			};
 		}
 
-		const rawDb = getD1Database(platform?.env as Record<string, unknown> | undefined, branchId);
+		const rawDb = getD1Database(platform?.env, branchId);
 		const ipLimit = await consumeRateLimit(
 			rawDb,
 			branchId,

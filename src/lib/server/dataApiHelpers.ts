@@ -11,7 +11,7 @@ export function getDb(platform: App.Platform | undefined, branch: string) {
 }
 
 export function getRawDb(platform: App.Platform | undefined, branch: string) {
-	return getD1Database(platform?.env as Record<string, unknown> | undefined, requireBranch(branch));
+	return getD1Database(platform?.env, requireBranch(branch));
 }
 
 export function newId() {
@@ -43,13 +43,7 @@ export async function publish(
 	action: 'insert' | 'update' | 'delete' | 'upsert',
 	extra: Record<string, unknown> = {}
 ) {
-	await publishBranchEvent(
-		platform?.env as Record<string, unknown> | undefined,
-		branch,
-		table,
-		action,
-		extra
-	);
+	await publishBranchEvent(platform?.env, branch, table, action, extra);
 }
 
 export async function auditDataChange(

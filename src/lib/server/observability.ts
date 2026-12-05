@@ -29,7 +29,7 @@ export function branchFromObservation(
 }
 
 function getObservationDb(platform: App.Platform | undefined, branch: BranchId) {
-	return getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	return getD1Database(platform?.env, branch);
 }
 
 function errorMessage(error: unknown) {

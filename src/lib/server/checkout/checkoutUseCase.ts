@@ -166,7 +166,7 @@ async function publishCheckoutEvents(
 	branch: BranchContext,
 	ids: { bukuKasId: string; transactionId: string; ingredientIds: string[] }
 ): Promise<void> {
-	const env = platform?.env as Record<string, unknown> | undefined;
+	const env = platform?.env;
 	const publish =
 		(table: RealtimeTable, action: RealtimeAction, payload: Partial<BranchEventPayload>) =>
 		(signal: AbortSignal) =>
@@ -423,7 +423,7 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 				.bind(branch, salesDate, nomorHarian)
 		);
 	const notificationOrigin = await resolveCheckoutNotificationOrigin(
-		platform?.env as Record<string, unknown> | undefined,
+		platform?.env,
 		branch,
 		session,
 		body.origin_device_id,
@@ -525,7 +525,7 @@ export function executeCheckoutForBranch(
 	rawBody: unknown
 ) {
 	return executeCheckout({
-		db: getD1Database(platform?.env as Record<string, unknown> | undefined, branch),
+		db: getD1Database(platform?.env, branch),
 		branch,
 		session,
 		platform,

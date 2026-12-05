@@ -1,3 +1,5 @@
+import type { PlatformEnv } from './branchResolver';
+
 export type RealtimeTable =
 	| 'produk'
 	| 'kategori'
@@ -33,7 +35,7 @@ export interface BranchEventPayload {
 export const REALTIME_PUBLISH_TIMEOUT_MS = 3000;
 
 export async function publishBranchEvent(
-	env: Record<string, unknown> | undefined,
+	env: PlatformEnv,
 	branchId: string,
 	table: RealtimeTable,
 	action: RealtimeAction,

@@ -235,10 +235,5 @@ export function buildPosCatalogForBranch(
 	branch: BranchContext,
 	channel: 'pos' | 'kiosk' = 'pos'
 ) {
-	return buildPosCatalog(
-		getD1Database(platform?.env as Record<string, unknown> | undefined, branch),
-		branch,
-		platform,
-		channel
-	);
+	return buildPosCatalog(getD1Database(platform?.env, branch), branch, platform, channel);
 }

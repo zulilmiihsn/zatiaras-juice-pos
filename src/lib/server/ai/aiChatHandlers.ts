@@ -45,7 +45,7 @@ export async function checkAiChatRateLimit(
 	branch: BranchContext,
 	userId: string
 ): Promise<AiRouteResult | null> {
-	const db = getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	const db = getD1Database(platform?.env, branch);
 	const rateLimit = await consumeRateLimit(
 		db,
 		branch,
@@ -90,7 +90,7 @@ export async function checkAiChatPageAccess(
 	branch: BranchContext,
 	session: AiSession
 ): Promise<void> {
-	const db = getD1Database(platform?.env as Record<string, unknown> | undefined, branch);
+	const db = getD1Database(platform?.env, branch);
 	await requirePageAccess(db, session, 'laporan');
 }
 
