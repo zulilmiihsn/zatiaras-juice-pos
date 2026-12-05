@@ -12,18 +12,25 @@ interface StoredCartEnvelope {
 	revision?: string;
 }
 
-type CartSnapshot = { items: CartItem[]; revision: string | null };
-const emptyCart = (): CartSnapshot => ({ items: [], revision: null });
+type CartSnapshot = { items: CartItem[]; revision: string | null; rawCount: number };
+const emptyCart = (): CartSnapshot => ({ items: [], revision: null, rawCount: 0 });
 
 function readCart(key: string): CartSnapshot {
 	const saved = localStorage.getItem(key);
 	if (!saved) return emptyCart();
 	const parsed = JSON.parse(saved);
-	if (Array.isArray(parsed)) return { items: normalizeStoredCartItems(parsed), revision: 'legacy' };
+	if (Array.isArray(parsed)) {
+		return {
+			items: normalizeStoredCartItems(parsed),
+			revision: 'legacy',
+			rawCount: parsed.length
+		};
+	}
 	if (Array.isArray(parsed?.items)) {
 		return {
 			items: normalizeStoredCartItems(parsed.items),
-			revision: parsed.revision ?? parsed.updated_at ?? 'legacy'
+			revision: parsed.revision ?? parsed.updated_at ?? 'legacy',
+			rawCount: parsed.items.length
 		};
 	}
 	throw new Error('Keranjang tersimpan tidak valid.');
@@ -63,7 +70,7 @@ function loadCartFromStorage(scopedKey?: string): CartSnapshot {
 			} catch {
 				// Penyimpanan penuh: pertahankan pos_cart lama agar reload berikutnya tetap memuat draf.
 			}
-			return { items: migrated, revision: 'legacy' };
+			return { items: migrated, revision: 'legacy', rawCount: migrated.length };
 		}
 	} catch (error) {
 		// Local cart is best-effort when storage is blocked/corrupt; start empty and keep POS usable.
@@ -78,11 +85,14 @@ export function hasScopedCart(scopedKey: string): boolean {
 
 export function matchesStoredCart(scopedKey: string, items: CartItem[], revision: string | null) {
 	const saved = readCart(scopedKey);
+	const normalized = normalizeStoredCartItems(items);
 	return (
 		revision !== null &&
 		saved.revision === revision &&
 		items.length > 0 &&
-		JSON.stringify(saved.items) === JSON.stringify(items)
+		saved.rawCount === saved.items.length &&
+		normalized.length === items.length &&
+		JSON.stringify(saved.items) === JSON.stringify(normalized)
 	);
 }
 

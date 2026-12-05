@@ -43,11 +43,11 @@ try {
 						return `import {render} from 'svelte/server';
 import Harness from '/src/tests/StoreStateHarness.svelte';
 import {smartCache} from '$lib/utils/cache';
-import {posCart} from '$lib/stores/posCart.svelte';
+import {createPosCart, matchesStoredCart, posCart} from '$lib/stores/posCart.svelte';
 import {setBrowser} from '$app/environment';
 export function run(props) { return render(Harness, {props}).body; }
 export function dispose() { smartCache.destroy(); }
-export {posCart, setBrowser};`;
+export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
 					}
 					if (id === '\0store-test:$app/environment')
 						return 'export let browser=false; export const dev=false, building=false; export function setBrowser(v){ browser=v; }';
@@ -65,6 +65,21 @@ export {posCart, setBrowser};`;
 	const harness = (await server.ssrLoadModule('state-test-render')) as {
 		run: (props: HarnessProps) => string;
 		dispose: () => void;
+		createPosCart: (scopedKey?: string) => {
+			items: unknown[];
+			revision: string | null;
+			addItem: (
+				product: Record<string, unknown>,
+				addOns: unknown[],
+				porsi: 'reguler' | 'jumbo',
+				sugar: string,
+				ice: string,
+				quantity: number,
+				note: string
+			) => void;
+			clearCart: () => void;
+		};
+		matchesStoredCart: (scopedKey: string, items: unknown[], revision: string | null) => boolean;
 		posCart: {
 			items: unknown[];
 			totalItems: number;
@@ -237,6 +252,14 @@ export {posCart, setBrowser};`;
 			assert.equal(harness.posCart.totalHarga, 34_000);
 			assert.equal(mockStorage.getItem('pos_cart'), null);
 			assert.notEqual(mockStorage.getItem('pos_cart_samarinda'), null);
+
+			// Scoped kiosk cart matchesStoredCart tetap cocok setelah addItem walau urutan properti / default tipe dinormalisasi.
+			const scopedKey = 'pos_cart_kiosk_samarinda_u1_s1';
+			const scoped = harness.createPosCart(scopedKey);
+			scoped.addItem({ id: 'p-kiosk', nama: 'Jus', harga: 10_000 }, [], 'reguler', '', '', 1, '');
+			assert.equal(harness.matchesStoredCart(scopedKey, scoped.items, scoped.revision), true);
+			assert.equal(harness.matchesStoredCart(scopedKey, scoped.items, 'wrong-revision'), false);
+			scoped.clearCart();
 		} finally {
 			failWrites = false;
 			harness.posCart.clearCart();
