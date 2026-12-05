@@ -1,7 +1,6 @@
-import { error as kitError } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { downloadArchiveForBranch } from '$lib/server/archive/archiveUseCase';
-import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
+import { apiKitError, httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import type { RequestHandler } from './$types';
 
 /**
@@ -18,7 +17,7 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 
 	const jobId = String(url.searchParams.get('job_id') || '').trim();
 	if (!jobId || jobId.length > 200) {
-		throw kitError(400, 'Parameter job_id tidak valid');
+		throw apiKitError(400, 'Parameter job_id tidak valid');
 	}
 
 	try {

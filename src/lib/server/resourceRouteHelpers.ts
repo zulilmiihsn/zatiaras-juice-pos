@@ -1,5 +1,9 @@
 import { error as kitError } from '@sveltejs/kit';
-import { DomainError } from '$lib/server/domainError';
+import {
+	defaultErrorCodeForStatus,
+	DomainError,
+	type ApprovedErrorCode
+} from '$lib/server/domainError';
 import { readJsonBody, RequestBodyError } from '$lib/server/requestBody';
 
 /** Body tulis (POST/PATCH/DELETE): mengikuti bentuk lama dbPost({ table, action, payload, where, branch }). */
@@ -17,6 +21,17 @@ export type WriteBody = {
 };
 
 /**
+ * Lempar `HttpError` SvelteKit dengan body terstruktur `{ message, code }` memakai kode
+ * error terapproved agar kontrak error API selalu konsisten.
+ */
+export function apiKitError(status: number, message: string, code?: ApprovedErrorCode): never {
+	throw kitError(status, {
+		message,
+		code: code ?? defaultErrorCodeForStatus(status)
+	});
+}
+
+/**
  * Body JSON untuk route tier A (`kitError`). JSON rusak 400, terlalu besar 413; isi yang
  * bukan objek tetap divalidasi caller. Kembalian nullable agar caller memeriksa bentuknya.
  */
@@ -24,7 +39,9 @@ export async function parseBody<T = WriteBody>(request: Request): Promise<T | nu
 	try {
 		return ((await readJsonBody(request)) ?? null) as T | null;
 	} catch (cause) {
-		if (cause instanceof RequestBodyError) throw kitError(cause.status, cause.message);
+		if (cause instanceof RequestBodyError) {
+			throw kitError(cause.status, { message: cause.message, code: cause.code });
+		}
 		throw cause;
 	}
 }
@@ -34,7 +51,14 @@ export async function parseBody<T = WriteBody>(request: Request): Promise<T | nu
  */
 export function httpErrorFromDomain(cause: unknown): never {
 	if (cause instanceof DomainError) {
-		throw kitError(cause.status, cause.message);
+		throw kitError(cause.status, {
+			message: cause.message,
+			code: cause.code,
+			...(cause.retryAfterSeconds !== undefined
+				? { retryAfterSeconds: cause.retryAfterSeconds }
+				: {}),
+			...(cause.details !== undefined ? { details: cause.details } : {})
+		});
 	}
 	throw cause;
 }

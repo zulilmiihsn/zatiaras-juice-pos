@@ -1,6 +1,11 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
-import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import {
+	apiKitError,
+	httpErrorFromDomain,
+	parseBody,
+	type WriteBody
+} from '$lib/server/resourceRouteHelpers';
 import {
 	getPengaturanForBranch,
 	insertPengaturanRowsForBranch,
@@ -30,7 +35,7 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 	requireAnyRole(session.role, ['pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
+	if (!body?.payload) throw apiKitError(400, 'Payload tidak valid');
 
 	const requestedRows = Array.isArray(body.payload) ? body.payload : [body.payload];
 
@@ -48,7 +53,7 @@ export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
 	requireAnyRole(session.role, ['pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload || body.where?.id == null) throw kitError(400, 'Payload / id tidak valid');
+	if (!body?.payload || body.where?.id == null) throw apiKitError(400, 'Payload / id tidak valid');
 
 	const idStr = String(body.where!.id);
 

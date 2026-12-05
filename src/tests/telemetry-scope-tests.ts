@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createTestD1 } from './helpers/testD1';
+import { createBoundedRateLimiter } from '../lib/server/inMemoryRateLimit';
 import {
 	branchFromObservation,
 	recordErrorEvent,
@@ -161,3 +162,27 @@ for (const invalidRate of ['', '   ', 'invalid', 'Infinity', Number.NaN, null, u
 	);
 }
 console.log('telemetry-scope-tests: shouldSampleRequestMetric sampling & clamping passed');
+
+// Pembatas laju in-memory terbatas ukuran: tegakkan batas, reset jendela, sapu kedaluwarsa, cap maxKeys.
+{
+	const limiter = createBoundedRateLimiter({ windowMs: 1_000, maxEvents: 2, maxKeys: 3 });
+	assert.equal(limiter.isRateLimited('ip-1', 100), false);
+	assert.equal(limiter.isRateLimited('ip-1', 200), false);
+	assert.equal(limiter.isRateLimited('ip-1', 300), true);
+	assert.equal(limiter.isRateLimited('ip-1', 1_101), false);
+
+	assert.equal(limiter.isRateLimited('ip-2', 1_150), false);
+	assert.equal(limiter.isRateLimited('ip-3', 1_160), false);
+	assert.equal(limiter.size(), 3);
+
+	// Flood IP unik tidak boleh melewati maxKeys (kunci tertua digusur).
+	for (let i = 4; i <= 10; i++) {
+		assert.equal(limiter.isRateLimited(`ip-${i}`, 1_170 + i), false);
+		assert.ok(limiter.size() <= 3, `ukuran map melebihi maxKeys: ${limiter.size()}`);
+	}
+
+	// Entri kedaluwarsa disapu dulu saat jendela berakhir.
+	assert.equal(limiter.isRateLimited('ip-fresh', 5_000), false);
+	assert.equal(limiter.size(), 1);
+}
+console.log('telemetry-scope-tests: createBoundedRateLimiter cap & expiry sweep passed');

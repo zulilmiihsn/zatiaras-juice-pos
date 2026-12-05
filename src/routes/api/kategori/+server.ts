@@ -1,8 +1,13 @@
-import { error as kitError, json } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireAnyRole, requireSessionBranch } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
 import { parseDataLimit } from '$lib/server/dataPagination';
-import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import {
+	apiKitError,
+	httpErrorFromDomain,
+	parseBody,
+	type WriteBody
+} from '$lib/server/resourceRouteHelpers';
 import {
 	deleteKategoriRowForBranch,
 	getKategoriListForBranch,
@@ -31,7 +36,7 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 	requireAnyRole(session.role, ['pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
+	if (!body?.payload) throw apiKitError(400, 'Payload tidak valid');
 
 	try {
 		const rows = payloadRows(body.payload, branch);
@@ -48,10 +53,10 @@ export const PATCH: RequestHandler = async ({ request, platform, locals }) => {
 
 	const body = await parseBody<WriteBody>(request);
 	if (!body?.payload || typeof body.payload !== 'object' || Array.isArray(body.payload)) {
-		throw kitError(400, 'Payload tidak valid');
+		throw apiKitError(400, 'Payload tidak valid');
 	}
 	if (typeof body.where?.id !== 'string' || !body.where.id.trim()) {
-		throw kitError(400, 'Payload / id tidak valid');
+		throw apiKitError(400, 'Payload / id tidak valid');
 	}
 
 	try {
@@ -75,7 +80,7 @@ export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
 	requireAnyRole(session.role, ['pemilik']);
 
 	const id = url.searchParams.get('id');
-	if (!id) throw kitError(400, 'id diperlukan');
+	if (!id) throw apiKitError(400, 'id diperlukan');
 
 	try {
 		return json(await deleteKategoriRowForBranch(platform, branch, session, id));

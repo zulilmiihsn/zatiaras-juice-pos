@@ -1,6 +1,6 @@
-import { json, error } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireAuthSession, requireExactRole, requireSessionBranch } from '$lib/server/apiAuth';
-import { httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
+import { apiKitError, httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { readJsonBody, bodyErrorResponse, RequestBodyError } from '$lib/server/requestBody';
 import { enrollCashierDevice } from '$lib/server/kiosk/enrollCashierDevice';
 import { changeKioskPilot, getKioskPilotStatus } from '$lib/server/kiosk/activateKioskPilot';
@@ -39,12 +39,12 @@ export const PATCH: RequestHandler = async ({ locals, platform, request }) => {
 		throw cause;
 	}
 	if (!body || typeof body !== 'object' || !('confirm' in body) || typeof body.confirm !== 'string')
-		throw error(400, 'Konfirmasi shift tutup dan antrean perangkat kosong diperlukan');
+		throw apiKitError(400, 'Konfirmasi shift tutup dan antrean perangkat kosong diperlukan');
 	const confirmation = /^(rollback-)?(samarinda|balikpapan|berau)-(staging|production)$/.exec(
 		body.confirm
 	);
-	if (!confirmation) throw error(400, 'Konfirmasi pilot tidak valid');
-	if (confirmation[2] !== branch) throw error(404, 'Pilot kios tidak tersedia');
+	if (!confirmation) throw apiKitError(400, 'Konfirmasi pilot tidak valid');
+	if (confirmation[2] !== branch) throw apiKitError(404, 'Pilot kios tidak tersedia');
 	try {
 		await changeKioskPilot(
 			platform,
@@ -61,7 +61,7 @@ export const PATCH: RequestHandler = async ({ locals, platform, request }) => {
 export const POST: RequestHandler = async ({ locals, request, platform, cookies }) => {
 	const session = requireAuthSession(locals);
 	const role = session.role;
-	if (role !== 'pemilik' && role !== 'kasir') throw error(403, 'Akses ditolak');
+	if (role !== 'pemilik' && role !== 'kasir') throw apiKitError(403, 'Akses ditolak');
 	let body: unknown;
 	try {
 		body = await readJsonBody(request, 2048);
@@ -69,7 +69,7 @@ export const POST: RequestHandler = async ({ locals, request, platform, cookies 
 		if (cause instanceof RequestBodyError) return bodyErrorResponse(cause);
 		throw cause;
 	}
-	if (!body || typeof body !== 'object') throw error(400, 'Data perangkat tidak valid');
+	if (!body || typeof body !== 'object') throw apiKitError(400, 'Data perangkat tidak valid');
 	const target: Parameters<typeof enrollCashierDevice>[2] | null =
 		'self' in body && body.self === true
 			? { userId: session.userId, role }
@@ -79,7 +79,7 @@ export const POST: RequestHandler = async ({ locals, request, platform, cookies 
 				  body.username.trim()
 				? { username: body.username.trim() }
 				: null;
-	if (!target) throw error(403, 'Daftarkan perangkat dengan akun yang sedang masuk');
+	if (!target) throw apiKitError(403, 'Daftarkan perangkat dengan akun yang sedang masuk');
 	const branch = requireSessionBranch(locals, 'branch' in body ? body.branch : undefined);
 	let token: string;
 	try {

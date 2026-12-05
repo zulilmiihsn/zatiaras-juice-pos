@@ -1,7 +1,12 @@
-import { json, error as kitError } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { decodeDataCursor, parseDataLimit } from '$lib/server/dataPagination';
-import { httpErrorFromDomain, parseBody, type WriteBody } from '$lib/server/resourceRouteHelpers';
+import {
+	apiKitError,
+	httpErrorFromDomain,
+	parseBody,
+	type WriteBody
+} from '$lib/server/resourceRouteHelpers';
 import { requirePageAccessForBranch } from '$lib/server/pageAccess';
 import {
 	listTransaksiKasirForBranch,
@@ -55,10 +60,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
 
 	const body = await parseBody<WriteBody>(request);
-	if (!body?.payload) throw kitError(400, 'Payload tidak valid');
+	if (!body?.payload) throw apiKitError(400, 'Payload tidak valid');
 
 	// Blokir: transaksi POS harus lewat /api/pos/transaction (yang juga maintain agregat harian).
-	throw kitError(409, 'Transaksi POS harus lewat /api/pos/transaction');
+	throw apiKitError(409, 'Transaksi POS harus lewat /api/pos/transaction');
 };
 
 export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
@@ -67,7 +72,7 @@ export const DELETE: RequestHandler = async ({ url, platform, locals }) => {
 	requireAnyRole(session.role, ['pemilik']);
 
 	const transactionId = url.searchParams.get('transaction_id');
-	if (!transactionId) throw kitError(400, 'transaction_id diperlukan');
+	if (!transactionId) throw apiKitError(400, 'transaction_id diperlukan');
 
 	try {
 		const result = await voidTransaksiKasirForBranch(platform, branch, session, transactionId);
