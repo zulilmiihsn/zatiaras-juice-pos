@@ -1,9 +1,8 @@
 /**
- * Helper quote dan kalkulasi pembayaran POS: kunci item,
- * cek stok ketat, permintaan `/api/pos/quote`, validasi katalog offline, dan keypad tunai.
+ * Helper quote dan kalkulasi pembayaran POS: cek stok ketat, permintaan
+ * `/api/pos/quote`, validasi katalog offline, dan keypad tunai.
  */
 
-import { buildCartItemKey } from '$lib/utils/cartKey';
 import { formatRupiah } from '$lib/utils/currency';
 import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 import { ErrorHandler, parseApiError } from '$lib/utils/errorHandling';
@@ -36,17 +35,6 @@ export type OnlineQuoteOutcome =
 			changedMessage?: string;
 	  }
 	| { status: 'failed'; errorMessage: string };
-
-export function createBayarCartItemKey(item: CartItem): string {
-	return buildCartItemKey({
-		productId: item.product.id,
-		porsi: item.porsi || 'reguler',
-		addOnIds: item.addOns.map((addOn) => addOn.id),
-		gula: item.gula,
-		es: item.es,
-		catatan: item.catatan
-	});
-}
 
 export function hasValidOfflineCatalog(cart: CartItem[]): boolean {
 	return hasOfflinePriceTokens(cart, localStorage.getItem('pos_catalog_expires_at'));

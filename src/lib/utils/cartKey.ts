@@ -31,6 +31,20 @@ export function buildCartItemKey(input: {
 	]);
 }
 
+/** Pemetaan kanonik `CartItem` ke kunci identitas keranjang (dipakai bersama oleh posCart dan bayarState). */
+export function getCartItemKey(
+	item: Pick<CartItem, 'product' | 'porsi' | 'addOns' | 'gula' | 'es' | 'catatan'>
+): string {
+	return buildCartItemKey({
+		productId: item.product.id,
+		porsi: item.porsi || 'reguler',
+		addOnIds: (item.addOns || []).map((addOn) => addOn.id),
+		gula: item.gula,
+		es: item.es,
+		catatan: item.catatan
+	});
+}
+
 function isValidEntityId(value: unknown): value is string | number {
 	return (
 		(typeof value === 'string' && value.trim().length > 0) ||
