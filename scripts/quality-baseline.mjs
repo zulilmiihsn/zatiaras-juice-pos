@@ -74,11 +74,16 @@ for (const f of files) {
 
 const testFiles = files.filter((f) => /tests\//.test(relative(ROOT, f).replace(/\\/g, '/'))).length;
 
+const topProdFiles = byLines
+	.filter((f) => !f.file.startsWith('src/tests/') && !f.file.startsWith('src/routes/dev/'))
+	.slice(0, 12);
+
 export function computeMetrics() {
 	return {
 		srcFiles: files.length,
 		totalLines: byLines.reduce((s, f) => s + f.lines, 0),
 		topFiles: byLines.slice(0, 12),
+		topProdFiles,
 		anyCount,
 		emptyCatch,
 		routeDbImportFiles: routeDbImports,

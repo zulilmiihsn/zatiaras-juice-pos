@@ -228,6 +228,17 @@ assert.equal(classifySyncFailure(503), 'server');
 assert.equal(classifySyncFailure(), 'network');
 
 assert.equal(isPendingReady(normalized, now), true);
+const quotaDeferred = normalizePendingTransaction(
+	{
+		type: 'pos_transaction',
+		next_attempt_at: now + 3_000,
+		request: { idempotency_key: 'quota-deferred-12345678' }
+	},
+	{ now, branch: 'samarinda' }
+);
+assert.equal(quotaDeferred.next_attempt_at, now + 3_000);
+assert.equal(isPendingReady(quotaDeferred, now + 500), false);
+assert.equal(isPendingReady(quotaDeferred, now + 3_000), true);
 assert.equal(
 	isPendingReady(
 		{ ...normalized, status: 'failed', failure_kind: 'auth', next_attempt_at: 0 },

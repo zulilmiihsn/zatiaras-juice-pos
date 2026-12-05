@@ -34,7 +34,13 @@ assert.ok(
 	`hotspot ${maxFile.file} (${maxFile.lines} baris) melebihi cap 1250 — pecah dulu`
 );
 
+const maxProdFile = metrics.topProdFiles[0];
+assert.ok(
+	maxProdFile.lines <= 700,
+	`hotspot produksi ${maxProdFile.file} (${maxProdFile.lines} baris) melebihi cap 700 — pecah dulu`
+);
+
 console.log(
-	`maintainability-guard-tests: ${metrics.srcFiles} file, any=${metrics.anyCount}, emptyCatch=${metrics.emptyCatch}, routeDb=${metrics.routeDbImportCount}, max=${maxFile.file}:${maxFile.lines}`
+	`maintainability-guard-tests: ${metrics.srcFiles} file, any=${metrics.anyCount}, emptyCatch=${metrics.emptyCatch}, routeDb=${metrics.routeDbImportCount}, max=${maxFile.file}:${maxFile.lines}, maxProd=${maxProdFile.file}:${maxProdFile.lines}`
 );
 process.exit(0);
