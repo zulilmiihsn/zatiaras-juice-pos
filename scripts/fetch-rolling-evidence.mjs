@@ -14,7 +14,7 @@ const {
 	BRANCH_ROUTE_DRILL,
 	BACKEND_MODE
 } = process.env;
-const branch = 'release/branch-account-staging';
+const branch = 'main';
 assert.equal(GITHUB_ACTIONS, 'true');
 assert.equal(GITHUB_REF, `refs/heads/${branch}`);
 assert.match(GITHUB_REPOSITORY ?? '', /^[\w.-]+\/[\w.-]+$/);

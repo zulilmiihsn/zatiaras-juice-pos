@@ -127,7 +127,7 @@ export async function prepareRollingBaseline() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	assert.deepEqual(process.argv.slice(2), ['--verify-only']);
 	assert.equal(process.env.GITHUB_ACTIONS, 'true');
-	assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
+	assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
 	const baseline = await prepareRollingBaseline();
 	try {
 		const compatibility = JSON.parse(await readFile('wrangler.pages.jsonc', 'utf8'));

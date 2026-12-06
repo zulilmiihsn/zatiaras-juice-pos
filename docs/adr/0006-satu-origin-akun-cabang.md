@@ -44,7 +44,7 @@ Jalankan `pnpm build` lalu `pnpm test:branch-account-compiled` untuk membundel w
 
 ## Deploy staging lintas akun
 
-Gunakan workflow **Deploy** dengan target `branch-account-staging`, SHA dan run CI dari `release/branch-account-staging`. Jalankan `dry_run=true` untuk memverifikasi artefak, lalu `dry_run=false` untuk menerapkannya. Environment GitHub `branch-account-staging` memerlukan variabel `BRANCH_STAGING_INVENTORY` serta secret `BRANCH_STAGING_KEY` (32 byte acak dalam hex) dan `BRANCH_CF_TOKEN_SAMARINDA`, `BRANCH_CF_TOKEN_BALIKPAPAN`, `BRANCH_CF_TOKEN_BERAU`. Gunakan token terbatas ke akun masing-masing. Jangan ganti kunci antar-deploy biasa; kunci itu menurunkan secret relay, cookie rute, dan tanda tangan harga staging secara terpisah.
+Gunakan workflow **Deploy** dengan target `branch-account-staging`, SHA dan run CI dari `main`. Jalankan `dry_run=true` untuk memverifikasi artefak, lalu `dry_run=false` untuk menerapkannya. Environment GitHub `branch-account-staging` memerlukan variabel `BRANCH_STAGING_INVENTORY` serta secret `BRANCH_STAGING_KEY` (32 byte acak dalam hex) dan `BRANCH_CF_TOKEN_SAMARINDA`, `BRANCH_CF_TOKEN_BALIKPAPAN`, `BRANCH_CF_TOKEN_BERAU`. Gunakan token terbatas ke akun masing-masing. Jangan ganti kunci antar-deploy biasa; kunci itu menurunkan secret relay, cookie rute, dan tanda tangan harga staging secara terpisah.
 
 Workflow memverifikasi identitas D1 dari API sebelum deploy, menyalin hanya aset publik, lalu memasang backend terlebih dahulu dan gateway terakhir. Tidak ada perubahan skema atau penghapusan database di workflow. Apabila deploy terhenti sebagian, periksa Worker yang sudah terpasang lalu ulangi SHA yang sama dengan inventori dan kunci yang sama. Jangan jalankan target `staging` biasa untuk stack lintas akun.
 

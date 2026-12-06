@@ -47,7 +47,7 @@ latihan rolling dengan sumber ini.
 Artefak `development` hanya untuk dry-run selama environment rilis masih memiliki hak
 tulis produksi. Dispatch dari branch resmi pun tidak boleh mengeksekusi kode development
 dengan token tersebut. Deploy sebenarnya tetap memakai CI push dan workflow dari
-`release/branch-account-staging`, baik untuk staging lama maupun operasi produksi.
+`main`, baik untuk staging maupun operasi produksi.
 CI harus berasal dari repo, branch, dan SHA yang sama; build ulang lokal tidak diterima.
 
 Sebelum mengizinkan deploy langsung dari development, sediakan environment yang hanya
@@ -414,7 +414,7 @@ jalur restore produksi sudah disertifikasi.
 ## 3. Migrasi schema
 
 Migrasi tidak pernah ikut deploy. Sumber rilis topologi tiga akun adalah
-`release/branch-account-staging`; produksi aktif sudah mencatat `0051`–`0053` di ketiga
+`main`; produksi aktif sudah mencatat `0051`–`0055` di ketiga
 D1. Jangan jalankan migrasi dari checkout yang tidak memuat riwayat tersebut. Ledger
 `d1_migrations` tetap menjadi sumber versi tiap target:
 
@@ -541,8 +541,8 @@ ON ringkasan_penjualan_harian(cabang_id, tanggal_penjualan);
 ## 4. Deploy aplikasi
 
 1. Siapkan SHA release dan CI hijau pada SHA yang sama. Gunakan **Deploy** dari
-   `release/branch-account-staging` dengan `target=branch-account-staging`,
-   `staging_ref=release/branch-account-staging`, SHA dan `ci_run_id`. Verifikasi dengan
+   `main` dengan `target=branch-account-staging`,
+   `staging_ref=main`, SHA dan `ci_run_id`. Verifikasi dengan
    `dry_run=true` sebelum menerapkan.
 2. Untuk deploy staging tiga akun, jangan aktifkan opsi produksi. Jalankan smoke
    di staging (§5).
@@ -715,7 +715,7 @@ dirilis, perbarui relay R2 sebelum backend cabang agar backend dengan adapter ti
 pada relay lama yang masih mengizinkan overwrite.
 
 Untuk relay produksi yang **sudah aktif**, jalankan **Deploy** dari artifact CI yang hijau
-pada `release/branch-account-staging`, dengan `target=branch-account-staging` dan
+pada `main`, dengan `target=branch-account-staging` dan
 `branch_production_storage_writes=harden`. Jalankan dry-run dahulu. Mode ini memeriksa kasir
 `branch-open`, bucket dan mode relay, serta mencatat ID versi relay lama di ringkasan run
 sebelum update. Mode ini tidak menulis atau menghapus objek R2, tidak mengganti secret,

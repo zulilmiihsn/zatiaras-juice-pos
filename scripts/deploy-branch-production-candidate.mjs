@@ -24,7 +24,7 @@ import {
 } from './pages-release-assets.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
-assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
+assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
 const master = process.env.BRANCH_PRODUCTION_PREP_KEY;
 assert.ok(/^[a-f0-9]{64}$/.test(master ?? ''), 'Kunci kandidat produksi tidak tersedia');
 const derive = (purpose) => createHmac('sha256', master).update(purpose).digest('hex');

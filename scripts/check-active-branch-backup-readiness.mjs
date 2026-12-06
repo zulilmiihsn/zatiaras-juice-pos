@@ -45,7 +45,7 @@ export async function checkActiveBranchBackupReadiness(inventory, master, fetchR
 
 async function main() {
 	assert.equal(process.env.GITHUB_ACTIONS, 'true');
-	assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
+	assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
 	assert.ok(process.env.GITHUB_STEP_SUMMARY);
 	const results = await checkActiveBranchBackupReadiness(
 		JSON.parse(process.env.BRANCH_STAGING_INVENTORY ?? '{}'),

@@ -21,7 +21,7 @@ import {
 import { ARTIFACT_ROOT, MANIFEST_PATH, readManifest } from './preflight-release.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
-assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
+assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
 assert.ok(process.env.RUNNER_TEMP && process.env.GITHUB_STEP_SUMMARY);
 const sha = process.env.RELEASE_COMMIT_SHA;
 assert.match(sha ?? '', /^[a-f0-9]{40}$/);

@@ -9,7 +9,7 @@ import { wrangler, wranglerPages } from './deploy-branch-worker-cli.mjs';
 
 const { GITHUB_ACTIONS, GITHUB_REF, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, RUNNER_TEMP } = process.env;
 assert.equal(GITHUB_ACTIONS, 'true');
-assert.equal(GITHUB_REF, 'refs/heads/release/branch-account-staging');
+assert.equal(GITHUB_REF, 'refs/heads/main');
 assert.match(GITHUB_RUN_ID ?? '', /^\d{1,16}$/);
 assert.match(GITHUB_RUN_ATTEMPT ?? '', /^\d{1,4}$/);
 assert.ok(RUNNER_TEMP);

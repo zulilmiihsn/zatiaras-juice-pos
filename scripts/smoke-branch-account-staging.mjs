@@ -9,7 +9,7 @@ import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 
 if (
 	process.env.GITHUB_ACTIONS !== 'true' ||
-	process.env.GITHUB_REF !== 'refs/heads/release/branch-account-staging' ||
+	process.env.GITHUB_REF !== 'refs/heads/main' ||
 	!process.env.RUNNER_TEMP
 )
 	throw new Error('Smoke hanya boleh dijalankan oleh workflow staging lintas akun');

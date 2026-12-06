@@ -5,7 +5,7 @@ import {
 } from './branch-account-staging-config.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
-assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
+assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
 const { backends } = buildBranchStagingConfigs({
 	...JSON.parse(process.env.BRANCH_STAGING_INVENTORY ?? '{}'),
 	main: 'unused',

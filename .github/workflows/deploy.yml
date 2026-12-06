@@ -198,7 +198,7 @@ jobs:
           # This environment still holds account-wide production capabilities. Only its trusted ref
           # may supply executable code to a job that receives those credentials.
           if (( branch_modes == 1 )) || [[ "$RELEASE_DRY_RUN" == false ]]; then
-            [[ "$RELEASE_TARGET" == branch-account-staging && "$RELEASE_SOURCE_REF" == release/branch-account-staging && "$GITHUB_REF" == refs/heads/release/branch-account-staging ]] || exit 1
+            [[ "$RELEASE_TARGET" == branch-account-staging && "$RELEASE_SOURCE_REF" == main && "$GITHUB_REF" == refs/heads/main ]] || exit 1
           fi
           [[ "$RELEASE_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]] || (echo "Invalid release SHA" && exit 1)
           [[ "$RELEASE_CI_RUN_ID" =~ ^[0-9]+$ ]] || (echo "Invalid CI run ID" && exit 1)
@@ -211,7 +211,7 @@ jobs:
             development)
               # Stage artifacts are not eligible for production or privileged branch operations.
               (( branch_modes == 0 )) || { echo "development hanya untuk deploy staging standar"; exit 1; }
-              [[ "$GITHUB_REF" == refs/heads/release/branch-account-staging || "$GITHUB_REF" == refs/heads/development ]] || exit 1
+              [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/development ]] || exit 1
               ;;
             main|release/?*) ;;
             *) echo "Release ref must be development, main or release/*"; exit 1 ;;

@@ -4,7 +4,7 @@ import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { stripJsonc, validateD1Config } from './d1-backup.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
-assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
+assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
 const { gateway, backends } = buildBranchStagingConfigs({
 	...JSON.parse(process.env.BRANCH_STAGING_INVENTORY ?? '{}'),
 	main: 'unused',

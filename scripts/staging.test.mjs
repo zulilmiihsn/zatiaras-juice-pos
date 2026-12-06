@@ -58,7 +58,7 @@ function deployGuard(step) {
 
 test('development is a staging source but never authorizes production actions or a live dispatch', () => {
 	const { block, command } = deployGuard('Validate Release Inputs');
-	const legacy = 'refs/heads/release/branch-account-staging';
+	const trusted = 'refs/heads/main';
 	const development = 'refs/heads/development';
 	const current = {
 		...Object.fromEntries(
@@ -81,10 +81,10 @@ test('development is a staging source but never authorizes production actions or
 		});
 	for (const overrides of [
 		{},
-		{ GITHUB_REF: legacy },
+		{ GITHUB_REF: trusted },
 		{
-			GITHUB_REF: legacy,
-			RELEASE_SOURCE_REF: 'release/branch-account-staging',
+			GITHUB_REF: trusted,
+			RELEASE_SOURCE_REF: 'main',
 			BRANCH_PRODUCTION_CANDIDATE: 'refresh',
 			RELEASE_DRY_RUN: 'false'
 		}
@@ -94,16 +94,20 @@ test('development is a staging source but never authorizes production actions or
 	}
 	for (const overrides of [
 		{ RELEASE_DRY_RUN: 'false' },
-		{ RELEASE_DRY_RUN: 'false', GITHUB_REF: legacy },
-		{ RELEASE_DRY_RUN: 'false', RELEASE_SOURCE_REF: 'main', GITHUB_REF: legacy },
-		{ RELEASE_DRY_RUN: 'false', RELEASE_SOURCE_REF: 'release/unreviewed', GITHUB_REF: legacy },
+		{ RELEASE_DRY_RUN: 'false', GITHUB_REF: trusted },
+		{
+			RELEASE_DRY_RUN: 'false',
+			RELEASE_SOURCE_REF: 'release/branch-account-staging',
+			GITHUB_REF: trusted
+		},
+		{ RELEASE_DRY_RUN: 'false', RELEASE_SOURCE_REF: 'release/unreviewed', GITHUB_REF: trusted },
 		{ RELEASE_DRY_RUN: 'other' },
-		{ GITHUB_REF: 'refs/heads/main' },
+		{ GITHUB_REF: 'refs/heads/release/branch-account-staging' },
 		{ RELEASE_TARGET: 'production' },
-		{ GITHUB_REF: legacy, BRANCH_PRODUCTION_CANDIDATE: 'refresh' },
-		{ GITHUB_REF: legacy, BRANCH_PRODUCTION_PAGES_PAUSED: 'refresh' },
-		{ GITHUB_REF: legacy, BRANCH_BACKUP_READINESS: 'true' },
-		{ GITHUB_REF: legacy, BRANCH_ROUTE_DRILL: 'rolling:4567' },
+		{ GITHUB_REF: trusted, BRANCH_PRODUCTION_CANDIDATE: 'refresh' },
+		{ GITHUB_REF: trusted, BRANCH_PRODUCTION_PAGES_PAUSED: 'refresh' },
+		{ GITHUB_REF: trusted, BRANCH_BACKUP_READINESS: 'true' },
+		{ GITHUB_REF: trusted, BRANCH_ROUTE_DRILL: 'rolling:4567' },
 		{ RELEASE_SOURCE_REF: 'development/test' }
 	]) {
 		const result = runGuard(overrides);
@@ -133,7 +137,7 @@ test('development staging artifacts require successful CI on the development bra
 		});
 	assert.equal(runGuard('development', 'development').status, 0);
 	assert.equal(runGuard('main', 'development').status, 1);
-	assert.equal(runGuard('release/other', 'release/branch-account-staging').status, 1);
+	assert.equal(runGuard('release/other', 'main').status, 1);
 	assert.equal(runGuard('development', 'development', 'pull_request').status, 1);
 	assert.equal(runGuard('development', 'development', 'push', 'other/repo').status, 1);
 });

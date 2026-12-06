@@ -6,7 +6,7 @@ import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { compareArchiveVersion } from './archive-object-version.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
-assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
+assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
 const { gateway, backends, storage } = buildBranchStagingConfigs({
 	...JSON.parse(process.env.BRANCH_STAGING_INVENTORY ?? '{}'),
 	main: 'unused',

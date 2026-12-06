@@ -15,7 +15,7 @@ import { wranglerInvocation } from './wrangler-cli.mjs';
 
 const { GITHUB_ACTIONS, GITHUB_REF, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, RUNNER_TEMP } = process.env;
 assert.equal(GITHUB_ACTIONS, 'true');
-assert.equal(GITHUB_REF, 'refs/heads/release/branch-account-staging');
+assert.equal(GITHUB_REF, 'refs/heads/main');
 assert.match(GITHUB_RUN_ID ?? '', /^\d+$/);
 assert.match(GITHUB_RUN_ATTEMPT ?? '', /^\d+$/);
 assert.ok(RUNNER_TEMP);

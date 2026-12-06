@@ -11,7 +11,7 @@ import {
 } from './branch-production-candidate-config.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
-assert.equal(process.env.GITHUB_REF, 'refs/heads/release/branch-account-staging');
+assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
 assert.ok(process.env.RUNNER_TEMP);
 const key = process.env.BRANCH_PRODUCTION_PREP_KEY;
 const token = process.env.BRANCH_CF_TOKEN_SAMARINDA;
