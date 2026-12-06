@@ -663,6 +663,31 @@ try {
 					'pos', 'restored-tx')`
 			)
 		]);
+		// An import retains its origin even after its ledger rows are archived and restored.
+		await checkoutDb.batch([
+			checkoutDb.prepare(
+				"INSERT INTO pos_impor_supabase (cabang_id,buku_kas_id,transaction_id) VALUES ('samarinda','import-header','import-tx')"
+			),
+			checkoutDb.prepare(
+				"INSERT INTO buku_kas (id,cabang_id,waktu,sumber,tipe,jenis,nominal,transaction_id) VALUES ('import-header','samarinda','2026-11-14T00:00:00Z','pos','in','pendapatan_usaha',5000,'import-tx')"
+			)
+		]);
+		await assert.rejects(
+			voidTransaksiKasir(checkoutDb, 'samarinda', voidSession, checkoutPlatform, 'import-tx'),
+			/impor.*tidak dapat dibatalkan/i
+		);
+		assert.equal(
+			await checkoutDb
+				.prepare("SELECT revision FROM buku_kas WHERE id='import-header'")
+				.first('revision'),
+			0
+		);
+		await assert.rejects(
+			checkoutDb
+				.prepare("UPDATE buku_kas SET mutation_token='racing-claim' WHERE id='import-header'")
+				.run(),
+			/LEGACY_IMPORT_VOID_BLOCKED/
+		);
 		await voidTransaksiKasir(checkoutDb, 'samarinda', voidSession, checkoutPlatform, 'restored-tx');
 		assert.equal(
 			await checkoutDb

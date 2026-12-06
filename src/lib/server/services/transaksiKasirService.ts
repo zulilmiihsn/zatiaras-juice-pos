@@ -94,8 +94,9 @@ export async function voidTransaksiKasir(
 		await rawDb
 			.prepare(
 				`SELECT id, transaction_id, idempotency_key, request_fingerprint, revision,
-					stock_policy_mode, restored_from_archive
-				 FROM buku_kas WHERE cabang_id = ? AND transaction_id = ? AND sumber = 'pos'`
+					stock_policy_mode, restored_from_archive,
+					EXISTS (SELECT 1 FROM pos_impor_supabase i WHERE i.cabang_id=b.cabang_id AND i.buku_kas_id=b.id) AS imported
+				 FROM buku_kas b WHERE cabang_id = ? AND transaction_id = ? AND sumber = 'pos'`
 			)
 			.bind(branch, transactionId)
 			.all()
@@ -105,6 +106,7 @@ export async function voidTransaksiKasir(
 		idempotency_key?: string | null;
 		request_fingerprint?: string | null;
 		revision?: number | null;
+		imported: number;
 		stock_policy_mode?: 'tracked' | 'ignored' | null;
 		restored_from_archive?: number | boolean | null;
 	}>;
@@ -120,6 +122,8 @@ export async function voidTransaksiKasir(
 	}
 	if (headers.length > 1) throw new DomainError(409, 'Transaksi legacy tidak konsisten');
 	const header = headers[0];
+	if (header.imported)
+		throw new DomainError(409, 'Transaksi impor POS lama tidak dapat dibatalkan.');
 	const expectedRevision = Number(header.revision ?? 0);
 	const restoredFromArchive =
 		header.restored_from_archive === 1 || header.restored_from_archive === true;

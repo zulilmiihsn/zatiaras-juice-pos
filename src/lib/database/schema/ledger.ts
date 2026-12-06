@@ -8,10 +8,24 @@ import {
 	real,
 	sqliteTable,
 	text,
+	unique,
 	uniqueIndex
 } from 'drizzle-orm/sqlite-core';
 
 const now = () => sql`CURRENT_TIMESTAMP`;
+
+export const posImporSupabase = sqliteTable(
+	'pos_impor_supabase',
+	{
+		cabang_id: text('cabang_id').notNull(),
+		buku_kas_id: text('buku_kas_id').notNull(),
+		transaction_id: text('transaction_id').notNull()
+	},
+	(t) => [
+		primaryKey({ columns: [t.cabang_id, t.buku_kas_id] }),
+		unique('pos_impor_tx').on(t.cabang_id, t.transaction_id)
+	]
+);
 
 export const bukuKas = sqliteTable(
 	'buku_kas',
