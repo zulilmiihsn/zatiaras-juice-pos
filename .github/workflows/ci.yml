@@ -302,6 +302,9 @@ jobs:
       - name: Run Legacy Migration Snapshot Suite
         run: pnpm test:legacy-migration-snapshot
 
+      - name: Run Legacy D1 Import Suite
+        run: pnpm test:legacy-d1-import
+
       - name: Run A11y Suite
         run: pnpm test:a11y
 
