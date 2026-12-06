@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readLegacySnapshot } from '../lib/server/legacyMigrationSnapshot.ts';
 
+import { createTestD1 } from './helpers/testD1';
 import { rehearseLegacySales } from '../../scripts/rehearse-legacy-sales.ts';
 
 const args = { project: 'qmlzwklzahcfigjpoavz', token: 'token-ujian' };
@@ -52,7 +53,7 @@ test('mendeteksi detail hilang, nominal tidak cocok, referensi hilang dan orphan
 	}
 });
 
-test('rehearsal SQLite menulis ledger dan laporan sekali, lalu menolak detail rusak', () => {
+test('batch D1 menolak konflik secara atomik dan tidak menggandakan laporan', async () => {
 	const waktu = sample.headers[0].waktu;
 	const snapshot = {
 		headers: [
@@ -67,10 +68,41 @@ test('rehearsal SQLite menulis ledger dan laporan sekali, lalu menolak detail ru
 		],
 		details: [{ ...sample.details[0], created_at: waktu }],
 		sessions: [{ id: 's1', opening_cash: 0, opening_time: waktu, closing_time: null }],
-		products: [{ id: 'p1', name: 'Jus' }],
+		products: [{ id: 'p1', name: "Jus 'A'; B" }],
 		orphanDetails: 0
 	};
-	const r = rehearseLegacySales(snapshot, 'berau');
+	const r = rehearseLegacySales(snapshot, 'berau', undefined, undefined, true);
+	const { db, close } = await createTestD1(process.env.LEGACY_TEST_WORKERD === '1');
+	try {
+		const batch = r.importPlan!.map((sql) => db.prepare(sql));
+		await assert.rejects(
+			db.batch([
+				...batch,
+				db.prepare(
+					"INSERT INTO pos_impor_supabase(cabang_id,buku_kas_id,transaction_id) VALUES('berau','h1','t1')"
+				)
+			])
+		);
+		assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM buku_kas').first('n'), 0);
+		assert.equal(
+			await db.prepare('SELECT COUNT(*) AS n FROM ringkasan_penjualan_harian').first('n'),
+			0
+		);
+		await db.batch(batch);
+		await assert.rejects(db.batch(batch));
+		assert.equal(
+			await db
+				.prepare('SELECT penjualan_kotor FROM ringkasan_penjualan_harian')
+				.first('penjualan_kotor'),
+			2000
+		);
+		assert.equal(
+			await db.prepare('SELECT nama_produk FROM transaksi_kasir').first('nama_produk'),
+			"Jus 'A'; B"
+		);
+	} finally {
+		await close();
+	}
 	assert.equal(r.inserted, 1);
 	assert.equal(r.retryInserted, 0);
 	assert.equal(r.daily[0].penjualan_kotor, 2000);

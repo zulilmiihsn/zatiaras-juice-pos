@@ -27,7 +27,8 @@ export function rehearseLegacySales(
 	snapshot: LegacySnapshot,
 	branch: 'berau' | 'samarinda',
 	baseline: { daily: Row[]; products: Row[] } = { daily: [], products: [] },
-	verifiedBackupSql?: string
+	verifiedBackupSql?: string,
+	includeImportPlan = false
 ) {
 	const db = new DatabaseSync(':memory:');
 	try {
@@ -58,7 +59,16 @@ export function rehearseLegacySales(
 			group.push(t);
 			items.set(key, group);
 		}
-		const run = (sql: string, ...args: SQLInputValue[]) => db.prepare(sql).run(...args);
+		const plan: string[] = [];
+		let capture = false;
+		const run = (sql: string, ...args: SQLInputValue[]) => {
+			const stmt = db.prepare(sql);
+			// SQLite expandedSQL cannot round-trip a TEXT parameter containing NUL.
+			if (args.some((v) => typeof v === 'string' && v.includes('\0')))
+				throw Error('Teks sumber mengandung NUL');
+			stmt.run(...args);
+			if (capture) plan.push(stmt.expandedSQL + ';');
+		};
 		// Copy only report facts for the selected branch. Never execute SQL from a backup.
 		for (const [table, facts, columns] of [
 			[
@@ -143,12 +153,21 @@ export function rehearseLegacySales(
 							.get(branch, id, tx)
 					)
 						continue;
+					// Fail closed even if a sale with the same transaction_id but a different PK arrived after backup.
+					run(
+						`INSERT INTO pos_impor_supabase(cabang_id,buku_kas_id,transaction_id) SELECT ?,?,CASE WHEN EXISTS(SELECT 1 FROM buku_kas WHERE cabang_id=? AND transaction_id=?) THEN NULL ELSE ? END`,
+						branch,
+						id,
+						branch,
+						tx,
+						tx
+					);
 					const sid = optional(h.id_sesi_toko);
 					if (sid) {
 						const s = sessions.get(sid);
 						if (!s) throw Error('Sesi hilang');
 						run(
-							'INSERT INTO sesi_toko(id,cabang_id,kas_awal,waktu_buka,waktu_tutup,is_active) VALUES(?,?,?,?,?,0) ON CONFLICT(id) DO NOTHING',
+							'INSERT INTO sesi_toko(id,cabang_id,kas_awal,waktu_buka,waktu_tutup,is_active) VALUES(?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET kas_awal=NULL WHERE cabang_id<>excluded.cabang_id OR kas_awal<>excluded.kas_awal OR waktu_buka<>excluded.waktu_buka OR waktu_tutup IS NOT excluded.waktu_tutup OR is_active IS NOT 0',
 							sid,
 							branch,
 							money(s.opening_cash),
@@ -156,12 +175,6 @@ export function rehearseLegacySales(
 							optional(s.closing_time)
 						);
 					}
-					run(
-						'INSERT INTO pos_impor_supabase(cabang_id,buku_kas_id,transaction_id) VALUES(?,?,?)',
-						branch,
-						id,
-						tx
-					);
 					run(
 						`INSERT INTO buku_kas(id,cabang_id,waktu,sumber,tipe,jenis,nominal,jumlah,deskripsi,nama_pelanggan,metode_bayar,transaction_id,id_sesi_toko,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 						id,
@@ -246,8 +259,10 @@ export function rehearseLegacySales(
 				throw error;
 			}
 		}
-		const inserted = apply(),
-			retryInserted = apply();
+		capture = includeImportPlan;
+		const inserted = apply();
+		capture = false;
+		const retryInserted = apply();
 		const daily = db
 			.prepare(
 				'SELECT tanggal_penjualan, jumlah_transaksi, jumlah_item, penjualan_kotor, penjualan_tunai, penjualan_nontunai FROM ringkasan_penjualan_harian ORDER BY tanggal_penjualan'
@@ -260,6 +275,7 @@ export function rehearseLegacySales(
 			throw Error('Integritas hasil simulasi gagal');
 		return {
 			inserted,
+			importPlan: includeImportPlan ? plan : undefined,
 			retryInserted,
 			initialHeaders,
 			initialDetails,
