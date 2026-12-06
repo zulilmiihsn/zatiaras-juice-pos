@@ -280,9 +280,39 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	await expect(page).toHaveURL(/\/$/);
 	const reopened = await context.newPage();
 	await reopened.setViewportSize({ width: 390, height: 844 });
+	// Playwright's default failure snapshot can show the original Beranda tab, not this one.
+	const failedModules = new Set<string>();
+	reopened.on('requestfailed', (request) => {
+		const path = new URL(request.url()).pathname;
+		if (path.startsWith('/_app/immutable/')) failedModules.add(path);
+	});
 	const offlinePos = await reopened.goto('/pos');
 	expect(offlinePos?.fromServiceWorker()).toBe(true);
-	await expect(reopened.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
+	try {
+		await expect(reopened.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
+	} catch (cause) {
+		const evidence = await reopened.evaluate(
+			async (paths) => {
+				const cached = new Set<string>();
+				for (const name of (await caches.keys()).filter((key) => key.includes('precache'))) {
+					for (const request of await (await caches.open(name)).keys()) {
+						cached.add(new URL(request.url).pathname);
+					}
+				}
+				return {
+					path: location.pathname,
+					controlled: Boolean(navigator.serviceWorker.controller),
+					modules: paths.map((path) => ({ path, inPrecache: cached.has(path) }))
+				};
+			},
+			[...failedModules]
+		);
+		await test.info().attach('reopened-offline-pos', {
+			body: JSON.stringify(evidence),
+			contentType: 'application/json'
+		});
+		throw cause;
+	}
 	await expect(reopened.getByText('Tunai tersedia. QRIS perlu internet.')).toBeVisible();
 	await test.info().attach('kasir-offline-390px', {
 		body: await reopened.screenshot(),

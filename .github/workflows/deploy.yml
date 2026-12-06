@@ -111,7 +111,7 @@ on:
         type: boolean
         default: false
       branch_route_drill:
-        description: 'true: latihan rute sintetis; rolling:<ID CI baseline>: latihan deploy dua versi di staging'
+        description: 'true: latihan rute; rolling:<ID CI baseline>: dua versi; single:samarinda atau single:berau: satu backend staging'
         type: string
         default: 'false'
 
@@ -157,7 +157,7 @@ jobs:
           branch_modes=0
           case "$BRANCH_ROUTE_DRILL" in
             false) ;;
-            true) branch_modes=$((branch_modes + 1)) ;;
+            true|single:samarinda|single:berau) branch_modes=$((branch_modes + 1)) ;;
             rolling:*)
               previous_ci_run="${BRANCH_ROUTE_DRILL#rolling:}"
               [[ "$previous_ci_run" =~ ^[0-9]+$ && "$previous_ci_run" != "$RELEASE_CI_RUN_ID" ]] || exit 1
@@ -341,7 +341,7 @@ jobs:
         run: node scripts/fetch-rolling-evidence.mjs
 
       - name: Deploy isolated branch account staging
-        if: inputs.target == 'branch-account-staging' && !inputs.branch_smoke && !inputs.branch_restore && !inputs.branch_r2_check && !inputs.branch_r2_prepare && !inputs.branch_r2_smoke && !inputs.branch_maintenance_check && !inputs.branch_backup_readiness_check && !inputs.branch_schema_check && !inputs.branch_production_d1_prepare && !inputs.branch_production_d1_check && inputs.branch_production_candidate == 'false' && !inputs.branch_production_connect_paused && !inputs.branch_production_operational_prep && inputs.branch_activation_ack == '' && inputs.branch_public_open_ack == '' && inputs.branch_production_pages_paused == 'false' && !inputs.branch_production_storage_readonly && inputs.branch_production_storage_writes == 'false' && !inputs.branch_cutover_preflight && inputs.branch_route_drill != 'true'
+        if: inputs.target == 'branch-account-staging' && !inputs.branch_smoke && !inputs.branch_restore && !inputs.branch_r2_check && !inputs.branch_r2_prepare && !inputs.branch_r2_smoke && !inputs.branch_maintenance_check && !inputs.branch_backup_readiness_check && !inputs.branch_schema_check && !inputs.branch_production_d1_prepare && !inputs.branch_production_d1_check && inputs.branch_production_candidate == 'false' && !inputs.branch_production_connect_paused && !inputs.branch_production_operational_prep && inputs.branch_activation_ack == '' && inputs.branch_public_open_ack == '' && inputs.branch_production_pages_paused == 'false' && !inputs.branch_production_storage_readonly && inputs.branch_production_storage_writes == 'false' && !inputs.branch_cutover_preflight && inputs.branch_route_drill != 'true' && !startsWith(inputs.branch_route_drill, 'single:')
         env:
           BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
           BRANCH_STAGING_KEY: ${{ secrets.BRANCH_STAGING_KEY }}
@@ -349,6 +349,30 @@ jobs:
           BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
           BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
         run: node scripts/deploy-branch-account-staging.mjs
+
+      - name: Record unaffected staging Worker versions
+        id: staging_siblings
+        if: inputs.target == 'branch-account-staging' && startsWith(inputs.branch_route_drill, 'single:')
+        env: &staging_observer_env
+          STAGING_DRILL_MODE: ${{ inputs.branch_route_drill }}
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/check-staging-sibling-versions.mjs before
+
+      - name: Drill one staging backend without deploying shared resources
+        if: inputs.target == 'branch-account-staging' && startsWith(inputs.branch_route_drill, 'single:')
+        env:
+          STAGING_DRILL_MODE: ${{ inputs.branch_route_drill }}
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          STAGING_TARGET_TOKEN: ${{ inputs.branch_route_drill == 'single:samarinda' && secrets.BRANCH_CF_TOKEN_SAMARINDA || inputs.branch_route_drill == 'single:berau' && secrets.BRANCH_CF_TOKEN_BERAU || '' }}
+        run: node scripts/drill-single-staging-worker.mjs
+
+      - name: Verify unaffected staging Worker versions
+        if: always() && steps.staging_siblings.outcome == 'success'
+        env: *staging_observer_env
+        run: node scripts/check-staging-sibling-versions.mjs after
 
       - name: Record verified staging rolling release pair
         if: startsWith(inputs.branch_route_drill, 'rolling:')

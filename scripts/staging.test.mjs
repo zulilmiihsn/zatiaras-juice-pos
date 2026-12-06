@@ -12,6 +12,7 @@ import {
 	STAGING_DATABASES
 } from './staging.mjs';
 
+import { selectedBackend } from './drill-single-staging-worker.mjs';
 import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { deployBranchStagingPages } from './deploy-branch-staging-pages.mjs';
 import { buildBranchProductionCandidateConfigs } from './branch-production-candidate-config.mjs';
@@ -664,6 +665,13 @@ await test('branch staging gateway has no data bindings and backends are account
 		publicAssets: '/fixture/assets'
 	};
 	const configs = buildBranchStagingConfigs(input);
+	for (const branch of ['samarinda', 'berau'])
+		assert.equal(selectedBackend(`single:${branch}`, configs).config, configs.backends[branch]);
+	for (const mode of ['single:balikpapan', 'single:all', '', 'true'])
+		assert.throws(() => selectedBackend(mode, configs));
+	assert.throws(() =>
+		selectedBackend('single:berau', { backends: { berau: configs.backends.samarinda } })
+	);
 	assert.equal(configs.gateway.vars.BRANCH_PUBLIC_ORIGIN, 'https://zatiaraspos-staging.pages.dev');
 	assert.equal(
 		configs.gateway.vars.BRANCH_STAGING_ALIAS_ORIGIN,
