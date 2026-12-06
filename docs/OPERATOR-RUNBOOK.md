@@ -36,6 +36,17 @@ Mode ini tidak menjalankan migrasi, cutover, atau restore. Baseline tanpa tag SH
 Worker dan probe readiness tetap harus diperbarui sekali melalui jalur shift tertutup.
 Perhatikan batas retensi aset dan rollback di [ADR 0008](adr/0008-rilis-saat-shift-aktif.md).
 
+### Latihan satu backend staging
+
+Untuk latihan dari SHA `main` dengan CI hijau, gunakan `target=branch-account-staging`
+dan `branch_route_drill=single:samarinda` atau `single:berau`. Verifikasi lebih dulu
+`dry_run=true`; eksekusi latihan memakai `dry_run=false`. Mode ini tidak menerapkan
+migrasi, mengganti Pages/gateway, atau merilis ke produksi. Seluruh aset immutable
+kandidat harus sudah tersedia dengan hash yang sama di Pages staging. Bila berbeda,
+latihan berhenti sebelum upload; jangan melewati pemeriksaan aset. Langkah promosi
+hanya mendapat token cabang tujuan. Bandingkan hasil pemeriksaan versi/deployment
+kedua backend staging lainnya sebelum dan sesudah latihan, termasuk saat gagal.
+
 ### Sumber artefak development untuk staging
 
 CI pada push `development` menerbitkan artefak staging berdasarkan SHA. Untuk verifikasi
