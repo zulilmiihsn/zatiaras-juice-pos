@@ -569,6 +569,20 @@ ON ringkasan_penjualan_harian(cabang_id, tanggal_penjualan);
    `/pos` termuat tanpa aset hilang atau error JavaScript di tiga cabang. Pastikan GET
    dan POST `/operasional` mengembalikan 404 tanpa pengalihan.
 
+### Rilis produksi satu cabang (tanpa menyentuh Balikpapan)
+
+Untuk merilis satu backend (`samarinda` atau `berau`) saat Balikpapan tetap beroperasi:
+
+1. Publikasikan aset dual-versi pada Pages dengan `branch_production_candidate=single-pages:<CI baseline>`
+   (dry-run dulu, lalu live). Langkah ini mempertahankan gateway/shell dan aset baseline sambil
+   menggabungkan aset immutable kandidat; seluruh versi Worker diverifikasi tetap sebelum dan sesudah.
+2. Terapkan migrasi skema tertunda pada satu D1 target (`scripts/apply-branch-d1-migration.mjs`)
+   dalam satu batch atomik setelah backup terverifikasi dan shift cabang target tertutup.
+3. Deploy satu Worker target dengan `branch_production_candidate=single:samarinda` atau `single:berau`.
+   Langkah deploy hanya menerima token cabang target, memverifikasi seluruh aset immutable kandidat
+   sudah aktif di Pages, dan memverifikasi versi Worker non-target serta deployment Pages tidak berubah.
+   Rollback cukup mengembalikan versi Worker cabang target yang tercatat di ringkasan deploy.
+
 Gunakan artefak CI utuh dengan inventori config dan migrasi terverifikasi, bukan build
 parsial dari laptop. SHA deploy harus tetap HEAD ref yang dipilih. Jika harus rollback
 update rutin, pulihkan versi Worker terdampak yang dicatat pada ringkasan deploy. Jangan
