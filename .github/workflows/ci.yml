@@ -293,6 +293,15 @@ jobs:
       - name: Run Migration Matrix Suite
         run: pnpm test:migration-matrix
 
+      - name: Run Legacy Migration Preflight Suite
+        run: pnpm test:legacy-migration-preflight
+
+      - name: Run Legacy Migration Audit Suite
+        run: pnpm test:legacy-migration-audit
+
+      - name: Run Legacy Migration Snapshot Suite
+        run: pnpm test:legacy-migration-snapshot
+
       - name: Run A11y Suite
         run: pnpm test:a11y
 
