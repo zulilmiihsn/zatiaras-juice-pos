@@ -11,8 +11,10 @@
 		isKioskTransportError,
 		kioskPosCartKey,
 		provideKioskPos,
-		type KioskPosSession
+		type KioskPosSession,
+		type KioskReviewEntry
 	} from '$lib/services/kioskPosSession';
+	import { roundMoney } from '$lib/utils/money';
 	import {
 		prepareKioskStorage,
 		refreshKioskSnapshot,
@@ -32,7 +34,7 @@
 	let failureMessage = $state('');
 	let offline = $state(false);
 	let storageReady = $state(false);
-	let queued = $state<{ pending: number; review: { id: string; message: string }[] }>({
+	let queued = $state<{ pending: number; review: KioskReviewEntry[] }>({
 		pending: 0,
 		review: []
 	});
@@ -80,7 +82,19 @@
 			queued = {
 				pending: rows.filter((row) => !row.review).length,
 				review: rows.flatMap((row) =>
-					row.review ? [{ id: row.sale.id, message: row.review }] : []
+					row.review
+						? [
+								{
+									id: row.sale.id,
+									customerName: row.sale.customerName?.trim() || 'Pelanggan',
+									payment: row.sale.payment,
+									total: roundMoney(
+										row.sale.lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0)
+									),
+									message: row.review
+								}
+							]
+						: []
 				)
 			};
 		} catch {

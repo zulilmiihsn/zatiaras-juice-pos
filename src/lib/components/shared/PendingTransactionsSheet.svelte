@@ -86,14 +86,14 @@
 	}
 
 	function guidance(kind: PendingFailureKind): string {
-		if (kind === 'auth') return 'Login ulang, lalu sistem akan mencoba kembali transaksi ini.';
+		if (kind === 'auth') return 'Masuk ulang dulu, nanti transaksi otomatis dikirim lagi.';
 		if (kind === 'conflict') {
-			return 'Periksa detail dan export data sebelum retry. Harga bertanda tangan tidak boleh diedit.';
+			return 'Cek detailnya dan simpan salinan data sebelum coba kirim lagi.';
 		}
-		if (kind === 'rate_limit') return 'Tunggu sebentar. Sistem akan mencoba kembali otomatis.';
-		if (kind === 'server') return 'Data tetap tersimpan. Coba lagi setelah layanan pulih.';
-		if (kind === 'network') return 'Pastikan koneksi stabil. Sistem akan mencoba kembali otomatis.';
-		return 'Transaksi aman di perangkat dan menunggu pengiriman.';
+		if (kind === 'rate_limit') return 'Tunggu sebentar, nanti dikirim ulang otomatis.';
+		if (kind === 'server') return 'Data tetap aman di HP. Coba lagi sebentar lagi.';
+		if (kind === 'network') return 'Cek sinyal internet. Nanti dikirim ulang otomatis.';
+		return 'Transaksi aman di HP dan menunggu dikirim.';
 	}
 
 	function exportTransactions(items: PendingTransaction[], suffix: string) {
@@ -135,7 +135,7 @@
 				</div>
 				<div class="text-3xl font-black text-slate-950">{transactions.length}</div>
 				<div class="mt-1 text-xs leading-5 text-slate-600">
-					Data tetap berada di perangkat sampai server menerima transaksi.
+					Tetap aman di HP sampai terkirim ke server.
 				</div>
 			</div>
 			<div class="rounded-2xl border border-pink-100 bg-pink-50 p-4">
@@ -143,15 +143,15 @@
 				<div class="text-3xl font-black text-slate-950">
 					{transactions.filter((item) => item.status === 'failed').length}
 				</div>
-				<div class="mt-1 text-xs leading-5 text-slate-600">Perlu retry atau pemeriksaan.</div>
+				<div class="mt-1 text-xs leading-5 text-slate-600">Perlu dikirim ulang atau dicek.</div>
 			</div>
 		</div>
 
 		<div class="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
 			<ShieldAlert class="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
 			<div class="text-xs leading-5 text-amber-950">
-				Export sebelum menghapus transaksi bermasalah. Penghapusan lokal tidak mencatat penjualan ke
-				server.
+				Simpan salinan dulu sebelum menghapus. Transaksi yang dihapus dari HP tidak masuk ke
+				laporan.
 			</div>
 		</div>
 
@@ -182,7 +182,7 @@
 							<span
 								class="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold {item.status ===
 								'failed'
-									? 'bg-red-50 text-red-700'
+									? 'bg-rose-50 text-rose-700'
 									: item.status === 'syncing'
 										? 'bg-blue-50 text-blue-700'
 										: 'bg-amber-50 text-amber-700'}"
@@ -225,9 +225,9 @@
 						</div>
 
 						{#if item.last_error}
-							<div class="mt-3 flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2.5">
-								<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-								<div class="min-w-0 text-xs leading-5 text-red-900">{item.last_error}</div>
+							<div class="mt-3 flex items-start gap-2 rounded-xl bg-rose-50 px-3 py-2.5">
+								<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+								<div class="min-w-0 text-xs leading-5 text-rose-900">{item.last_error}</div>
 							</div>
 						{/if}
 						<div class="mt-3 text-xs leading-5 text-slate-600">{guidance(item.failure_kind)}</div>
@@ -235,29 +235,29 @@
 						<div class="mt-4 flex flex-wrap gap-2">
 							<button
 								type="button"
-								class="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white transition-transform duration-200 active:scale-[0.98] disabled:opacity-45"
+								class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition-transform duration-200 active:scale-[0.98] disabled:opacity-45"
 								disabled={isOffline || isSyncing}
 								onclick={() => onRetry(item.queue_id)}
 							>
 								<RefreshCw class="h-3.5 w-3.5" />
-								Retry
+								Kirim ulang
 							</button>
 							<button
 								type="button"
-								class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition-transform duration-200 active:scale-[0.98]"
+								class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition-transform duration-200 active:scale-[0.98]"
 								onclick={() => exportTransactions([item], summary.code)}
 							>
 								<Download class="h-3.5 w-3.5" />
-								Export
+								Simpan data
 							</button>
 							{#if canRemove}
 								<button
 									type="button"
-									class="ml-auto inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 transition-transform duration-200 active:scale-[0.98]"
+									class="ml-auto inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition-transform duration-200 active:scale-[0.98]"
 									onclick={() => (pendingRemoval = item)}
 								>
 									<Trash2 class="h-3.5 w-3.5" />
-									Hapus lokal
+									Hapus dari HP
 								</button>
 							{/if}
 						</div>
@@ -271,19 +271,19 @@
 		<div class="grid grid-cols-2 gap-3">
 			<button
 				type="button"
-				class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 transition-transform duration-200 active:scale-[0.98] disabled:opacity-45"
+				class="btn-brand-secondary min-h-11 px-4 py-3 text-sm"
 				disabled={transactions.length === 0}
 				onclick={() => exportTransactions(transactions, 'semua')}
 			>
-				Export semua
+				Simpan semua
 			</button>
 			<button
 				type="button"
-				class="rounded-xl bg-pink-500 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-pink-500/15 transition-transform duration-200 active:scale-[0.98] disabled:opacity-45"
+				class="btn-brand-primary min-h-11 px-4 py-3 text-sm"
 				disabled={isOffline || isSyncing || transactions.length === 0}
 				onclick={onRetryAll}
 			>
-				{isSyncing ? 'Mengirim' : 'Sinkronkan aman'}
+				{isSyncing ? 'Mengirim…' : 'Kirim semua'}
 			</button>
 		</div>
 	{/snippet}
@@ -300,27 +300,25 @@
 	data-testid="pending-removal-confirmation"
 >
 	<div class="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-		<div id="remove-pending-title" class="text-lg font-black text-slate-950">
-			Hapus transaksi lokal?
-		</div>
+		<div id="remove-pending-title" class="text-lg font-black text-slate-950">Hapus dari HP?</div>
 		<p class="mt-2 text-sm leading-6 text-slate-600">
-			Data ini belum tercatat di server. Export dahulu bila transaksi sudah dibayar pelanggan.
+			Transaksi ini belum masuk laporan. Simpan salinan dulu kalau pelanggan sudah bayar.
 		</p>
 		<div class="mt-5 grid grid-cols-2 gap-3">
 			<button
 				type="button"
-				class="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-800 transition-transform duration-200 active:scale-[0.98]"
+				class="min-h-11 cursor-pointer rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-800 transition-transform duration-200 active:scale-[0.98]"
 				onclick={() => (pendingRemoval = null)}
 			>
 				Batal
 			</button>
 			<button
 				type="button"
-				class="rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white transition-transform duration-200 active:scale-[0.98] disabled:opacity-45"
+				class="min-h-11 cursor-pointer rounded-xl bg-rose-600 px-4 py-3 text-sm font-bold text-white transition-transform duration-200 active:scale-[0.98] disabled:opacity-45"
 				disabled={removalBusy}
 				onclick={confirmRemoval}
 			>
-				{removalBusy ? 'Menghapus' : 'Hapus lokal'}
+				{removalBusy ? 'Menghapus…' : 'Hapus dari HP'}
 			</button>
 		</div>
 	</div>

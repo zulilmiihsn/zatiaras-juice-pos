@@ -11,8 +11,8 @@
 	import Archive from '@lucide/svelte/icons/archive';
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
+	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import { userRole } from '$lib/stores/userRole.svelte';
-	import CashierMaintenance from '$lib/components/pengaturan/CashierMaintenance.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -159,11 +159,26 @@
 					<span>Kelola Arsip &rarr;</span>
 				</div>
 			</a>
+
+			{#if data.kioskBranch}
+				<!-- 7. Status dan Sinkron Kasir -->
+				<a href="/pengaturan/pemilik/kasir" class="soft-float-card group owner-menu-card">
+					<div>
+						<div
+							class="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 shadow-2xs transition-transform group-hover:scale-105 md:h-12 md:w-12"
+						>
+							<Smartphone class="h-6 w-6 stroke-[2.2]" />
+						</div>
+						<h2 class="text-sm font-black text-slate-900 md:text-base">Status dan Sinkron Kasir</h2>
+						<p class="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500 md:text-sm">
+							Cek kondisi kasir cabang & perbarui daftar menu di HP kasir
+						</p>
+					</div>
+					<div class="mt-3 flex items-center text-[11px] font-bold text-rose-600 md:text-xs">
+						<span>Kelola Kasir &rarr;</span>
+					</div>
+				</a>
+			{/if}
 		</div>
-		{#if data.kioskBranch}
-			{#key data.kioskBranch}
-				<CashierMaintenance kioskPilot={data.kioskPilot} kioskBranch={data.kioskBranch} />
-			{/key}
-		{/if}
 	</div>
 </div>

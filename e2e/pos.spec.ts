@@ -31,24 +31,22 @@ async function cleanupTransaction(page: Page, transactionId: string) {
 	expect(result.ok, `Cleanup transaksi gagal: ${result.status}`).toBe(true);
 }
 
-test('cashier status is compact and collapsed in owner settings', async ({ page }) => {
+test('cashier status is accessible via dedicated card in owner settings', async ({ page }) => {
 	await page.setViewportSize({ width: 320, height: 740 });
 	await loginAsOwner(page);
 	await page.goto('/pengaturan');
 	await expect(page.getByText('Mode cadangan kasir', { exact: true })).toHaveCount(0);
-	await expect(page.getByText('Status dan sinkron kasir', { exact: true })).toHaveCount(0);
+	await expect(page.getByText('Status dan Sinkron Kasir', { exact: true })).toHaveCount(0);
 	await page.getByRole('link', { name: 'Kelola usaha' }).click();
-	const summary = page.locator('summary').filter({ hasText: 'Status dan sinkron kasir' });
-	const panel = page.locator('details').filter({ has: summary });
-	const catalog = panel.getByRole('button', { name: 'Perbarui katalog kasir' });
-	await expect(summary).toBeVisible();
-	await expect(catalog).toBeHidden();
-	await summary.focus();
-	await summary.press('Enter');
+	const card = page.getByRole('link', { name: /Status dan Sinkron Kasir/ });
+	await expect(card).toBeVisible();
+	await card.click();
+	await expect(page).toHaveURL(/\/pengaturan\/pemilik\/kasir$/, { timeout: 30_000 });
+	const catalog = page.getByRole('button', { name: 'Perbarui katalog kasir' });
 	await expect(catalog).toBeVisible();
-	expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-	await summary.press('Enter');
-	await expect(catalog).toBeHidden();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+		true
+	);
 });
 
 test('owner dashboard opens and closes a managed shift without writing through legacy D1', async ({
@@ -1051,18 +1049,18 @@ test('pending queue detail stays synchronized and owner can export then remove',
 	const downloadPromise = page.waitForEvent('download');
 	await page
 		.getByTestId('pending-transaction-item')
-		.getByRole('button', { name: 'Export', exact: true })
+		.getByRole('button', { name: 'Simpan data', exact: true })
 		.click();
 	const download = await downloadPromise;
 	expect(download.suggestedFilename()).toContain('JUS-E2E-OFFLINE');
 
 	await page
 		.getByTestId('pending-transaction-item')
-		.getByRole('button', { name: 'Hapus lokal', exact: true })
+		.getByRole('button', { name: 'Hapus dari HP', exact: true })
 		.click();
 	const confirmation = page.getByTestId('pending-removal-confirmation');
 	await expect(confirmation).toBeVisible();
-	await confirmation.getByRole('button', { name: 'Hapus lokal', exact: true }).click();
+	await confirmation.getByRole('button', { name: 'Hapus dari HP', exact: true }).click();
 	await expect(page.getByTestId('pending-transaction-banner')).toBeHidden();
 	await context.setOffline(false);
 });

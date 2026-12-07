@@ -141,7 +141,7 @@ export function clearOfflineSummaries() {
 }
 
 /** Only an unconfirmed, durably queued sale made AFTER the response can be safely added. */
-export function summarizePendingCash(
+export function summarizePendingSales(
 	rows: readonly KioskPendingSale[],
 	snapshot: Pick<OfflineSummary, 'startDate' | 'endDate' | 'income' | 'savedAt'>,
 	shiftId?: string
@@ -154,7 +154,7 @@ export function summarizePendingCash(
 	for (const row of rows) {
 		const { sale, queuedAt } = row;
 		if (
-			sale.payment !== 'tunai' ||
+			(sale.payment !== 'tunai' && sale.payment !== 'qris') ||
 			(shiftId !== undefined && sale.shiftId !== shiftId) ||
 			!Number.isSafeInteger(queuedAt) ||
 			!Number.isFinite(new Date(queuedAt).getTime()) ||

@@ -51,7 +51,10 @@ export async function queueKioskSale(
 	sale: KioskSaleIntent,
 	queuedAt: number
 ) {
-	if (sale.payment !== 'tunai') throw new Error('Pembayaran offline hanya menerima tunai.');
+	if (sale.payment !== 'tunai' && sale.payment !== 'qris')
+		throw new Error('Metode pembayaran offline tidak didukung.');
+	if (sale.payment === 'qris' && !sale.qrisConfirmed)
+		throw new Error('Periksa pembayaran QRIS sebelum menyimpan transaksi.');
 	return storeKioskSale(scope, sale, queuedAt, null);
 }
 

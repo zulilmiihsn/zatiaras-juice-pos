@@ -85,7 +85,8 @@ class BayarState {
 	readonly canPay = $derived(
 		Boolean(
 			(!this.#coordinatedOffline ||
-				(this.paymentMethod === 'tunai' && this.#kiosk?.queueReady())) &&
+				((this.paymentMethod === 'tunai' || this.paymentMethod === 'qris') &&
+					this.#kiosk?.queueReady())) &&
 			this.paymentMethod &&
 			this.customerName.trim() &&
 			this.cart.length > 0 &&
@@ -267,10 +268,12 @@ class BayarState {
 		if (this.#kiosk) {
 			if (
 				this.#kiosk.session.shiftStatus.state !== 'open' ||
-				(this.#coordinatedOffline && (this.paymentMethod !== 'tunai' || !this.#kiosk.queueReady()))
+				(this.#coordinatedOffline &&
+					((this.paymentMethod !== 'tunai' && this.paymentMethod !== 'qris') ||
+						!this.#kiosk.queueReady()))
 			) {
 				this.#notify(
-					'Pastikan toko buka dan HP siap menerima pembayaran tunai saat tanpa koneksi.',
+					'Pastikan toko buka dan HP siap menyimpan pembayaran saat tanpa koneksi.',
 					'error'
 				);
 				return;
@@ -324,11 +327,8 @@ class BayarState {
 
 	confirmQrisChecked = async () => {
 		if (this.#isProcessingPayment) return;
-		if (this.#coordinatedOffline) {
-			this.#notify(
-				'QRIS memerlukan koneksi. Jangan konfirmasi pembayaran QRIS saat offline.',
-				'error'
-			);
+		if (this.#coordinatedOffline && !this.#kiosk?.queueReady()) {
+			this.#notify('Sambungkan internet untuk menyiapkan pembayaran di HP ini.', 'error');
 			return;
 		}
 		if (!this.#kiosk) {
@@ -514,10 +514,7 @@ class BayarState {
 		this.cashReceived = bayarQuote.applyCashKeypadButton(this.cashReceived, key);
 	};
 	handleSetPaymentMethod = (id: string) => {
-		if (
-			(this.#coordinatedOffline && id !== 'tunai') ||
-			(this.#isOffline && id !== 'tunai' && id !== 'qris')
-		) {
+		if ((this.#coordinatedOffline || this.#isOffline) && id !== 'tunai' && id !== 'qris') {
 			this.#showErrorNotif('Metode pembayaran tidak tersedia saat offline.');
 			return;
 		}

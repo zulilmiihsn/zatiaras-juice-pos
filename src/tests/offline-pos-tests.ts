@@ -24,12 +24,12 @@ import {
 } from '../lib/utils/posCheckout';
 import type { CartItem } from '../lib/types/cart';
 import type { KioskPosSession } from '../lib/services/kioskPosSession';
-import type { KioskPendingSale } from '../lib/services/kioskSaleOutbox';
+import { queueKioskSale, type KioskPendingSale } from '../lib/services/kioskSaleOutbox';
 import {
 	captureOfflineSummary,
 	readOfflineSummary,
 	readOfflineSummaryScope,
-	summarizePendingCash
+	summarizePendingSales
 } from '../lib/services/offlineSummary';
 import {
 	readKioskOfflineSession,
@@ -158,11 +158,22 @@ assert.equal(
 			attempts: 0,
 			retryAt: 0
 		};
+		const localQrisSale: KioskPendingSale = {
+			...localSale,
+			sale: {
+				...localSale.sale,
+				id: 'local-qris-test',
+				payment: 'qris',
+				cash: 10000,
+				qrisConfirmed: true
+			}
+		};
 		assert.deepEqual(
-			summarizePendingCash(
+			summarizePendingSales(
 				[
 					localSale,
 					localSale,
+					localQrisSale,
 					{
 						...localSale,
 						sale: { ...localSale.sale, id: 'rejected-test' },
@@ -172,16 +183,25 @@ assert.equal(
 				summary,
 				'shift-test'
 			),
-			{ count: 1, amount: 10000, reviewCount: 1, estimate: 60000 }
+			{ count: 2, amount: 20000, reviewCount: 1, estimate: 70000 }
 		);
-		assert.equal(summarizePendingCash([localSale], summary, 'different-shift').count, 0);
+		await assert.rejects(
+			() =>
+				queueKioskSale(
+					{ branch: 'samarinda', userId: 'cashier-test' },
+					{ ...localQrisSale.sale, qrisConfirmed: false },
+					now + 1
+				),
+			/Periksa pembayaran QRIS/
+		);
+		assert.equal(summarizePendingSales([localSale], summary, 'different-shift').count, 0);
 		assert.equal(
-			summarizePendingCash([{ ...localSale, queuedAt: now + 86_400_000 }], summary).count,
+			summarizePendingSales([{ ...localSale, queuedAt: now + 86_400_000 }], summary).count,
 			0
 		);
-		assert.equal(summarizePendingCash([{ ...localSale, queuedAt: now }], summary).estimate, null);
-		assert.equal(summarizePendingCash([{ ...localSale, attempts: 1 }], summary).estimate, null);
-		assert.equal(summarizePendingCash([], summary).estimate, null);
+		assert.equal(summarizePendingSales([{ ...localSale, queuedAt: now }], summary).estimate, null);
+		assert.equal(summarizePendingSales([{ ...localSale, attempts: 1 }], summary).estimate, null);
+		assert.equal(summarizePendingSales([], summary).estimate, null);
 
 		captureOfflineSummary('laporan', scope, new Response('{}', { status: 403 }));
 		assert.equal(readOfflineSummary('laporan', scope), null);

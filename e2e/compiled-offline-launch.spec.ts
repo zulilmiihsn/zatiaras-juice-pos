@@ -313,7 +313,13 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 		});
 		throw cause;
 	}
-	await expect(reopened.getByText('Tunai tersedia. QRIS perlu internet.')).toBeVisible();
+	await expect(
+		reopened.getByText('Tunai & QRIS disimpan di HP, lalu dikirim saat online.')
+	).toBeVisible();
+	const posStatusStyle = await reopened
+		.getByRole('complementary', { name: 'Status kasir' })
+		.evaluate((el) => getComputedStyle(el).position);
+	expect(posStatusStyle).toBe('fixed');
 	await test.info().attach('kasir-offline-390px', {
 		body: await reopened.screenshot(),
 		contentType: 'image/png'
@@ -322,11 +328,13 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	const cash = async (tab: typeof page, name: string, failStorage = false) => {
 		await tab.getByRole('button', { name: /Buka keranjang pesanan/ }).click();
 		await tab.getByRole('button', { name: /Lanjut ke Pembayaran/ }).click();
-		await expect(
-			tab.getByRole('button', { name: 'QRIS Perlu internet', exact: true })
-		).toBeDisabled();
-		const title = tab.getByText('Tunai saja tanpa koneksi', { exact: true });
+		await expect(tab.getByRole('button', { name: 'QRIS', exact: true })).toBeEnabled();
+		const title = tab.getByText('Tanpa koneksi', { exact: true });
 		await expect(title).toBeVisible();
+		const bayarStatusStyle = await tab
+			.getByRole('complementary', { name: 'Status koneksi pembayaran' })
+			.evaluate((el) => getComputedStyle(el).position);
+		expect(bayarStatusStyle).toBe('fixed');
 		const header = await tab
 			.getByRole('heading', { name: 'Konfirmasi Pembayaran' })
 			.locator('xpath=ancestor::div[contains(@class,"page-header")]')
@@ -375,7 +383,7 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 		expect(result?.fromServiceWorker()).toBe(true);
 		const summary = summaryTab.getByRole('main', { name: `${view} offline` });
 		await expect(summary.getByRole('heading', { name: 'Data terakhir saat online' })).toBeVisible();
-		await expect(summary.getByText('Tunai tersimpan di HP ini')).toBeVisible();
+		await expect(summary.getByText('Transaksi tersimpan di HP ini')).toBeVisible();
 		await expect(summary.getByText('Perkiraan sementara · bukan laporan resmi')).toBeVisible();
 	}
 	await summaryTab.close();
@@ -409,7 +417,7 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	const report = await context.newPage();
 	await report.goto('/laporan');
 	await expect(report.getByText('1 transaksi perlu diperiksa di Kasir.')).toBeVisible();
-	await expect(report.getByText('Tunai tersimpan di HP ini')).toHaveCount(0);
+	await expect(report.getByText('Transaksi tersimpan di HP ini')).toHaveCount(0);
 	await expect(report.getByText('Perkiraan sementara · bukan laporan resmi')).toHaveCount(0);
 	await report.close();
 	disconnected = false;
@@ -417,6 +425,7 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	await page.goto('/pos');
 	await expect(page.getByText('1 transaksi perlu diperiksa')).toBeVisible();
 	await page.getByText('Lihat alasan').click();
+	await expect(page.getByText('Uji Perlu Diperiksa · Tunai · Rp 10.000')).toBeVisible();
 	await expect(page.getByText(/Shift aktif sudah berubah/)).toBeVisible();
 	expect(attempts).toHaveLength(3);
 	expect(attempts[0]).toBe(attempts[1]);

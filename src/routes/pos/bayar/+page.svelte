@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { fly } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import AppModal from '$lib/components/shared/AppModal.svelte';
 	import ModalSheet from '$lib/components/shared/ModalSheet.svelte';
 	import NotifModal from '$lib/components/shared/NotifModal.svelte';
@@ -18,6 +20,7 @@
 	import NomorPesananLabel from '$lib/components/shared/NomorPesananLabel.svelte';
 
 	const s = createBayarState();
+	let offlineBannerMinimized = $state(false);
 
 	const paymentOptions = [
 		{ id: 'tunai', label: 'Tunai' },
@@ -124,17 +127,6 @@
 			<div class="grid grid-cols-1 gap-4 pb-8 md:grid-cols-12 md:items-start md:gap-6">
 				<!-- Left Column: Customer Info & Order Details (col-span-7) -->
 				<div class="flex flex-col gap-3.5 md:col-span-7">
-					{#if s.isOffline}
-						<PosStatusCard
-							icon={WifiOff}
-							tone={s.kiosk && !s.canQueueKiosk ? 'attention' : 'neutral'}
-							title={s.kiosk && s.canQueueKiosk ? 'Tunai saja tanpa koneksi' : 'Tanpa koneksi'}
-							description={s.kiosk && !s.canQueueKiosk
-								? 'Sambungkan internet untuk menyiapkan pembayaran.'
-								: 'Pembayaran disimpan di HP, lalu dikirim saat aplikasi kembali online.'}
-						/>
-					{/if}
-
 					<!-- 1. Nama Pelanggan (Soft Float Card) -->
 					<div class="soft-float-card p-4 transition-all duration-200 md:p-5">
 						<label
@@ -232,14 +224,12 @@
 						</div>
 						<div class="grid grid-cols-2 gap-3">
 							{#each paymentOptions as opt (opt.id)}
-								{@const unavailable = s.kiosk && s.isOffline && opt.id !== 'tunai'}
 								<button
 									type="button"
-									class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 px-4 py-4 transition-all duration-150 enabled:active:scale-95 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 {s.paymentMethod ===
+									class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 px-4 py-4 transition-all duration-150 active:scale-95 {s.paymentMethod ===
 									opt.id
 										? 'border-pink-500 bg-pink-50/80 text-pink-700 shadow-md shadow-pink-500/10'
 										: 'border-slate-100 bg-white text-slate-600 hover:border-slate-200'}"
-									disabled={unavailable}
 									onclick={() => s.handleSetPaymentMethod(opt.id)}
 								>
 									<div
@@ -255,7 +245,6 @@
 										{/if}
 									</div>
 									<span class="text-xs font-bold md:text-sm">{opt.label}</span>
-									{#if unavailable}<span class="text-xs text-slate-600">Perlu internet</span>{/if}
 								</button>
 							{/each}
 						</div>
@@ -294,6 +283,43 @@
 			</div>
 		{/if}
 	</div>
+	{#if s.isOffline && !s.pendingKiosk && s.cart.length > 0}
+		<aside
+			aria-label="Status koneksi pembayaran"
+			class="z-fab pointer-events-none fixed inset-x-0 bottom-4 mx-auto flex w-full max-w-md justify-center px-4"
+			transition:fly={{ y: 16, duration: 200, easing: cubicOut }}
+		>
+			{#if offlineBannerMinimized}
+				<button
+					type="button"
+					onclick={() => (offlineBannerMinimized = false)}
+					class="pointer-events-auto flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold shadow-lg backdrop-blur-xl transition-transform active:scale-95 {s.kiosk &&
+					!s.canQueueKiosk
+						? 'border-amber-200/90 bg-amber-50/95 text-amber-950 ring-1 shadow-amber-950/10 ring-amber-500/20'
+						: 'border-pink-200/90 bg-white/95 text-slate-800 ring-1 shadow-pink-950/10 ring-pink-500/15'}"
+				>
+					<WifiOff
+						class="size-4 {s.kiosk && !s.canQueueKiosk ? 'text-amber-700' : 'text-pink-600'}"
+						aria-hidden="true"
+					/>
+					<span>Tanpa koneksi</span>
+				</button>
+			{:else}
+				<div class="pointer-events-auto w-full">
+					<PosStatusCard
+						floating
+						icon={WifiOff}
+						tone={s.kiosk && !s.canQueueKiosk ? 'attention' : 'neutral'}
+						title="Tanpa koneksi"
+						description={s.kiosk && !s.canQueueKiosk
+							? 'Sambungkan internet untuk menyiapkan pembayaran.'
+							: 'Tunai & QRIS disimpan di HP, otomatis dikirim saat online.'}
+						onDismiss={() => (offlineBannerMinimized = true)}
+					/>
+				</div>
+			{/if}
+		</aside>
+	{/if}
 </main>
 
 <AppModal

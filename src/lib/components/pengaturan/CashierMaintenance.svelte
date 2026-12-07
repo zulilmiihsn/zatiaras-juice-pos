@@ -1,5 +1,11 @@
 <script lang="ts">
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import { onMount } from 'svelte';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import Smartphone from '@lucide/svelte/icons/smartphone';
+	import ShieldCheck from '@lucide/svelte/icons/shield-check';
+	import BookOpen from '@lucide/svelte/icons/book-open';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 
 	let {
@@ -23,15 +29,24 @@
 					? 'Tutup'
 					: 'Belum disiapkan'
 	);
+	const badgeClass = $derived(
+		status?.paused
+			? 'bg-amber-100 text-amber-800'
+			: status?.shift === 'open'
+				? 'bg-emerald-100 text-emerald-700'
+				: status?.shift === 'uninitialized'
+					? 'bg-amber-100 text-amber-800'
+					: 'bg-slate-100 text-slate-600'
+	);
 	const canActivate = $derived(
 		Boolean(
 			kioskPilot && status?.shift === 'uninitialized' && !status.paused && status.pending === 0
 		)
 	);
 
-	function onToggle(event: Event & { currentTarget: HTMLDetailsElement }) {
-		if (event.currentTarget.open) void checkCoordinator();
-	}
+	onMount(() => {
+		if (kioskPilot) void checkCoordinator();
+	});
 
 	async function readStatus() {
 		const response = await fetch('/api/perangkat-kasir', { cache: 'no-store' });
@@ -58,7 +73,7 @@
 		} catch {
 			status = null;
 			confirmed = false;
-			notice = { kind: 'error', text: 'Status belum tersedia. Jangan anggap antrean kosong.' };
+			notice = { kind: 'error', text: 'Status belum bisa dimuat. Cek koneksi lalu coba lagi.' };
 		} finally {
 			busy = null;
 		}
@@ -83,7 +98,10 @@
 			status = null;
 			try {
 				await readStatus();
-				notice = { kind: 'success', text: 'Pengaturan tersimpan. Kasir bisa masuk seperti biasa.' };
+				notice = {
+					kind: 'success',
+					text: 'Kasir cabang sudah aktif. Kasir bisa langsung pakai seperti biasa.'
+				};
 			} catch {
 				notice = {
 					kind: 'error',
@@ -109,12 +127,12 @@
 		try {
 			const res = await fetchWithCsrfRetry('/api/perangkat-kasir', { method: 'PUT' });
 			notice = res.ok
-				? { kind: 'success', text: 'Katalog kasir diperbarui. Status cabang tidak berubah.' }
-				: { kind: 'error', text: 'Katalog belum siap. Periksa koneksi dan coba lagi.' };
+				? { kind: 'success', text: 'Daftar menu kasir sudah diperbarui.' }
+				: { kind: 'error', text: 'Gagal memperbarui menu. Cek koneksi lalu coba lagi.' };
 		} catch {
 			notice = {
 				kind: 'error',
-				text: 'Katalog belum terkonfirmasi. Periksa koneksi lalu coba lagi.'
+				text: 'Gagal memperbarui menu. Cek koneksi lalu coba lagi.'
 			};
 		} finally {
 			busy = null;
@@ -122,96 +140,170 @@
 	}
 </script>
 
-<details class="soft-float-card group px-5 md:px-6" ontoggle={onToggle}>
-	<summary
-		class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600 [&::-webkit-details-marker]:hidden"
-	>
-		Status dan sinkron kasir
-		<ChevronDown
-			class="h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 ease-out group-open:rotate-180 motion-reduce:transition-none"
-			aria-hidden="true"
-		/>
-	</summary>
-	<div class="space-y-3 border-t border-pink-100/80 py-3.5">
-		<p class="text-xs text-slate-500 md:text-sm">Cabang {branchLabel}</p>
+<div class="flex flex-col gap-4">
+	<!-- 1. Kartu Utama: Status Koordinator & Sinkron Katalog -->
+	<section class="soft-float-card flex flex-col gap-4 p-5 md:p-6">
+		<div class="flex items-start justify-between gap-3">
+			<div class="flex items-start gap-3">
+				<div class="icon-badge-pink">
+					<Smartphone class="h-5 w-5 stroke-[2.2] md:h-6 md:w-6" aria-hidden="true" />
+				</div>
+				<div class="min-w-0">
+					<div class="flex flex-wrap items-center gap-2">
+						<h2 class="text-sm font-black text-slate-900 md:text-base">Kasir Cabang</h2>
+						<span
+							class="rounded-full bg-pink-100/80 px-2.5 py-0.5 text-[10px] font-black text-pink-700"
+						>
+							Cabang {branchLabel}
+						</span>
+						{#if kioskPilot}
+							<span class="rounded-full px-2.5 py-0.5 text-[10px] font-black {badgeClass}">
+								{busy === 'status' && !status
+									? 'Memeriksa…'
+									: status?.paused
+										? 'Dijeda'
+										: shiftLabel}
+							</span>
+						{/if}
+					</div>
+					<p class="mt-1 text-xs leading-relaxed text-slate-500 md:text-sm">
+						{kioskPilot
+							? 'Cek kondisi toko dan kirim pembaruan menu ke HP kasir.'
+							: 'Kirim daftar menu dan harga terbaru ke HP kasir.'}
+					</p>
+				</div>
+			</div>
+		</div>
+
 		{#if kioskPilot}
-			<div class="space-y-2" aria-live="polite" aria-busy={busy === 'status'}>
-				{#if busy === 'status'}
-					<p class="text-sm text-slate-500">Memeriksa status…</p>
+			<div class="space-y-3" aria-live="polite" aria-busy={busy === 'status'}>
+				{#if busy === 'status' && !status}
+					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<div class="h-[76px] animate-pulse rounded-2xl bg-slate-100"></div>
+						<div class="h-[76px] animate-pulse rounded-2xl bg-pink-50/70"></div>
+					</div>
 				{:else}
-					<dl class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-						<dt class="text-slate-500">Status toko</dt>
-						<dd class="font-semibold text-slate-700">{shiftLabel}</dd>
-						<dt class="text-slate-500">Menunggu sinkron</dt>
-						<dd class="font-semibold text-slate-700">{status?.pending ?? '—'}</dd>
+					<dl class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<div class="rounded-2xl border border-slate-100 bg-slate-50/80 px-4 py-3.5">
+							<dt class="text-xs font-bold tracking-wider text-slate-500 uppercase">Status toko</dt>
+							<dd class="mt-1 text-lg font-black tracking-tight text-slate-900">{shiftLabel}</dd>
+						</div>
+						<div class="rounded-2xl border border-pink-100/80 bg-pink-50/40 px-4 py-3.5">
+							<dt class="text-xs font-bold tracking-wider text-pink-700/80 uppercase">
+								Menunggu sinkron
+							</dt>
+							<dd
+								class="mt-1 text-lg font-black tracking-tight {(status?.pending ?? 0) > 0
+									? 'text-pink-600'
+									: 'text-slate-900'}"
+							>
+								{status?.pending ?? '—'}
+							</dd>
+						</div>
 					</dl>
 				{/if}
-				{#if status?.paused}<p class="text-xs font-semibold text-amber-700">
-						Kasir sedang dijeda.
-					</p>{/if}
+
+				{#if status?.paused}
+					<div
+						class="flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900"
+					>
+						<TriangleAlert class="size-4 shrink-0 text-amber-700" aria-hidden="true" />
+						<span>Kasir sedang dijeda.</span>
+					</div>
+				{/if}
+
 				<p class="text-xs leading-relaxed text-slate-500">
-					Antrean di server. Data yang masih tersimpan di HP kasir tidak dihitung.
+					Belum termasuk transaksi yang masih tersimpan di HP kasir.
 				</p>
 			</div>
 		{/if}
 
-		{#if canActivate}
-			<div class="space-y-2 border-t border-pink-100/80 pt-3.5">
-				<label class="flex min-h-11 items-center gap-3 text-sm text-slate-700">
-					<input
-						type="checkbox"
-						class="size-5 shrink-0 accent-pink-600"
-						bind:checked={confirmed}
-						disabled={busy !== null}
-					/>
-					<span>Shift tutup, antrean semua HP kosong, dan stok sudah dicocokkan.</span>
-				</label>
-				<button
-					type="button"
-					class="btn-brand-primary min-h-11 px-4 text-sm"
-					disabled={busy !== null || !confirmed}
-					onclick={activatePilot}>Siapkan kasir cabang</button
-				>
-			</div>
-		{/if}
-
-		<div class="flex flex-wrap items-center gap-2">
+		<div class="flex flex-wrap items-center gap-2.5 border-t border-pink-100/70 pt-4">
 			{#if kioskPilot}
 				<button
 					type="button"
-					class="btn-brand-secondary min-h-11 px-3 text-sm"
+					class="btn-brand-secondary min-h-11 gap-2 px-4 text-sm"
 					disabled={busy !== null}
 					onclick={checkCoordinator}
 				>
-					Periksa status
+					<RefreshCw class="size-4 {busy === 'status' ? 'animate-spin' : ''}" aria-hidden="true" />
+					<span>Periksa status</span>
 				</button>
 			{/if}
 			<button
 				type="button"
-				class="btn-brand-secondary min-h-11 px-3 text-sm"
+				class="{canActivate
+					? 'btn-brand-secondary'
+					: 'btn-brand-primary'} min-h-11 gap-2 px-4 text-sm"
 				disabled={busy !== null}
 				aria-busy={busy === 'catalog'}
 				onclick={prepareCatalog}
 			>
-				{busy === 'catalog' ? 'Memperbarui…' : 'Perbarui katalog kasir'}
+				<BookOpen class="size-4" aria-hidden="true" />
+				<span>{busy === 'catalog' ? 'Memperbarui…' : 'Perbarui katalog kasir'}</span>
 			</button>
 			{#if kioskPilot === 'staging'}
 				<a
 					href="/login?kiosk=staging"
-					class="flex min-h-11 items-center text-sm font-semibold text-pink-700 underline"
-					>Login uji Balikpapan</a
+					class="btn-brand-ghost inline-flex min-h-11 items-center gap-1.5 px-3 text-sm font-bold text-pink-700"
 				>
+					<span>Login uji Balikpapan</span>
+					<ExternalLink class="size-4" aria-hidden="true" />
+				</a>
 			{/if}
 		</div>
+
 		{#if notice}
 			<p
 				role="status"
-				class="text-xs leading-relaxed font-semibold {notice.kind === 'error'
-					? 'rounded-xl border border-rose-100 bg-rose-50 p-3 text-rose-700'
-					: 'text-emerald-700'}"
+				class="text-xs leading-relaxed font-bold {notice.kind === 'error'
+					? 'alert-error-inline'
+					: 'rounded-xl border border-emerald-100 bg-emerald-50 px-3.5 py-2.5 text-emerald-700'}"
 			>
 				{notice.text}
 			</p>
 		{/if}
-	</div>
-</details>
+	</section>
+
+	<!-- 2. Kartu Aktivasi Cabang (Hanya muncul saat cabang siap diaktifkan) -->
+	{#if canActivate}
+		<section
+			class="soft-float-card flex flex-col gap-4 border-pink-200/80 bg-gradient-to-b from-pink-50/40 to-white p-5 md:p-6"
+		>
+			<div class="flex items-start gap-3">
+				<div class="icon-badge-gradient">
+					<ShieldCheck class="h-5 w-5 stroke-[2.2]" aria-hidden="true" />
+				</div>
+				<div>
+					<h2 class="text-sm font-black text-slate-900 md:text-base">Aktifkan Kasir Cabang</h2>
+					<p class="mt-1 text-xs leading-relaxed text-slate-500 md:text-sm">
+						Pastikan syarat di bawah sudah beres sebelum mulai.
+					</p>
+				</div>
+			</div>
+
+			<label
+				class="flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl border border-pink-100 bg-white px-4 py-3 text-xs font-semibold text-slate-700 shadow-2xs md:text-sm"
+			>
+				<input
+					type="checkbox"
+					class="size-5 shrink-0 accent-pink-600"
+					bind:checked={confirmed}
+					disabled={busy !== null}
+				/>
+				<span>Toko sudah tutup, tidak ada transaksi tertunda di HP, dan stok sudah dicek.</span>
+			</label>
+
+			<div>
+				<button
+					type="button"
+					class="btn-brand-primary min-h-11 w-full px-5 text-sm sm:w-auto"
+					disabled={busy !== null || !confirmed}
+					onclick={activatePilot}
+				>
+					Siapkan kasir cabang
+				</button>
+			</div>
+		</section>
+	{/if}
+</div>

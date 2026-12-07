@@ -88,8 +88,8 @@ pastikan tidak ada job arsip aktif dan tidak ada operator yang memulai arsip sel
 Gunakan **staging**, akun uji, dan catat SHA/ID artefak, cabang, perangkat, browser, serta
 saldo awal. Jangan membuat transaksi uji di produksi. Untuk perubahan kasir, cocokkan:
 
-1. Di HP A yang sudah siap, putus jaringan dan simpan pembayaran tunai. Tutup browser,
-   buka kembali; keranjang baru tidak boleh berisi penjualan lama. QRIS harus tetap perlu internet.
+1. Di HP A yang sudah siap, putus jaringan dan simpan pembayaran tunai atau QRIS. Tutup browser,
+   buka kembali; keranjang baru tidak boleh berisi penjualan lama.
 2. Jual produk yang sama di perangkat B saat online. Sambungkan A dan tetap di Beranda.
    Periksa satu struk resmi per pembayaran yang diterima, total kas, stok, dan laporan.
    Jika stok tidak cukup, A harus menampilkan **Perlu diperiksa**, bukan struk resmi.

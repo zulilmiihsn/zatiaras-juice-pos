@@ -68,8 +68,8 @@ function createPaymentIntent(session: KioskPosSession, draft: NewPayment): Pendi
 	if (shiftStatus.state !== 'open') throw new Error('Toko belum buka.');
 	const { cart, cartRevision, payment } = draft;
 	const offline = draft.offline || !navigator.onLine;
-	if (offline && (payment !== 'tunai' || !draft.canQueue()))
-		throw new Error('Sambungkan internet untuk menyiapkan pembayaran tunai di HP ini.');
+	if (offline && ((payment !== 'tunai' && payment !== 'qris') || !draft.canQueue()))
+		throw new Error('Sambungkan internet untuk menyiapkan pembayaran di HP ini.');
 	if (
 		!cartRevision ||
 		!matchesStoredCart(kioskPosCartKey(branch, userId, shiftStatus.id), cart, cartRevision)

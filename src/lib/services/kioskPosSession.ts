@@ -9,12 +9,20 @@ export type KioskPosSession = NonNullable<Awaited<ReturnType<typeof readKioskSes
 
 const key = Symbol('kiosk-pos-session');
 
+export type KioskReviewEntry = {
+	id: string;
+	customerName: string;
+	payment: 'tunai' | 'qris';
+	total: number;
+	message: string;
+};
+
 type KioskPosContext = {
 	session: KioskPosSession;
 	cart: ReturnType<typeof createPosCart>;
 	offline: () => boolean;
 	queueReady: () => boolean;
-	queued: () => { pending: number; review: { id: string; message: string }[] };
+	queued: () => { pending: number; review: KioskReviewEntry[] };
 };
 
 export function provideKioskPos(read: () => KioskPosContext | null) {

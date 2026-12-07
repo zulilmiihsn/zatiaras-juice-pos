@@ -8,7 +8,7 @@
 	import {
 		readOfflineSummary,
 		readOfflineSummaryScope,
-		summarizePendingCash,
+		summarizePendingSales,
 		type OfflineSummaryPage
 	} from '$lib/services/offlineSummary';
 	import { securitySettings } from '$lib/stores/securitySettings.svelte';
@@ -17,7 +17,7 @@
 
 	let { view }: { view: OfflineSummaryPage } = $props();
 	let snapshot = $state<ReturnType<typeof readOfflineSummary>>(null);
-	let pending = $state<ReturnType<typeof summarizePendingCash> | null>(null);
+	let pending = $state<ReturnType<typeof summarizePendingSales> | null>(null);
 	let loading = $state(true);
 	let online = $state(false);
 	let generation = 0;
@@ -79,7 +79,7 @@
 				current.role !== scope.role
 			)
 				return;
-			pending = summarizePendingCash(rows, saved, shift);
+			pending = summarizePendingSales(rows, saved, shift);
 		} catch {
 			if (request === generation) pending = null;
 		}
@@ -177,7 +177,7 @@
 				class="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-950 sm:px-5"
 			>
 				{#if pending.count}
-					<h2 class="text-sm font-bold">Tunai tersimpan di HP ini</h2>
+					<h2 class="text-sm font-bold">Transaksi tersimpan di HP ini</h2>
 					<p class="mt-1 text-sm">
 						{pending.count} transaksi · <strong>Rp {formatRupiah(pending.amount)}</strong>
 					</p>
