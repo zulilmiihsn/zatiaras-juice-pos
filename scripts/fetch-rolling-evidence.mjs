@@ -20,11 +20,16 @@ assert.equal(GITHUB_REF, `refs/heads/${branch}`);
 assert.match(GITHUB_REPOSITORY ?? '', /^[\w.-]+\/[\w.-]+$/);
 assert.match(RELEASE_COMMIT_SHA ?? '', /^[a-f0-9]{40}$/);
 assert.ok(GITHUB_ENV && RUNNER_TEMP);
-const production = BACKEND_MODE?.startsWith('rolling:');
-const mode = production ? BACKEND_MODE : BRANCH_ROUTE_DRILL;
-const selection = (production ? /^rolling:(\d{1,16}):(\d{1,16})$/ : /^rolling:(\d{1,16})$/).exec(
-	mode ?? ''
-);
+const productionRolling = BACKEND_MODE?.startsWith('rolling:');
+const singlePages = BACKEND_MODE?.startsWith('single-pages:');
+const mode = productionRolling || singlePages ? BACKEND_MODE : BRANCH_ROUTE_DRILL;
+const selection = (
+	productionRolling
+		? /^rolling:(\d{1,16}):(\d{1,16})$/
+		: singlePages
+			? /^single-pages:(\d{1,16})$/
+			: /^rolling:(\d{1,16})$/
+).exec(mode ?? '');
 assert.ok(selection, 'Mode latihan rolling tidak valid');
 const [, previousCi, stagingRun] = selection;
 assert.notEqual(previousCi, RELEASE_CI_RUN_ID);
@@ -44,12 +49,18 @@ function download(id, name, target) {
 	);
 }
 const previous = run(previousCi);
-assert.equal(previous.head_branch, branch);
+assert.ok(
+	previous.head_branch === branch ||
+		(singlePages && previous.head_branch === 'release/branch-account-staging'),
+	'Branch baseline CI tidak diizinkan'
+);
 assert.equal(previous.path, '.github/workflows/ci.yml');
+assert.equal(previous.event, 'push');
+assert.equal(previous.head_repository?.full_name, GITHUB_REPOSITORY);
 assert.equal(previous.conclusion, 'success');
 assert.match(previous.head_sha, /^[a-f0-9]{40}$/);
 assert.notEqual(previous.head_sha, RELEASE_COMMIT_SHA);
-if (production) {
+if (productionRolling) {
 	const staging = run(stagingRun);
 	assert.equal(staging.path, '.github/workflows/deploy.yml');
 	assert.equal(staging.event, 'workflow_dispatch');
@@ -61,7 +72,12 @@ if (production) {
 download(
 	previousCi,
 	`release-${previous.head_sha}`,
-	production ? 'zpos-rolling-previous-release' : 'zpos-staging-previous-release'
+	productionRolling || singlePages
+		? 'zpos-rolling-previous-release'
+		: 'zpos-staging-previous-release'
 );
-const key = production ? 'ZPOS_ROLLING_PREVIOUS_SHA' : 'ZPOS_STAGING_ROLLING_PREVIOUS_SHA';
+const key =
+	productionRolling || singlePages
+		? 'ZPOS_ROLLING_PREVIOUS_SHA'
+		: 'ZPOS_STAGING_ROLLING_PREVIOUS_SHA';
 await appendFile(GITHUB_ENV, `${key}=${previous.head_sha}\n`);

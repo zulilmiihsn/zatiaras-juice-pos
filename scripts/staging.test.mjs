@@ -13,9 +13,15 @@ import {
 } from './staging.mjs';
 
 import { selectedBackend } from './drill-single-staging-worker.mjs';
+import { selectSingleProductionBranch } from './deploy-single-production-worker.mjs';
+import { watchedProductionTargets } from './check-production-sibling-versions.mjs';
 import { buildBranchStagingConfigs } from './branch-account-staging-config.mjs';
 import { deployBranchStagingPages } from './deploy-branch-staging-pages.mjs';
-import { buildBranchProductionCandidateConfigs } from './branch-production-candidate-config.mjs';
+import {
+	buildBranchProductionCandidateConfigs,
+	buildProductionPagesGatewayConfig,
+	buildSingleProductionBackendConfig
+} from './branch-production-candidate-config.mjs';
 import { checkActiveBranchBackupReadiness } from './check-active-branch-backup-readiness.mjs';
 import { rolloutWorkerVersions, soleWorkerVersion } from './rolling-worker-versions.mjs';
 import { exerciseRollingPages } from './test-fixtures/rolling-pages-staging.mjs';
@@ -975,4 +981,108 @@ await test('setup writes ids per binding; check blocks placeholders', () => {
 		assert.ok(!again.includes(ids.DB_BERAU_GROUP));
 	}
 	assert.equal(missingStagingIds(() => '"database_id": "STAGING_ID_DB_BERAU_GROUP"').length, 2);
+});
+
+await test('single-branch production release and dual-asset Pages guardrails exclude Balikpapan mutations', () => {
+	const { block, command } = deployGuard('Validate Release Inputs');
+	const baseEnv = {
+		...Object.fromEntries(
+			[...block.matchAll(/^ {10}(BRANCH_[A-Z0-9_]+): /gm)].map(([, name]) => [name, 'false'])
+		),
+		BRANCH_PUBLIC_OPEN_ACK: '',
+		BRANCH_ACTIVATION_ACK: '',
+		RELEASE_TARGET: 'branch-account-staging',
+		RELEASE_SOURCE_REF: 'main',
+		RELEASE_COMMIT_SHA: 'a'.repeat(40),
+		RELEASE_CI_RUN_ID: '1234',
+		RELEASE_DRY_RUN: 'false',
+		GITHUB_REF: 'refs/heads/main'
+	};
+	const runGuard = (overrides) =>
+		spawnSync('bash', ['-euc', command], {
+			env: { ...process.env, ...baseEnv, ...overrides },
+			encoding: 'utf8',
+			timeout: 5000
+		});
+	for (const okMode of ['single:samarinda', 'single:berau', 'single-pages:9999']) {
+		const r = runGuard({ BRANCH_PRODUCTION_CANDIDATE: okMode });
+		assert.equal(r.status, 0, `${okMode}: ${r.stderr}`);
+	}
+	for (const badOverrides of [
+		{ BRANCH_PRODUCTION_CANDIDATE: 'single:balikpapan' },
+		{ BRANCH_PRODUCTION_CANDIDATE: 'single:all' },
+		{ BRANCH_PRODUCTION_CANDIDATE: 'single-pages:1234' },
+		{ BRANCH_PRODUCTION_CANDIDATE: 'single-pages:abc' },
+		{
+			BRANCH_PRODUCTION_CANDIDATE: 'single:samarinda',
+			RELEASE_SOURCE_REF: 'development',
+			GITHUB_REF: 'refs/heads/development'
+		}
+	]) {
+		const r = runGuard(badOverrides);
+		assert.equal(r.status, 1, JSON.stringify(badOverrides));
+	}
+
+	assert.equal(selectSingleProductionBranch('single:samarinda'), 'samarinda');
+	assert.equal(selectSingleProductionBranch('single:berau'), 'berau');
+	for (const bad of ['single:balikpapan', 'refresh', ''])
+		assert.throws(() => selectSingleProductionBranch(bad));
+
+	assert.deepEqual(watchedProductionTargets('all'), {
+		workers: ['samarinda', 'balikpapan', 'berau'],
+		watchPages: false
+	});
+	assert.deepEqual(watchedProductionTargets('single:samarinda'), {
+		workers: ['balikpapan', 'berau'],
+		watchPages: true
+	});
+	assert.deepEqual(watchedProductionTargets('single:berau'), {
+		workers: ['samarinda', 'balikpapan'],
+		watchPages: true
+	});
+	assert.throws(() => watchedProductionTargets('single:balikpapan'));
+
+	const branches = ['samarinda', 'balikpapan', 'berau'];
+	const backends = Object.fromEntries(
+		branches.map((branch, index) => [
+			branch,
+			{
+				name: `zpos-${branch}-staging`,
+				subdomain: branch,
+				accountId: String(index + 1).repeat(32),
+				databaseId: `${String(index + 1).repeat(8)}-1111-4111-8111-111111111111`
+			}
+		])
+	);
+	const inventory = {
+		gateway: { ...backends.samarinda, name: 'zpos-gateway-staging' },
+		backends
+	};
+	const liveConfig = read('wrangler.pages.jsonc');
+	const smd = buildSingleProductionBackendConfig({
+		inventory,
+		branch: 'samarinda',
+		destination: { name: 'zatiaraspos-samarinda', id: 'aaaaaaaa-1111-4111-8111-111111111111' },
+		main: '/fixture/worker.mjs',
+		publicAssets: '/fixture/assets',
+		liveConfig
+	});
+	assert.equal(smd.worker.name, 'zatiaraspos-samarinda-candidate');
+	assert.equal(smd.worker.vars.BRANCH_ACCOUNT_IDENTITY, 'samarinda');
+	assert.equal(smd.worker.vars.BRANCH_CUTOVER_STATE, 'open');
+	assert.equal(smd.worker.d1_databases.length, 1);
+	assert.throws(() =>
+		buildSingleProductionBackendConfig({
+			inventory,
+			branch: 'balikpapan',
+			destination: { name: 'zatiaraspos-balikpapan', id: 'bbbbbbbb-1111-4111-8111-111111111111' },
+			main: '/fixture/worker.mjs',
+			publicAssets: '/fixture/assets',
+			liveConfig
+		})
+	);
+	const gw = buildProductionPagesGatewayConfig({ inventory, publicAssets: '/fixture/assets' });
+	assert.equal(gw.account_id, backends.samarinda.accountId);
+	assert.equal(gw.localBackendService, 'zatiaraspos-samarinda-candidate');
+	assert.equal(Object.keys(gw.backendOrigins).length, 3);
 });

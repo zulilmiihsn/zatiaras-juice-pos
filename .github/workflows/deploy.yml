@@ -67,7 +67,7 @@ on:
         type: boolean
         default: false
       branch_production_candidate:
-        description: 'true: cutover tertutup; refresh: Worker dengan shift tutup; rolling:<CI baseline>:<run staging>: Worker + Pages saat buka'
+        description: 'true: cutover; refresh: 3 Worker; rolling:<CI>:<stg>; single-pages:<CI base>; single:samarinda|berau'
         type: string
         default: 'false'
       branch_production_pages_paused:
@@ -174,7 +174,11 @@ jobs:
           esac
           case "$BRANCH_PRODUCTION_CANDIDATE" in
             false) ;;
-            true|refresh) branch_modes=$((branch_modes + 1)) ;;
+            true|refresh|single:samarinda|single:berau) branch_modes=$((branch_modes + 1)) ;;
+            single-pages:*)
+              [[ "$BRANCH_PRODUCTION_CANDIDATE" =~ ^single-pages:[0-9]{1,16}$ ]] || exit 1
+              [[ "${BRANCH_PRODUCTION_CANDIDATE#single-pages:}" != "$RELEASE_CI_RUN_ID" ]] || exit 1
+              branch_modes=$((branch_modes + 1)) ;;
             rolling:*)
               [[ "$BRANCH_PRODUCTION_CANDIDATE" =~ ^rolling:[0-9]{1,16}:[0-9]{1,16}$ ]] || exit 1
               branch_modes=$((branch_modes + 1)) ;;
@@ -226,7 +230,7 @@ jobs:
           # atau ref staging terpilih, lalu buktikan HEAD = SHA rilis;
           # manifest verify mengunci sisanya.
           ref: ${{ env.RELEASE_SOURCE_REF }}
-          fetch-depth: ${{ startsWith(inputs.branch_production_candidate, 'rolling:') && '0' || '1' }}
+          fetch-depth: ${{ (startsWith(inputs.branch_production_candidate, 'rolling:') || startsWith(inputs.branch_production_candidate, 'single-pages:')) && '0' || '1' }}
 
       - name: Assert Release SHA
         run: |
@@ -254,24 +258,24 @@ jobs:
         run: node scripts/preflight-release.mjs --verify-only
 
       - name: Install pnpm for rolling preflight
-        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        if: startsWith(inputs.branch_production_candidate, 'rolling:') || startsWith(inputs.branch_production_candidate, 'single-pages:')
         uses: pnpm/action-setup@v4
         with:
           version: 11.24.0
 
       - name: Setup pinned Node.js for rolling preflight
-        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        if: startsWith(inputs.branch_production_candidate, 'rolling:') || startsWith(inputs.branch_production_candidate, 'single-pages:')
         uses: actions/setup-node@v5
         with:
           node-version-file: .node-version
           package-manager-cache: false
 
       - name: Install frozen dependencies for bundling both Pages versions
-        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        if: startsWith(inputs.branch_production_candidate, 'rolling:') || startsWith(inputs.branch_production_candidate, 'single-pages:')
         run: pnpm install --frozen-lockfile
 
       - name: Verify rolling baseline and staging proof without contacting Cloudflare
-        if: startsWith(inputs.branch_production_candidate, 'rolling:')
+        if: startsWith(inputs.branch_production_candidate, 'rolling:') || startsWith(inputs.branch_production_candidate, 'single-pages:')
         env:
           GH_TOKEN: ${{ github.token }}
           BACKEND_MODE: ${{ inputs.branch_production_candidate }}
@@ -283,6 +287,12 @@ jobs:
         run: |
           node scripts/preflight-release.mjs --verify-only
           node scripts/production-rolling-evidence.mjs --verify-only
+
+      - name: Verify dual-asset Pages bundle without contacting Cloudflare
+        if: startsWith(inputs.branch_production_candidate, 'single-pages:')
+        run: |
+          node scripts/preflight-release.mjs --verify-only
+          node scripts/deploy-production-dual-assets-pages.mjs --verify-only
 
   deploy:
     name: Deploy to ${{ inputs.target }}
@@ -302,7 +312,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           ref: ${{ env.RELEASE_SOURCE_REF }}
-          fetch-depth: ${{ startsWith(inputs.branch_production_candidate, 'rolling:') && '0' || '1' }}
+          fetch-depth: ${{ (startsWith(inputs.branch_production_candidate, 'rolling:') || startsWith(inputs.branch_production_candidate, 'single-pages:')) && '0' || '1' }}
 
       - name: Assert Release SHA
         run: |
@@ -333,7 +343,7 @@ jobs:
         run: node scripts/preflight-release.mjs --verify-only
 
       - name: Download verified rolling baseline and required staging proof
-        if: startsWith(inputs.branch_route_drill, 'rolling:') || startsWith(inputs.branch_production_candidate, 'rolling:')
+        if: startsWith(inputs.branch_route_drill, 'rolling:') || startsWith(inputs.branch_production_candidate, 'rolling:') || startsWith(inputs.branch_production_candidate, 'single-pages:')
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH_ROUTE_DRILL: ${{ inputs.branch_route_drill }}
@@ -504,6 +514,49 @@ jobs:
           BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
           BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
         run: node scripts/deploy-branch-production-candidate.mjs --rolling-live
+
+      - name: Record all production Worker versions before dual-asset Pages
+        id: prod_dual_pages_siblings
+        if: inputs.target == 'branch-account-staging' && startsWith(inputs.branch_production_candidate, 'single-pages:')
+        env: &prod_observer_env
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
+        run: node scripts/check-production-sibling-versions.mjs all before
+
+      - name: Publish dual-asset production Pages without touching Workers
+        if: inputs.target == 'branch-account-staging' && startsWith(inputs.branch_production_candidate, 'single-pages:')
+        env:
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_PRODUCTION_PREP_KEY: ${{ secrets.BRANCH_PRODUCTION_PREP_KEY }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+        run: node scripts/deploy-production-dual-assets-pages.mjs
+
+      - name: Verify all production Worker versions unchanged after dual-asset Pages
+        if: always() && steps.prod_dual_pages_siblings.outcome == 'success'
+        env: *prod_observer_env
+        run: node scripts/check-production-sibling-versions.mjs all after
+
+      - name: Record unaffected production Worker versions and Pages before single-branch deploy
+        id: prod_single_siblings
+        if: inputs.target == 'branch-account-staging' && (inputs.branch_production_candidate == 'single:samarinda' || inputs.branch_production_candidate == 'single:berau')
+        env: *prod_observer_env
+        run: node scripts/check-production-sibling-versions.mjs "${{ inputs.branch_production_candidate }}" before
+
+      - name: Deploy single production backend without touching Balikpapan or Pages
+        if: inputs.target == 'branch-account-staging' && (inputs.branch_production_candidate == 'single:samarinda' || inputs.branch_production_candidate == 'single:berau')
+        env:
+          BACKEND_MODE: ${{ inputs.branch_production_candidate }}
+          BRANCH_STAGING_INVENTORY: ${{ vars.BRANCH_STAGING_INVENTORY }}
+          BRANCH_PRODUCTION_PREP_KEY: ${{ secrets.BRANCH_PRODUCTION_PREP_KEY }}
+          PRODUCTION_TARGET_TOKEN: ${{ inputs.branch_production_candidate == 'single:samarinda' && secrets.BRANCH_CF_TOKEN_SAMARINDA || inputs.branch_production_candidate == 'single:berau' && secrets.BRANCH_CF_TOKEN_BERAU || '' }}
+        run: node scripts/deploy-single-production-worker.mjs
+
+      - name: Verify unaffected production Workers and Pages unchanged after single-branch deploy
+        if: always() && steps.prod_single_siblings.outcome == 'success'
+        env: *prod_observer_env
+        run: node scripts/check-production-sibling-versions.mjs "${{ inputs.branch_production_candidate }}" after
 
       - name: Deploy the production Pages gateway after backend verification
         if: inputs.target == 'branch-account-staging' && (inputs.branch_production_pages_paused == 'true' || inputs.branch_production_pages_paused == 'refresh' || inputs.branch_public_open_ack != '')

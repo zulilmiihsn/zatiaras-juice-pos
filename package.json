@@ -80,6 +80,7 @@
 		"test:legacy-migration-preflight": "node --import tsx --test src/tests/legacy-migration-preflight-tests.ts",
 		"test:legacy-migration-audit": "node --import tsx --test src/tests/legacy-migration-audit-tests.ts",
 		"test:legacy-migration-snapshot": "node --import tsx --test src/tests/legacy-migration-snapshot-tests.ts",
+		"test:legacy-d1-import": "node --import tsx --test src/tests/legacy-d1-import-tests.ts",
 		"audit:legacy-headers": "tsx scripts/audit-legacy-headers.ts",
 		"test:stock-policy": "tsx src/tests/stock-policy-tests.ts",
 		"test:stock-health": "tsx src/tests/stock-health-tests.ts",
