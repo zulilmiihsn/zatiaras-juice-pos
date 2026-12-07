@@ -783,10 +783,10 @@ test('POS header fills the catalog column and the cart is a side column flush to
 		await expect(header).toHaveCSS('border-top-right-radius', '0px');
 		await expect(header).toHaveCSS('border-bottom-left-radius', '40px');
 		await expect(header).toHaveCSS('border-bottom-right-radius', '40px');
-		await expect(page.getByPlaceholder('Cari menu jus buah, topping...')).toBeVisible();
+		await expect(page.getByPlaceholder('Cari menu jus buah, tambahan...')).toBeVisible();
 		if (viewport.width >= 768) {
 			const searchBounds = await page
-				.getByPlaceholder('Cari menu jus buah, topping...')
+				.getByPlaceholder('Cari menu jus buah, tambahan...')
 				.boundingBox();
 			const cart = page.getByRole('complementary', { name: 'Panel Pesanan Kasir' });
 			await expect(cart).toBeVisible();
@@ -1069,7 +1069,7 @@ test('search and category bar stay pinned while scrolling the catalog', async ({
 	await loginAsOwner(page);
 	await page.setViewportSize({ width: 1280, height: 500 });
 	await page.goto('/pos');
-	const search = page.getByPlaceholder('Cari menu jus buah, topping...');
+	const search = page.getByPlaceholder('Cari menu jus buah, tambahan...');
 	await expect(search).toBeVisible({ timeout: 60_000 });
 	const semua = page.getByRole('button', { name: 'Semua', exact: true });
 	await expect(semua).toBeVisible();
