@@ -690,3 +690,71 @@ try {
 		await close();
 	}
 }
+
+// Kasir yang sudah lolos modal PIN web (unlockedPages berisi 'beranda') meneruskan
+// pinVerifiedByWebSession=true ke koordinator agar tidak diminta PIN dua kali.
+{
+	const { changeCashierShift } = await import('../lib/server/kiosk/cashierShift');
+	const forwarded: Array<Record<string, unknown>> = [];
+	const platform = {
+		env: {
+			REALTIME_HUB: {
+				idFromName: (name: string) => name,
+				get: () => ({
+					fetch: async (request: Request) => {
+						forwarded.push((await request.json()) as Record<string, unknown>);
+						return Response.json({ ok: true, status: 'opened' });
+					}
+				})
+			}
+		}
+	} as unknown as App.Platform;
+	const cookies = {
+		get: (name: string) =>
+			name === 'zatiaras_kiosk_samarinda' ? '11111111-1111-4111-8111-111111111111' : undefined
+	};
+	const scope = { branch: 'samarinda' as const, sid: 'sid-1', pairedWebSession: true };
+	const future = Date.now() + 300_000;
+	const validWebSession = {
+		id: 'sess-1',
+		userId: 'kasir-1',
+		username: 'kasir',
+		role: 'kasir' as const,
+		branch: 'samarinda' as const,
+		createdAt: Date.now(),
+		expiresAt: future + 600_000,
+		unlockedPages: ['beranda'],
+		unlockExpiresAt: future
+	};
+	const payload = {
+		action: 'open',
+		id: 'shift-open-1',
+		openingCash: 50_000,
+		expectedBranch: 'samarinda',
+		expectedUserId: 'kasir-1'
+	};
+	await changeCashierShift(platform, cookies, scope, payload, validWebSession);
+	assert.equal(forwarded.at(-1)?.pinVerifiedByWebSession, true);
+
+	// Tidak meneruskan bypass saat unlock kedaluwarsa, beda kasir, beda cabang, atau pin dikirim.
+	await changeCashierShift(platform, cookies, scope, payload, {
+		...validWebSession,
+		unlockExpiresAt: Date.now() - 1000
+	});
+	assert.equal(forwarded.at(-1)?.pinVerifiedByWebSession, undefined);
+
+	await changeCashierShift(platform, cookies, scope, payload, {
+		...validWebSession,
+		userId: 'kasir-lain'
+	});
+	assert.equal(forwarded.at(-1)?.pinVerifiedByWebSession, undefined);
+
+	await changeCashierShift(platform, cookies, scope, payload, {
+		...validWebSession,
+		branch: 'balikpapan' as const
+	});
+	assert.equal(forwarded.at(-1)?.pinVerifiedByWebSession, undefined);
+
+	await changeCashierShift(platform, cookies, scope, { ...payload, pin: '9876' }, validWebSession);
+	assert.equal(forwarded.at(-1)?.pinVerifiedByWebSession, undefined);
+}

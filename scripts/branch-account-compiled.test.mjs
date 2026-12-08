@@ -702,8 +702,9 @@ try {
 			assert.equal(response.status, 200);
 			return response.json();
 		};
-		const pinRequired = branch === 'berau';
-		const beforeShift = { source: 'kiosk', pinRequired, shift: { state: 'closed' } };
+		const pinProtected = branch === 'berau';
+		// Pemilik selalu bebas PIN toko saat buka/tutup shift; PIN hanya untuk kasir.
+		const beforeShift = { source: 'kiosk', pinRequired: false, shift: { state: 'closed' } };
 		assert.deepEqual(await controlStatus(), beforeShift);
 		const freshOwnerToken = (await (await owner.fetch('/api/csrf')).json()).token;
 		const shiftHeaders = {
@@ -711,7 +712,7 @@ try {
 			'x-csrf-token': freshOwnerToken,
 			origin: publicOrigin
 		};
-		if (pinRequired) {
+		if (pinProtected) {
 			const reset = (ownerPassword, url = control, headers = shiftHeaders) =>
 				owner.fetch(url, {
 					method: 'PUT',
@@ -724,32 +725,16 @@ try {
 			);
 			assert.equal((await reset(password, `${control}&branch=${other}`)).status, 403);
 			assert.equal((await reset('wrong-owner-password')).status, 403);
-			const denied = await owner.fetch(control, {
-				method: 'POST',
-				headers: shiftHeaders,
-				body: JSON.stringify({ id: shiftId, openingCash: 100000, pin: '6825' })
-			});
-			assert.equal(denied.status, 403);
 			const result = await reset(password);
 			assert.equal(result.status, 200);
 			assert.deepEqual(await result.json(), { ok: true });
 			assert.deepEqual(await controlStatus(), beforeShift);
-			assert.equal(
-				(
-					await owner.fetch(control, {
-						method: 'POST',
-						headers: shiftHeaders,
-						body: JSON.stringify({ id: shiftId, openingCash: 100000, pin: '9876' })
-					})
-				).status,
-				403
-			);
 		}
 		const ownerShift = async (method, body, expected) => {
 			const response = await owner.fetch(control, {
 				method,
 				headers: shiftHeaders,
-				body: JSON.stringify(pinRequired ? { ...body, pin: '6825' } : body)
+				body: JSON.stringify(body)
 			});
 			assert.equal(response.status, 200, `${branch}: ${method} ${await response.clone().text()}`);
 			assert.deepEqual(await response.json(), { ok: true, status: expected });

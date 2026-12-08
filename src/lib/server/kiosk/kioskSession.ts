@@ -221,14 +221,16 @@ export async function openKioskShift(
 	id: string,
 	openingCash: number,
 	pin: unknown,
-	expectedUserId?: string
+	expectedUserId?: string,
+	pinVerifiedByWebSession = false
 ) {
 	return requestDevice(platform, session.branch, cookies, 'shift-open', {
 		sid: session.sid,
 		id,
 		openingCash,
 		pin,
-		expectedUserId
+		expectedUserId,
+		...(pinVerifiedByWebSession ? { pinVerifiedByWebSession: true } : {})
 	});
 }
 export async function closeKioskShift(
@@ -237,13 +239,15 @@ export async function closeKioskShift(
 	session: NonNullable<ReturnType<typeof parseKioskSession>>,
 	id: string,
 	pin: unknown,
-	expectedUserId?: string
+	expectedUserId?: string,
+	pinVerifiedByWebSession = false
 ) {
 	return requestDevice(platform, session.branch, cookies, 'shift-close', {
 		sid: session.sid,
 		id,
 		pin,
-		expectedUserId
+		expectedUserId,
+		...(pinVerifiedByWebSession ? { pinVerifiedByWebSession: true } : {})
 	});
 }
 

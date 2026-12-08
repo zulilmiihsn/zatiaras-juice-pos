@@ -33,14 +33,20 @@
 		isBukaToko = false,
 		sesiAktif = null as TokoSession | null,
 		kioskControl = null,
+		pinVerifiedViaModal = false,
 		onTokoStatusChanged
 	} = $props<{
 		show: boolean;
 		isBukaToko: boolean;
 		sesiAktif: TokoSession | null;
 		kioskControl?: KioskShiftControl | null;
+		pinVerifiedViaModal?: boolean;
 		onTokoStatusChanged: () => void;
 	}>();
+
+	const requiresCoordinatorPin = $derived(
+		Boolean(kioskControl?.pinRequired && !pinVerifiedViaModal)
+	);
 
 	let modalAwalInput = $state('');
 	let pinErrorToko = $state('');
@@ -138,7 +144,7 @@
 
 	async function handleResetPin(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || !show || !kioskControl?.pinRequired || kioskControl.cashierIdentity) return;
+		if (saving || !show || !requiresCoordinatorPin || kioskControl?.cashierIdentity) return;
 		saving = true;
 		pinErrorToko = '';
 		const chosenPin = newPin;
@@ -158,7 +164,7 @@
 	}
 
 	function coordinatorPin() {
-		if (!kioskControl?.pinRequired) return undefined;
+		if (!requiresCoordinatorPin) return undefined;
 		if (!/^\d{4}$/.test(shiftPin)) throw new Error('Masukkan PIN toko 4 digit.');
 		return shiftPin;
 	}
@@ -269,7 +275,7 @@
 </script>
 
 {#snippet shiftPinField()}
-	{#if kioskControl?.pinRequired && recoveringPin}
+	{#if requiresCoordinatorPin && recoveringPin}
 		<form class="mb-4 space-y-2" onsubmit={handleResetPin}>
 			<label for="shift-reset-password" class="block text-xs font-bold text-slate-700"
 				>Password akun pemilik</label
@@ -307,7 +313,7 @@
 				<button type="button" onclick={() => setPinRecovery(false)} disabled={saving}>Batal</button>
 			</div>
 		</form>
-	{:else if kioskControl?.pinRequired}
+	{:else if requiresCoordinatorPin}
 		<label for="coordinator-shift-pin" class="mb-1.5 block text-xs font-bold text-slate-700"
 			>PIN toko</label
 		>

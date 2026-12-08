@@ -1,5 +1,7 @@
 import type { Cookies } from '@sveltejs/kit';
 import { DomainError } from '../domainError';
+import { getPageUnlockExpiresAt } from '../pageAccess';
+import type { AuthSession } from '../sessionStore';
 import { closeKioskShift, openKioskShift, type parseKioskSession } from './kioskSession';
 
 import { isNonNegativeInteger, shiftIdPattern } from './kioskShiftStatus';
@@ -10,7 +12,8 @@ export async function changeCashierShift(
 	platform: App.Platform | undefined,
 	cookies: Pick<Cookies, 'get'>,
 	scope: Scope,
-	body: unknown
+	body: unknown,
+	webSession?: AuthSession | null
 ) {
 	if (!body || typeof body !== 'object' || Array.isArray(body))
 		throw new DomainError(400, 'Periksa data shift.');
@@ -29,14 +32,41 @@ export async function changeCashierShift(
 		throw new DomainError(400, 'Aksi shift tidak valid.');
 	if (typeof id !== 'string' || !shiftIdPattern.test(id))
 		throw new DomainError(400, 'Permintaan shift tidak valid.');
+	// Hindari dobel PIN: bila kasir sudah lolos verifikasi PIN modal web pada sesi yang sama,
+	// server meneruskan status terverifikasi ke koordinator.
+	const pinVerifiedByWebSession = Boolean(
+		pin === undefined &&
+		webSession &&
+		webSession.role === 'kasir' &&
+		webSession.branch === scope.branch &&
+		webSession.userId === expectedUserId &&
+		getPageUnlockExpiresAt(webSession, ['beranda']) > 0
+	);
 	let result: Awaited<ReturnType<typeof openKioskShift>>;
 	if (action === 'open') {
 		if (!isNonNegativeInteger(openingCash))
 			throw new DomainError(400, 'Periksa nominal modal awal.');
-		result = await openKioskShift(platform, cookies, scope, id, openingCash, pin, expectedUserId);
+		result = await openKioskShift(
+			platform,
+			cookies,
+			scope,
+			id,
+			openingCash,
+			pin,
+			expectedUserId,
+			pinVerifiedByWebSession
+		);
 	} else {
 		if (confirm !== true) throw new DomainError(400, 'Konfirmasi penutupan shift diperlukan.');
-		result = await closeKioskShift(platform, cookies, scope, id, pin, expectedUserId);
+		result = await closeKioskShift(
+			platform,
+			cookies,
+			scope,
+			id,
+			pin,
+			expectedUserId,
+			pinVerifiedByWebSession
+		);
 	}
 	if (!result || result.ok === false) throw new DomainError(401, 'Sesi kasir telah berubah.');
 	if (result.status === 'policy-blocked')

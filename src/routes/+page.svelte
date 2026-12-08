@@ -65,6 +65,7 @@
 	let modalAwal = $state<number | null>(null);
 
 	let showTokoModal = $state(false);
+	let kasirPinVerified = $state(false);
 	let isBukaToko = $state(true); // true: buka toko, false: tutup toko
 	let tokoAktifLocal = $state(false);
 	let statusTokoDiketahui = $state(false);
@@ -224,6 +225,7 @@
 
 	async function handleOpenTokoModal() {
 		const sameContext = captureShiftContext();
+		let verifiedViaPinModal = false;
 		// Jika kasir, cek apakah PIN sudah dikonfigurasi.
 		// Jika belum disetup pemilik, auto-bypass agar kasir bisa langsung buka/tutup sesi kios.
 		if (isKasirRole(userRole.value)) {
@@ -241,7 +243,10 @@
 			}
 
 			// Pending action setelah PIN benar
-			if (isPinSet && !(await requestPinAccess('beranda'))) return;
+			if (isPinSet) {
+				if (!(await requestPinAccess('beranda'))) return;
+				verifiedViaPinModal = true;
+			}
 			if (destroyed) return;
 		}
 		if (destroyed || !sameContext()) return;
@@ -263,6 +268,7 @@
 			return;
 		}
 		modalKioskControl = kioskControl;
+		kasirPinVerified = verifiedViaPinModal;
 		isBukaToko = !tokoAktifLocal;
 		showTokoModal = true;
 	}
@@ -274,6 +280,7 @@
 	{isBukaToko}
 	{sesiAktif}
 	kioskControl={modalKioskControl}
+	pinVerifiedViaModal={kasirPinVerified}
 	onTokoStatusChanged={cekSesiToko}
 />
 

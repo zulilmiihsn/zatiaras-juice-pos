@@ -116,7 +116,8 @@ export class RealtimeDurableObject extends RealtimeHub {
 	private async changeShift(
 		action: 'open' | 'close',
 		actorId: string,
-		body: { id?: unknown; openingCash?: unknown; pin?: unknown; branch?: unknown }
+		body: { id?: unknown; openingCash?: unknown; pin?: unknown; branch?: unknown },
+		options: { bypassPin?: boolean } = {}
 	) {
 		const { id, openingCash } = body;
 		if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) return { status: 'invalid' } as const;
@@ -126,7 +127,10 @@ export class RealtimeDurableObject extends RealtimeHub {
 		)
 			return { status: 'invalid' } as const;
 		const now = Date.now();
-		const grant = await authorizeKioskShift(this.state.storage, body.pin, now);
+		const bypassPin = options.bypassPin === true;
+		const grant = bypassPin
+			? 'trusted-bypass'
+			: await authorizeKioskShift(this.state.storage, body.pin, now);
 		if (!grant) {
 			const status =
 				(await this.state.storage.get('shift:active')) === undefined
@@ -147,14 +151,19 @@ export class RealtimeDurableObject extends RealtimeHub {
 			}
 		}
 		return this.state.storage.transaction(async (tx) => {
+			if ((await tx.get('shift:active')) === undefined) return { status: 'uninitialized' } as const;
 			const policy = await tx.get('shift:open-policy');
-			const currentGrant =
-				policy === 'unlocked'
-					? 'unlocked'
-					: policy === 'pin'
-						? await tx.get(KIOSK_SHIFT_PIN)
-						: null;
-			if (grant !== currentGrant) return { status: 'policy-blocked' } as const;
+			if (bypassPin) {
+				if (policy !== 'unlocked' && policy !== 'pin') return { status: 'policy-blocked' } as const;
+			} else {
+				const currentGrant =
+					policy === 'unlocked'
+						? 'unlocked'
+						: policy === 'pin'
+							? await tx.get(KIOSK_SHIFT_PIN)
+							: null;
+				if (grant !== currentGrant) return { status: 'policy-blocked' } as const;
+			}
 			const alarmAt = this.projectionAlarmAt(now);
 			if (action === 'close') return closeCoordinatedShift(tx, id, actorId, now, alarmAt);
 			if (typeof openingCash !== 'number') return { status: 'invalid' } as const;
@@ -420,7 +429,8 @@ export class RealtimeDurableObject extends RealtimeHub {
 			if (ownerShift[1] === 'status') {
 				const details = await this.state.storage.transaction(async (tx) => ({
 					shift: await readCoordinatedShift(tx),
-					pinRequired: Boolean(await tx.get(KIOSK_SHIFT_PIN))
+					// Pemilik sudah terautentikasi lewat sesi pemilik; tidak perlu PIN toko lagi.
+					pinRequired: false
 				}));
 				return Response.json(details, { headers: { 'Cache-Control': 'no-store' } });
 			}
@@ -434,7 +444,8 @@ export class RealtimeDurableObject extends RealtimeHub {
 			const outcome = await this.changeShift(
 				ownerShift[1] === 'open' ? 'open' : 'close',
 				body.actorId,
-				body
+				body,
+				{ bypassPin: true }
 			);
 			return Response.json(
 				{ status: outcome.status },
@@ -574,7 +585,8 @@ export class RealtimeDurableObject extends RealtimeHub {
 				const outcome = await this.changeShift(
 					url.pathname === '/device/shift-close' ? 'close' : 'open',
 					identity.userId,
-					body
+					body,
+					{ bypassPin: body.pinVerifiedByWebSession === true && body.pin === undefined }
 				);
 				if (outcome.status === 'invalid') return Response.json({ ok: false }, { status: 400 });
 				result = { ok: true, ...outcome };

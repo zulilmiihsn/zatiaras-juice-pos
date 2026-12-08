@@ -46,12 +46,18 @@ export const GET: RequestHandler = async ({ url, cookies, platform, locals, setH
 	return json({ ...session, pairedWebSession: scope.pairedWebSession });
 };
 
-export const PATCH: RequestHandler = async ({ request, cookies, platform, setHeaders }) => {
+export const PATCH: RequestHandler = async ({ request, cookies, platform, locals, setHeaders }) => {
 	setHeaders(noStore);
 	const scope = requireKioskScope(cookies);
 	try {
 		return json(
-			await changeCashierShift(platform, cookies, scope, await readJsonBody(request, 4096))
+			await changeCashierShift(
+				platform,
+				cookies,
+				scope,
+				await readJsonBody(request, 4096),
+				locals.authSession
+			)
 		);
 	} catch (cause) {
 		httpErrorFromDomain(cause);
