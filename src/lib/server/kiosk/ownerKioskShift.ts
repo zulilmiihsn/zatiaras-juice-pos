@@ -58,6 +58,22 @@ export async function getOwnerShiftControl(
 	return { source: 'kiosk', pinRequired: result.pinRequired, shift };
 }
 
+export async function syncOwnerKioskShiftPin(
+	platform: App.Platform | undefined,
+	branch: BranchContext,
+	actorId: string,
+	newPin: string
+): Promise<void> {
+	if (!(await hasKioskFence(platform, branch))) return;
+	const { status } = await requestCoordinator(platform, branch, 'pin-reset', {
+		actorId,
+		newPin
+	});
+	// 'conflict' berarti cabang tidak mengaktifkan PIN shift di koordinator (kebijakan unlocked).
+	if (status === 'reset' || status === 'conflict') return;
+	throw unavailable();
+}
+
 export async function recoverOwnerShiftPin(
 	platform: App.Platform | undefined,
 	branch: BranchContext,

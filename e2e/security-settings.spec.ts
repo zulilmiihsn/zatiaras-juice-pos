@@ -1146,6 +1146,19 @@ test('security settings render, validate PIN locally, and save locked pages once
 	await expect(page.getByText('Konfirmasi PIN tidak cocok.')).toBeVisible();
 	expect(writes.filter((w) => w.url.includes('/api/pin'))).toHaveLength(0);
 
+	// Lupa PIN: tab Lupa PIN mengirim POST /api/pin dengan password pemilik tanpa perlu PIN lama.
+	await page.getByRole('tab', { name: 'Lupa PIN' }).click();
+	await expect(page.getByPlaceholder('Masukkan password login pemilik')).toBeVisible();
+	await page.getByPlaceholder('Masukkan password login pemilik').fill('pass-pemilik');
+	await page.getByPlaceholder('PIN baru (4 angka)').fill('2468');
+	await page.getByPlaceholder('Ulangi PIN (4 angka)').fill('2468');
+	await page.getByRole('button', { name: 'Buat PIN Baru' }).click();
+	await expect.poll(() => writes.filter((w) => w.url.includes('/api/pin')).length).toBe(1);
+	const pinResetWrite = writes.find((w) => w.url.includes('/api/pin'));
+	expect(pinResetWrite?.method).toBe('POST');
+	expect(pinResetWrite?.body).toEqual({ ownerPassword: 'pass-pemilik', newPin: '2468' });
+	await expect(page.getByText('PIN baru berhasil dibuat!')).toBeVisible();
+
 	// Halaman terkunci: status awal dari server dikirim ulang tepat sekali.
 	await page.getByRole('button', { name: 'Simpan Pengaturan Halaman' }).click();
 	await expect.poll(() => writes.filter((w) => w.url.includes('/api/pengaturan')).length).toBe(1);

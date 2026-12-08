@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getRawDb } from '$lib/server/dataApiHelpers';
 import { consumeRateLimit } from '$lib/server/rateLimit';
@@ -7,6 +8,7 @@ import { appendAuditLog } from '$lib/server/auditLog';
 import { grantSessionPageUnlock, revokeBranchPageUnlocks } from '$lib/server/sessionStore';
 import { isProtectedPage, PROTECTED_PAGES } from '$lib/server/pageAccess';
 import { DomainError } from '$lib/server/domainError';
+import { syncOwnerKioskShiftPin } from '$lib/server/kiosk/ownerKioskShift';
 
 export type SessionUser = App.Locals['authSession'];
 
@@ -117,6 +119,80 @@ export async function verifyPinForBranch(
 	return { ok: true, expiresAt };
 }
 
+async function enforcePinMutationLimit(
+	rawDb: ReturnType<typeof getRawDb>,
+	branch: BranchContext,
+	platform: App.Platform | undefined,
+	key: string
+): Promise<void> {
+	const rateLimit = await consumeRateLimit(
+		rawDb,
+		branch,
+		key,
+		PIN_CHANGE_MAX_ATTEMPTS,
+		PIN_CHANGE_WINDOW_MS,
+		platform
+	);
+	if (!rateLimit.available) {
+		throw new DomainError(
+			503,
+			'Perubahan PIN sementara tidak tersedia',
+			'RATE_LIMITER_UNAVAILABLE'
+		);
+	}
+	if (!rateLimit.allowed) {
+		throw new DomainError(
+			429,
+			`Terlalu banyak percobaan. Coba lagi ${rateLimit.retryAfterSeconds} detik`,
+			{ code: 'RATE_LIMITED', retryAfterSeconds: rateLimit.retryAfterSeconds }
+		);
+	}
+}
+
+async function persistBranchPin(
+	platform: App.Platform | undefined,
+	rawDb: ReturnType<typeof getRawDb>,
+	branch: BranchContext,
+	session: NonNullable<SessionUser>,
+	settingsId: string,
+	newPin: string,
+	auditAction: 'pin.changed' | 'pin.configured' | 'pin.reset'
+) {
+	// Sinkronkan koordinator kasir lebih dulu saat cabang sudah memakai fence kiosk agar
+	// PIN D1 dan PIN cadangan koordinator tidak pernah berbeda bila koordinator sedang gangguan.
+	await syncOwnerKioskShiftPin(platform, branch, session.userId, newPin);
+
+	const pinHash = await hashPin(newPin);
+	const updateResult = (await rawDb
+		.prepare(
+			`UPDATE pengaturan
+			 SET pin_hash = ?, pin = NULL, updated_at = ?
+			 WHERE cabang_id = ? AND id = ? AND kunci IS NULL`
+		)
+		.bind(pinHash, new Date().toISOString(), branch, settingsId)
+		.run()) as unknown as { meta?: { changes?: number } };
+	if (!Number(updateResult?.meta?.changes ?? 0)) {
+		throw new DomainError(409, 'Pengaturan cabang berubah');
+	}
+	try {
+		await revokeBranchPageUnlocks(platform, branch);
+	} catch (e) {
+		console.warn('[pin] revokeBranchPageUnlocks failed:', e);
+	}
+	try {
+		await appendAuditLog(rawDb, branch, {
+			action: auditAction,
+			entityType: 'pengaturan',
+			entityId: settingsId,
+			session
+		});
+	} catch (e) {
+		console.warn('[pin] appendAuditLog failed:', e);
+	}
+
+	return { ok: true, pinConfigured: true };
+}
+
 /**
  * Ganti PIN cabang (pemilik). Throw DomainError dengan status persis kontrak route.
  */
@@ -131,27 +207,7 @@ export async function changePinForBranch(
 	if (validationError) throw new DomainError(400, validationError);
 
 	const rawDb = getRawDb(platform, branch);
-	const rateLimit = await consumeRateLimit(
-		rawDb,
-		branch,
-		`pin-change:session:${session.id}`,
-		PIN_CHANGE_MAX_ATTEMPTS,
-		PIN_CHANGE_WINDOW_MS,
-		platform
-	);
-	if (!rateLimit.available)
-		throw new DomainError(
-			503,
-			'Perubahan PIN sementara tidak tersedia',
-			'RATE_LIMITER_UNAVAILABLE'
-		);
-	if (!rateLimit.allowed) {
-		throw new DomainError(
-			429,
-			`Terlalu banyak percobaan. Coba lagi ${rateLimit.retryAfterSeconds} detik`,
-			{ code: 'RATE_LIMITED', retryAfterSeconds: rateLimit.retryAfterSeconds }
-		);
-	}
+	await enforcePinMutationLimit(rawDb, branch, platform, `pin-change:session:${session.id}`);
 
 	const settings = (await rawDb
 		.prepare(
@@ -178,33 +234,72 @@ export async function changePinForBranch(
 		: hasLegacyPin && constantTimeEqual(newPin, settings.pin || '');
 	if (unchanged) throw new DomainError(400, 'PIN baru harus berbeda');
 
-	const pinHash = await hashPin(newPin);
-	const updateResult = (await rawDb
-		.prepare(
-			`UPDATE pengaturan
-			 SET pin_hash = ?, pin = NULL, updated_at = ?
-			 WHERE cabang_id = ? AND id = ? AND kunci IS NULL
-			 AND NOT EXISTS (SELECT 1 FROM kiosk_shift_cutover WHERE cabang_id = ?)`
-		)
-		.bind(pinHash, new Date().toISOString(), branch, String(settings.id), branch)
-		.run()) as unknown as { meta?: { changes?: number } };
-	if (!Number(updateResult?.meta?.changes ?? 0))
-		throw new DomainError(409, 'Pengaturan cabang berubah');
-	try {
-		await revokeBranchPageUnlocks(platform, branch);
-	} catch (e) {
-		console.warn('[pin] revokeBranchPageUnlocks failed:', e);
+	return persistBranchPin(
+		platform,
+		rawDb,
+		branch,
+		session,
+		String(settings.id),
+		newPin,
+		hasConfiguredPin ? 'pin.changed' : 'pin.configured'
+	);
+}
+
+/**
+ * Reset PIN cabang saat lupa PIN lama, diverifikasi dengan password akun pemilik.
+ */
+export async function resetPinWithOwnerPasswordForBranch(
+	platform: App.Platform | undefined,
+	branch: BranchContext,
+	session: NonNullable<SessionUser>,
+	ownerPassword: string,
+	newPin: string
+) {
+	if (session.role !== 'pemilik') {
+		throw new DomainError(403, 'Hanya pemilik yang dapat mereset PIN');
 	}
-	try {
-		await appendAuditLog(rawDb, branch, {
-			action: hasConfiguredPin ? 'pin.changed' : 'pin.configured',
-			entityType: 'pengaturan',
-			entityId: String(settings.id),
-			session
-		});
-	} catch (e) {
-		console.warn('[pin] appendAuditLog failed:', e);
+	const trimmedPassword = ownerPassword.trim();
+	if (!trimmedPassword || ownerPassword.length > 256) {
+		throw new DomainError(400, 'Password akun pemilik wajib diisi');
+	}
+	const validationError = validateNewPin(newPin);
+	if (validationError) throw new DomainError(400, validationError);
+
+	const rawDb = getRawDb(platform, branch);
+	await enforcePinMutationLimit(rawDb, branch, platform, `pin-reset:session:${session.id}`);
+	await enforcePinMutationLimit(rawDb, branch, platform, `pin-reset:user:${session.userId}`);
+
+	const owner = (await rawDb
+		.prepare('SELECT password FROM profil WHERE cabang_id = ? AND id = ? AND role = ? LIMIT 1')
+		.bind(branch, session.userId, 'pemilik')
+		.first()) as { password: string } | null;
+	if (!owner || !(await bcrypt.compare(trimmedPassword, owner.password))) {
+		try {
+			await appendAuditLog(rawDb, branch, {
+				action: 'pin.reset.failed',
+				entityType: 'pengaturan',
+				session
+			});
+		} catch (e) {
+			console.warn('[pin] appendAuditLog failed:', e);
+		}
+		// 400, bukan 401: sesi login masih sah, hanya password konfirmasi yang salah.
+		throw new DomainError(400, 'Password akun pemilik tidak cocok');
 	}
 
-	return { ok: true, pinConfigured: true };
+	const settings = (await rawDb
+		.prepare('SELECT id FROM pengaturan WHERE cabang_id = ? AND kunci IS NULL LIMIT 1')
+		.bind(branch)
+		.first()) as { id: string } | null;
+	if (!settings) throw new DomainError(409, 'Pengaturan cabang belum tersedia');
+
+	return persistBranchPin(
+		platform,
+		rawDb,
+		branch,
+		session,
+		String(settings.id),
+		newPin,
+		'pin.reset'
+	);
 }

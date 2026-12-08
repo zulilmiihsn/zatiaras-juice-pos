@@ -44,7 +44,9 @@ export function createSecuritySettingsState() {
 	let showKasirConfirmPassword = $state(false);
 
 	// ─── State PIN & Proteksi Halaman ──────────────────────────────────────
+	let pinActionMode = $state<'change' | 'reset'>('change');
 	let oldPin = $state('');
+	let pinResetPassword = $state('');
 	let newPin = $state('');
 	let confirmPin = $state('');
 	let lockedPages = $state<string[]>([]);
@@ -58,8 +60,18 @@ export function createSecuritySettingsState() {
 
 	// PIN visibility toggles
 	let showOldPin = $state(false);
+	let showPinResetPassword = $state(false);
 	let showNewPin = $state(false);
 	let showConfirmPin = $state(false);
+
+	function setPinActionMode(mode: 'change' | 'reset') {
+		pinActionMode = mode;
+		pinError = '';
+		oldPin = '';
+		pinResetPassword = '';
+		showOldPin = false;
+		showPinResetPassword = false;
+	}
 
 	async function mount(): Promise<void> {
 		if (!isOwnerRole(userRole.value)) {
@@ -242,19 +254,29 @@ export function createSecuritySettingsState() {
 	async function savePinSettings(event: Event) {
 		event.preventDefault();
 		pinError = '';
-		if ((pinConfigured && !oldPin.trim()) || !newPin.trim() || !confirmPin.trim()) {
+		const isResetMode = pinConfigured && pinActionMode === 'reset';
+		const trimmedOldPin = oldPin.trim();
+		const trimmedNewPin = newPin.trim();
+		const trimmedConfirmPin = confirmPin.trim();
+
+		if (isResetMode) {
+			if (!pinResetPassword.trim() || !trimmedNewPin || !trimmedConfirmPin) {
+				pinError = 'Password pemilik dan PIN baru wajib diisi.';
+				return;
+			}
+		} else if ((pinConfigured && !trimmedOldPin) || !trimmedNewPin || !trimmedConfirmPin) {
 			pinError = 'Semua field wajib diisi.';
 			return;
 		}
-		if (newPin !== confirmPin) {
+		if (trimmedNewPin !== trimmedConfirmPin) {
 			pinError = 'Konfirmasi PIN tidak cocok.';
 			return;
 		}
-		if (newPin.length !== 4 || !/^[0-9]+$/.test(newPin)) {
+		if (trimmedNewPin.length !== 4 || !/^[0-9]+$/.test(trimmedNewPin)) {
 			pinError = 'PIN harus 4 digit angka.';
 			return;
 		}
-		if (['0000', '1111', '1234', '4321'].includes(newPin)) {
+		if (['0000', '1111', '1234', '4321'].includes(trimmedNewPin)) {
 			pinError = 'PIN terlalu mudah ditebak (hindari 1234, 0000, 1111, 4321).';
 			return;
 		}
@@ -262,21 +284,38 @@ export function createSecuritySettingsState() {
 		isSavingPin = true;
 		try {
 			const response = await fetchWithCsrfRetry('/api/pin', {
-				method: 'PATCH',
+				method: isResetMode ? 'POST' : 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ currentPin: oldPin, newPin })
+				body: JSON.stringify(
+					isResetMode
+						? { ownerPassword: pinResetPassword, newPin: trimmedNewPin }
+						: { currentPin: trimmedOldPin, newPin: trimmedNewPin }
+				)
 			});
 			const payload = await response.json().catch(() => null);
 			if (!response.ok || payload?.ok !== true) {
 				reportApiFailure(payload, response.status, '/api/pin');
-				pinError = getApiErrorMessage(payload, response.status, 'Gagal menyimpan PIN.');
+				pinError = getApiErrorMessage(
+					payload,
+					response.status,
+					isResetMode ? 'Gagal membuat PIN baru.' : 'Gagal menyimpan PIN.'
+				);
 				return;
 			}
-			showToast('PIN Keamanan berhasil disimpan!', 'success');
+			showToast(
+				isResetMode ? 'PIN baru berhasil dibuat!' : 'PIN Keamanan berhasil disimpan!',
+				'success'
+			);
 			oldPin = '';
+			pinResetPassword = '';
 			newPin = '';
 			confirmPin = '';
 			pinError = '';
+			showOldPin = false;
+			showPinResetPassword = false;
+			showNewPin = false;
+			showConfirmPin = false;
+			pinActionMode = 'change';
 			pinConfigured = true;
 			// Hanya daftar yang sudah tersimpan di server; toggle belum disimpan tidak berlaku.
 			setSecuritySettings({
@@ -465,11 +504,21 @@ export function createSecuritySettingsState() {
 		set showKasirConfirmPassword(value) {
 			showKasirConfirmPassword = value;
 		},
+		get pinActionMode() {
+			return pinActionMode;
+		},
+		setPinActionMode,
 		get oldPin() {
 			return oldPin;
 		},
 		set oldPin(value) {
 			oldPin = value;
+		},
+		get pinResetPassword() {
+			return pinResetPassword;
+		},
+		set pinResetPassword(value) {
+			pinResetPassword = value;
 		},
 		get newPin() {
 			return newPin;
@@ -503,6 +552,12 @@ export function createSecuritySettingsState() {
 		},
 		set showOldPin(value) {
 			showOldPin = value;
+		},
+		get showPinResetPassword() {
+			return showPinResetPassword;
+		},
+		set showPinResetPassword(value) {
+			showPinResetPassword = value;
 		},
 		get showNewPin() {
 			return showNewPin;

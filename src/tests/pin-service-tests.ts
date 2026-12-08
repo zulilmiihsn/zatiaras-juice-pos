@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
+import bcrypt from 'bcryptjs';
 import { branchContext } from '../lib/server/branchResolver';
 import { DomainError } from '../lib/server/domainError';
 import { hashPin } from '../lib/server/pinHash';
-import { changePinForBranch, verifyPinForBranch } from '../lib/server/services/pinService';
+import {
+	changePinForBranch,
+	resetPinWithOwnerPasswordForBranch,
+	verifyPinForBranch
+} from '../lib/server/services/pinService';
 import { createAuthSession, deleteAuthSession, getAuthSession } from '../lib/server/sessionStore';
 import { PROTECTED_PAGES, requirePageAccess } from '../lib/server/pageAccess';
 import { GET as PIN_STATUS, POST as VERIFY_PIN } from '../routes/api/pin/verify/+server';
+import { POST as RESET_PIN_POST } from '../routes/api/pin/+server';
 import { createTestD1 } from './helpers/testD1';
 
 // pin boundary: negatif rate-limit/PIN lama/PIN sama/belum-konfigurasi
@@ -427,6 +433,166 @@ async function seedPengaturan(
 		assert.equal(await getAuthSession(platform, session.id), null);
 	} finally {
 		mock.timers.reset();
+		await close();
+	}
+}
+
+// 9. Reset PIN via password pemilik + sinkron koordinator saat cabang memakai kiosk_shift_cutover.
+{
+	const { db, close } = await createTestD1();
+	try {
+		await seedPengaturan(db, null, await hashPin('5678'));
+		const ownerSession = sessionFor('pemilik', 'reset-owner');
+		const ownerPasswordHash = await bcrypt.hash('rahasia-pemilik', 4);
+		await db
+			.prepare('INSERT INTO profil(id,cabang_id,username,password,role) VALUES(?,?,?,?,?)')
+			.bind(ownerSession.userId, 'samarinda', 'pemilik', ownerPasswordHash, 'pemilik')
+			.run();
+		await db
+			.prepare('INSERT INTO kiosk_shift_cutover(cabang_id) VALUES(?)')
+			.bind('samarinda')
+			.run();
+
+		const syncedCalls: Array<{ path: string; body: Record<string, unknown> }> = [];
+		let coordinatorMode: 'reset' | 'conflict' | 'unavailable' = 'reset';
+		const platform = {
+			env: {
+				DB_SAMARINDA_GROUP: db,
+				REALTIME_HUB: {
+					idFromName: (name: string) => name,
+					get: () => ({
+						fetch: async (request: Request) => {
+							const body = (await request.json()) as Record<string, unknown>;
+							syncedCalls.push({ path: new URL(request.url).pathname, body });
+							if (coordinatorMode === 'unavailable') return new Response(null, { status: 503 });
+							return Response.json({ status: coordinatorMode });
+						}
+					})
+				}
+			}
+		};
+
+		// Role kasir ditolak 403.
+		await assert.rejects(
+			resetPinWithOwnerPasswordForBranch(
+				platform as never,
+				branch,
+				sessionFor('kasir', 'reset-kasir'),
+				'rahasia-pemilik',
+				'2468'
+			),
+			(err: unknown) => err instanceof DomainError && err.status === 403
+		);
+
+		// Password pemilik salah -> 400 (tidak memicu logout) + tercatat audit pin.reset.failed.
+		await assert.rejects(
+			resetPinWithOwnerPasswordForBranch(
+				platform as never,
+				branch,
+				ownerSession,
+				'salah-password',
+				'2468'
+			),
+			(err: unknown) =>
+				err instanceof DomainError &&
+				err.status === 400 &&
+				err.message === 'Password akun pemilik tidak cocok'
+		);
+		const failedAudit = (await db
+			.prepare(
+				"SELECT COUNT(*) AS n FROM audit_logs WHERE cabang_id = ? AND action = 'pin.reset.failed'"
+			)
+			.bind('samarinda')
+			.first()) as { n: number };
+		assert.equal(failedAudit.n, 1);
+
+		// PIN lemah ditolak 400.
+		await assert.rejects(
+			resetPinWithOwnerPasswordForBranch(
+				platform as never,
+				branch,
+				ownerSession,
+				'rahasia-pemilik',
+				'1234'
+			),
+			(err: unknown) => err instanceof DomainError && err.status === 400
+		);
+
+		// Koordinator tidak tersedia -> gagal 503 tanpa mengubah D1 (tetap konsisten).
+		coordinatorMode = 'unavailable';
+		await assert.rejects(
+			resetPinWithOwnerPasswordForBranch(
+				platform as never,
+				branch,
+				ownerSession,
+				'rahasia-pemilik',
+				'2468'
+			),
+			(err: unknown) => err instanceof DomainError && err.status === 503
+		);
+		assert.equal(
+			(
+				await verifyPinForBranch(
+					platform as never,
+					branch,
+					sessionFor('kasir', 'v-old'),
+					'5678',
+					'laporan'
+				)
+			).ok,
+			true
+		);
+
+		// Reset sukses saat koordinator mereset PIN shift -> D1 & DO sama-sama tersinkron.
+		coordinatorMode = 'reset';
+		const resetRes = await RESET_PIN_POST({
+			request: new Request('http://localhost/api/pin', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ ownerPassword: 'rahasia-pemilik', newPin: '2468' })
+			}),
+			platform: platform as never,
+			locals: { authSession: ownerSession }
+		} as never);
+		assert.deepEqual(await resetRes.json(), { ok: true, pinConfigured: true });
+		assert.equal(syncedCalls.at(-1)?.path, '/owner/shift-pin-reset');
+		assert.equal(syncedCalls.at(-1)?.body.newPin, '2468');
+		assert.equal(
+			(
+				await verifyPinForBranch(
+					platform as never,
+					branch,
+					sessionFor('kasir', 'v-new'),
+					'2468',
+					'laporan'
+				)
+			).ok,
+			true
+		);
+
+		// Ganti PIN (PATCH) saat cabang memakai kiosk_shift_cutover dan koordinator 'conflict' (unlocked) tetap sukses.
+		coordinatorMode = 'conflict';
+		const changeRes = await changePinForBranch(
+			platform as never,
+			branch,
+			ownerSession,
+			'2468',
+			'7531'
+		);
+		assert.deepEqual(changeRes, { ok: true, pinConfigured: true });
+		assert.equal(
+			(
+				await verifyPinForBranch(
+					platform as never,
+					branch,
+					sessionFor('kasir', 'v-new2'),
+					'7531',
+					'laporan'
+				)
+			).ok,
+			true
+		);
+	} finally {
 		await close();
 	}
 }
