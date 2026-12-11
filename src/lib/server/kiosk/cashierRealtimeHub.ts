@@ -37,6 +37,7 @@ import { isPemilikRole } from '$lib/utils/roles';
 import { manageKioskStockPolicy, OWNER_KIOSK_STOCK_POLICY } from './kioskStockPolicy';
 import { OWNER_KIOSK_STOCK_RECONCILIATION } from './kioskStockReconciliationClient';
 import { OWNER_KIOSK_PURCHASE, recordKioskPurchase } from './kioskPurchase';
+import { OWNER_KIOSK_CATALOG, recordKioskCatalogCommand } from './kioskCatalogCommand';
 import { handleKioskWebOrder, KIOSK_WEB_ORDER } from './kioskWebOrder';
 import {
 	queueKioskStockReconciliation,
@@ -295,7 +296,8 @@ export class RealtimeDurableObject extends RealtimeHub {
 			url.pathname === OWNER_ARCHIVE_JOB ||
 			url.pathname === OWNER_KIOSK_STOCK_POLICY ||
 			url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION ||
-			url.pathname === OWNER_KIOSK_PURCHASE
+			url.pathname === OWNER_KIOSK_PURCHASE ||
+			url.pathname === OWNER_KIOSK_CATALOG
 		) {
 			const branch = branchContext(normalizeBranch(body.branch));
 			if (
@@ -323,6 +325,34 @@ export class RealtimeDurableObject extends RealtimeHub {
 					if (cause instanceof DomainError)
 						return Response.json({ message: cause.message }, { status: cause.status });
 					return Response.json({ message: 'Status arsip belum dapat diperiksa.' }, { status: 503 });
+				}
+			}
+			if (url.pathname === OWNER_KIOSK_CATALOG) {
+				try {
+					const now = Date.now();
+					const { sequence } = await recordKioskCatalogCommand(
+						this.state.storage,
+						input,
+						new Date(now).toISOString(),
+						this.projectionAlarmAt(now)
+					);
+					try {
+						await this.drainProjection(branch);
+					} catch {
+						// Catalog change is durable in DO outbox; alarm retries ordered D1 projection.
+					}
+					const ack = (await this.state.storage.get<number>('projection:ack')) ?? 0;
+					return Response.json(
+						{ ok: true, pending_sync: sequence > ack },
+						{ headers: { 'cache-control': 'no-store' } }
+					);
+				} catch (cause) {
+					if (cause instanceof DomainError)
+						return Response.json({ message: cause.message }, { status: cause.status });
+					return Response.json(
+						{ message: 'Perubahan katalog belum terkonfirmasi. Coba lagi sebentar.' },
+						{ status: 503 }
+					);
 				}
 			}
 			if (url.pathname === OWNER_KIOSK_PURCHASE) {

@@ -16,6 +16,11 @@ import { formatDateYmdWita } from '../lib/utils/dateTime';
 import { readKioskOrderHandoff } from '../lib/server/kiosk/kioskOrderHandoff';
 import { allocateNomorHarian } from '../lib/server/checkout/nomorHarian';
 import { projectKioskEvent } from '../lib/server/kiosk/kioskD1Projection';
+import {
+	deleteProdukForBranch,
+	insertProdukRowsForBranch,
+	updateProdukForBranch
+} from '../lib/server/services/catalogService';
 import { signPosPricingToken } from '../lib/server/posPricingToken';
 import { openCoordinatedShift } from '../lib/server/kiosk/coordinatedShift';
 
@@ -262,6 +267,161 @@ try {
 				.bind(branch, productId)
 				.run(),
 		/KIOS_INVENTORY_FENCED/
+	);
+	// 0057: direct insert, tracked-flag insert with permit, and delete with permit stay fenced.
+	const catalogProductId = `cat-${randomUUID().slice(0, 8)}`;
+	await assert.rejects(
+		() =>
+			db
+				.prepare(
+					'INSERT INTO produk(id,cabang_id,nama,harga,stok,lacak_stok,lacak_bahan,is_active) VALUES (?,?,?,?,0,0,0,1)'
+				)
+				.bind(catalogProductId, branch, 'Direct Blocked', 15000)
+				.run(),
+		/KIOS_INVENTORY_FENCED/
+	);
+	await assert.rejects(
+		() =>
+			db.batch([
+				db
+					.prepare('INSERT INTO kiosk_inventory_projection_permit(cabang_id) VALUES (?)')
+					.bind(branch),
+				db
+					.prepare(
+						'INSERT INTO produk(id,cabang_id,nama,harga,stok,lacak_stok,lacak_bahan,is_active) VALUES (?,?,?,?,0,1,0,1)'
+					)
+					.bind(catalogProductId, branch, 'Tracked Insert Blocked', 15000),
+				db.prepare('DELETE FROM kiosk_inventory_projection_permit WHERE cabang_id=?').bind(branch)
+			]),
+		/KIOS_INVENTORY_FENCED/
+	);
+	await assert.rejects(
+		() =>
+			db.batch([
+				db
+					.prepare('INSERT INTO kiosk_inventory_projection_permit(cabang_id) VALUES (?)')
+					.bind(branch),
+				db.prepare('DELETE FROM produk WHERE cabang_id=? AND id=?').bind(branch, productId),
+				db.prepare('DELETE FROM kiosk_inventory_projection_permit WHERE cabang_id=?').bind(branch)
+			]),
+		/KIOS_INVENTORY_FENCED/
+	);
+	const catalogInsertEvent = {
+		sequence: 20,
+		kind: 'catalog-updated',
+		record: {
+			sequence: 20,
+			command: {
+				action: 'insert',
+				rows: [
+					{
+						id: catalogProductId,
+						nama: 'Jus Alpukat',
+						harga: 22000,
+						harga_jumbo: 27000,
+						gambar: null,
+						kategori_id: null,
+						tipe: 'minuman',
+						deskripsi: null,
+						ekstra_ids: [],
+						is_active: 1,
+						created_at: '2026-12-01T00:00:00.000Z',
+						updated_at: '2026-12-01T00:00:00.000Z'
+					}
+				]
+			}
+		}
+	} as const;
+	await projectKioskEvent(platform, branch, catalogInsertEvent);
+	await projectKioskEvent(platform, branch, catalogInsertEvent); // idempotent replay
+	assert.deepEqual(
+		{
+			...(await db
+				.prepare(
+					'SELECT nama, harga, harga_jumbo, is_active FROM produk WHERE cabang_id=? AND id=?'
+				)
+				.bind(branch, catalogProductId)
+				.first())
+		},
+		{ nama: 'Jus Alpukat', harga: 22000, harga_jumbo: 27000, is_active: 1 }
+	);
+	await projectKioskEvent(platform, branch, {
+		sequence: 21,
+		kind: 'catalog-updated',
+		record: {
+			sequence: 21,
+			command: {
+				action: 'update',
+				target: { id: catalogProductId },
+				fields: { harga: 24000, updated_at: '2026-12-01T01:00:00.000Z' }
+			}
+		}
+	});
+	await projectKioskEvent(platform, branch, {
+		sequence: 22,
+		kind: 'catalog-updated',
+		record: {
+			sequence: 22,
+			command: {
+				action: 'deactivate',
+				id: catalogProductId,
+				updated_at: '2026-12-01T02:00:00.000Z'
+			}
+		}
+	});
+	assert.deepEqual(
+		{
+			...(await db
+				.prepare('SELECT harga, is_active FROM produk WHERE cabang_id=? AND id=?')
+				.bind(branch, catalogProductId)
+				.first())
+		},
+		{ harga: 24000, is_active: 0 }
+	);
+	assert.equal(
+		await db
+			.prepare('SELECT cabang_id FROM kiosk_inventory_projection_permit WHERE cabang_id=?')
+			.bind(branch)
+			.first(),
+		null
+	);
+	const forwardedCatalogCommands: Array<Record<string, unknown>> = [];
+	const catalogCoordinatedPlatform = {
+		env: {
+			...platform.env,
+			REALTIME_HUB: {
+				idFromName: (name: string) => name,
+				get: () => ({
+					fetch: async (request: Request) => {
+						if (new URL(request.url).pathname === '/owner/catalog') {
+							const payload = (await request.json()) as {
+								branch: string;
+								input: Record<string, unknown>;
+							};
+							assert.equal(payload.branch, 'berau');
+							forwardedCatalogCommands.push(payload.input);
+							return Response.json({ ok: true, pending_sync: false });
+						}
+						return Response.json({ ok: true });
+					}
+				})
+			}
+		}
+	} as unknown as App.Platform;
+	await insertProdukRowsForBranch(catalogCoordinatedPlatform, branch, session, [
+		{ id: 'svc-prod-1', nama: 'Jus Mangga', harga: 20000 }
+	]);
+	await updateProdukForBranch(
+		catalogCoordinatedPlatform,
+		branch,
+		session,
+		{ id: 'svc-prod-1' },
+		{ harga: 21000 }
+	);
+	await deleteProdukForBranch(catalogCoordinatedPlatform, branch, session, 'svc-prod-1');
+	assert.deepEqual(
+		forwardedCatalogCommands.map((c) => c.action),
+		['insert', 'update', 'deactivate']
 	);
 	const closing = {
 		sequence: 3,

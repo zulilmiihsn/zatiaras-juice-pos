@@ -55,5 +55,6 @@
 	"0053_drop_duplicate_daily_sales_index.sql": "ea1c0c7e39d72d96ad2b0d93f1311db25dd432abb70aebbda366057fabb4de40",
 	"0054_kiosk_stock_policy_projection.sql": "9ae48ea48f19ee52bd3873f86d60fc8a2448879c3c52704c5c284057cf1f8e28",
 	"0055_kiosk_stock_reconciliation_projection.sql": "314c1af53f1a6dc21d78e3ff54a39c267fae9cd18de528514997cd7822c9fdc7",
-	"0056_pos_impor_supabase.sql": "d4dcc45b9ed9c167adce2e18f4d85f820cb9f4bcf550e2e4ff603d030997fb9c"
+	"0056_pos_impor_supabase.sql": "d4dcc45b9ed9c167adce2e18f4d85f820cb9f4bcf550e2e4ff603d030997fb9c",
+	"0057_kiosk_catalog_projection.sql": "79cd22f8dcebebb419b586efdf893d5baea580e27ff431630201f1f63b0eb554"
 }

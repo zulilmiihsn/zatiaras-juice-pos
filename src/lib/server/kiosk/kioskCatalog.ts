@@ -11,7 +11,8 @@ export async function publishKioskCatalog(
 	storage: Pick<DurableObjectStorage, 'transaction'>,
 	branch: BranchId,
 	snapshot: unknown,
-	now: number
+	now: number,
+	force = false
 ) {
 	if (!isPosCatalogSnapshot(snapshot) || !readKioskCatalog(snapshot, branch, now)?.length)
 		return { ok: false } as const;
@@ -25,6 +26,7 @@ export async function publishKioskCatalog(
 	return storage.transaction(async (tx) => {
 		const current = await tx.get(KIOSK_CATALOG_KEY);
 		if (
+			!force &&
 			isPosCatalogSnapshot(current) &&
 			current.branch === branch &&
 			Date.parse(current.fetched_at) >= fetchedAt
