@@ -248,13 +248,16 @@ test('applySingleMigrationD1 menerapkan 0056 + d1_migrations secara atomik dan i
 	const sql0056 = readFileSync('drizzle/0056_pos_impor_supabase.sql', 'utf8');
 	const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8'));
 	const allNames: string[] = journal.entries.map((e: { tag: string }) => `${e.tag}.sql`);
-	const prefix = allNames.slice(0, -1);
+	const targetIdx = allNames.indexOf('0056_pos_impor_supabase.sql');
+	assert.ok(targetIdx >= 0);
+	const prefix = allNames.slice(0, targetIdx);
+	const afterNames = [...prefix, '0056_pos_impor_supabase.sql'];
 	const executed: D1Statement[][] = [];
 	let applied = false;
 	const fakeClient: D1RestClient = {
 		async query(sql) {
 			if (sql.includes('d1_migrations')) {
-				return (applied ? allNames : prefix).map((name) => ({ name }));
+				return (applied ? afterNames : prefix).map((name) => ({ name }));
 			}
 			if (sql.includes('foreign_key_check')) return [];
 			return [];
