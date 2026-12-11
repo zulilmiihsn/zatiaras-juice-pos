@@ -222,7 +222,11 @@ export class ShiftFixture {
 		if (actionName === 'owner') {
 			const hub = new RealtimeDurableObject(
 				this.ctx as unknown as ConstructorParameters<typeof RealtimeDurableObject>[0],
-				{ ...this.env, KIOSK_PRODUCTION_PILOT: branch }
+				{
+					...this.env,
+					KIOSK_PRODUCTION_PILOT: branch,
+					POS_PRICE_SIGNING_KEY: await this.ctx.storage.get('fixture:price-key')
+				}
 			);
 			return hub.fetch(
 				new Request(

@@ -11,6 +11,9 @@ import type { ClosedShift, OpenShift } from './coordinatedShift';
 import type { StockPolicyWrite } from '../stock/stockPolicy';
 import { projectKioskStockPolicy } from './kioskStockPolicy';
 import { projectKioskPurchase, type KioskPurchaseRecord } from './kioskPurchase';
+import { projectKioskCatalog, type KioskCatalogRecord } from './kioskCatalogCommand';
+import { publishKioskCatalog } from './kioskCatalog';
+import { buildKioskCatalog } from './prepareKioskCatalog';
 import {
 	projectAndInstallKioskReconciliation,
 	type ReconciliationCommand
@@ -75,6 +78,10 @@ export async function projectKioskEvent(
 		await projectKioskPurchase(db, platform, branch, event.record as KioskPurchaseRecord);
 		return;
 	}
+	if (event.kind === 'catalog-updated') {
+		await projectKioskCatalog(db, branch, event.record as KioskCatalogRecord);
+		return;
+	}
 	if (event.kind !== 'sale-recorded')
 		throw new Error('Event sinkronisasi stok memerlukan koordinator');
 	const sale = event.record as CoordinatedSaleRecord;
@@ -135,5 +142,13 @@ export async function drainKioskProjection(
 		await projectKioskEvent(platform, branch, event);
 		if (!(await acknowledgeKioskProjection(storage, event.sequence)))
 			throw new Error('Konfirmasi sinkronisasi kios tidak berurutan');
+		if (event.kind === 'catalog-updated') {
+			try {
+				const catalog = await buildKioskCatalog(platform, branch);
+				await publishKioskCatalog(storage, branch, catalog, Date.now(), true);
+			} catch {
+				// Best-effort immediate catalog refresh; periodic refresh remains fallback.
+			}
+		}
 	}
 }

@@ -37,6 +37,7 @@ import { isPemilikRole } from '$lib/utils/roles';
 import { manageKioskStockPolicy, OWNER_KIOSK_STOCK_POLICY } from './kioskStockPolicy';
 import { OWNER_KIOSK_STOCK_RECONCILIATION } from './kioskStockReconciliationClient';
 import { OWNER_KIOSK_PURCHASE, recordKioskPurchase } from './kioskPurchase';
+import { OWNER_KIOSK_CATALOG, handleOwnerKioskCatalogRequest } from './kioskCatalogCommand';
 import { handleKioskWebOrder, KIOSK_WEB_ORDER } from './kioskWebOrder';
 import {
 	queueKioskStockReconciliation,
@@ -295,7 +296,8 @@ export class RealtimeDurableObject extends RealtimeHub {
 			url.pathname === OWNER_ARCHIVE_JOB ||
 			url.pathname === OWNER_KIOSK_STOCK_POLICY ||
 			url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION ||
-			url.pathname === OWNER_KIOSK_PURCHASE
+			url.pathname === OWNER_KIOSK_PURCHASE ||
+			url.pathname === OWNER_KIOSK_CATALOG
 		) {
 			const branch = branchContext(normalizeBranch(body.branch));
 			if (
@@ -324,6 +326,14 @@ export class RealtimeDurableObject extends RealtimeHub {
 						return Response.json({ message: cause.message }, { status: cause.status });
 					return Response.json({ message: 'Status arsip belum dapat diperiksa.' }, { status: 503 });
 				}
+			}
+			if (url.pathname === OWNER_KIOSK_CATALOG) {
+				return handleOwnerKioskCatalogRequest(
+					this.state.storage,
+					input,
+					this.projectionAlarmAt(Date.now()),
+					() => this.drainProjection(branch)
+				);
 			}
 			if (url.pathname === OWNER_KIOSK_PURCHASE) {
 				if (

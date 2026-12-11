@@ -833,6 +833,65 @@ try {
 			);
 			assert.deepEqual(await post(branch, 'project', null), { ok: true });
 			console.log('coordinated-shift: web sale, replay, projection and stock verified');
+
+			// Catalog command via DO: insert -> update price -> deactivate, all projected via permit.
+			const catInsert = await dispatchPost(`/${branch}/owner/catalog?recovery`, {
+				branch,
+				input: {
+					action: 'insert',
+					rows: [
+						{
+							id: 'alpukat-do',
+							nama: 'Jus Alpukat',
+							harga: 22000,
+							harga_jumbo: 27000,
+							is_active: 1
+						}
+					]
+				}
+			});
+			assert.equal(catInsert.status, 200);
+			assert.deepEqual(await catInsert.json(), { ok: true, pending_sync: false });
+			assert.deepEqual(
+				{
+					...(await db
+						.prepare(
+							"SELECT nama, harga, harga_jumbo, is_active FROM produk WHERE cabang_id=? AND id='alpukat-do'"
+						)
+						.bind(branch)
+						.first())
+				},
+				{ nama: 'Jus Alpukat', harga: 22000, harga_jumbo: 27000, is_active: 1 }
+			);
+			const catUpdate = await dispatchPost(`/${branch}/owner/catalog?recovery`, {
+				branch,
+				input: {
+					action: 'update',
+					target: { id: 'alpukat-do' },
+					fields: { harga: 23000 }
+				}
+			});
+			assert.equal(catUpdate.status, 200);
+			assert.equal(
+				await db
+					.prepare("SELECT harga FROM produk WHERE cabang_id=? AND id='alpukat-do'")
+					.bind(branch)
+					.first('harga'),
+				23000
+			);
+			const catDeactivate = await dispatchPost(`/${branch}/owner/catalog?recovery`, {
+				branch,
+				input: { action: 'deactivate', id: 'alpukat-do' }
+			});
+			assert.equal(catDeactivate.status, 200);
+			assert.equal(
+				await db
+					.prepare("SELECT is_active FROM produk WHERE cabang_id=? AND id='alpukat-do'")
+					.bind(branch)
+					.first('is_active'),
+				0
+			);
+			console.log('coordinated-shift: DO catalog insert, update, deactivate verified');
 		}
 	}
 	const recovery = (branch, action, input) => send(branch, action, input, '?recovery');

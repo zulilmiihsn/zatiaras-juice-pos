@@ -13,7 +13,8 @@ type Kind =
 	| 'shift-closed'
 	| 'stock-policy-disabled'
 	| 'stock-reconciled'
-	| 'purchase-recorded';
+	| 'purchase-recorded'
+	| 'catalog-updated';
 export const KIOSK_RECONCILIATION_PENDING = 'inventory:reconciliation-pending';
 
 /** This is a coordinator snapshot, not proof that the phones have emptied their local queues. */
