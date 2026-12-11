@@ -884,7 +884,8 @@ Kasir mencocokkan nominal (harga menu + kode unik) dengan notifikasi QRIS, lalu 
 ### Menu hidup untuk situs pesan
 
 `GET /api/public/menu?outlet=<id outlet>` (Bearer `WEB_ORDERS_TOKEN`) mengembalikan nama, harga, harga jumbo,
-dan ketersediaan produk aktif per cabang. Produk dengan stok dilacak dan stok 0 dianggap tidak tersedia.
+dan ketersediaan produk aktif per cabang. Saat pengelolaan stok cabang aktif, produk dengan stok dilacak
+dan stok 0 dianggap tidak tersedia. Saat pengelolaan stok dimatikan, stok 0 tidak menutup menu.
 Untuk uji katalog saja, isi `WEB_ORDERS_TOKEN` pada backend POS cabang yang diuji dan biarkan
 `WEB_ORDERS_URL` kosong agar polling pesanan tetap nonaktif.
 Situs pesan menyimpan hasilnya di cache 2 menit per outlet, jadi bacaan D1 POS kecil. Di situs pesan isi

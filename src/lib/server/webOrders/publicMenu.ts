@@ -5,6 +5,7 @@
  */
 import { branchContext, getD1Database } from '../branchResolver';
 import { extractBranchFromProductImageKey, isPublicProductImageKey } from '../r2ObjectPolicy';
+import { loadBranchStockPolicy } from '../stock/branchStockPolicy';
 import { branchForOutlet } from './mapping';
 import { WebOrderError } from './types';
 
@@ -43,6 +44,7 @@ export async function loadPublicMenu(
 	if (!resolved) throw new WebOrderError(404, 'Outlet tidak dikenal');
 	const branch = branchContext(resolved);
 	const db = getD1Database(platform?.env, branch);
+	const { mode } = await loadBranchStockPolicy(platform, branch);
 	const { results } = await db
 		.prepare(
 			`SELECT p.id, k.nama AS kategori, p.nama, p.harga, p.harga_jumbo, p.stok, p.lacak_stok, p.gambar
@@ -73,7 +75,9 @@ export async function loadPublicMenu(
 				price: Math.round(Number(row.harga)),
 				jumboPrice: Number(row.harga_jumbo) > 0 ? Math.round(Number(row.harga_jumbo)) : null,
 				// Produk yang stoknya dilacak dan habis dianggap tidak tersedia; lainnya tersedia.
-				available: !(Number(row.lacak_stok) === 1 && Number(row.stok ?? 0) <= 0)
+				// Aturan ini berlaku saat cabang menggunakan pengelolaan stok.
+				available:
+					mode === 'ignored' || !(Number(row.lacak_stok) === 1 && Number(row.stok ?? 0) <= 0)
 			};
 		});
 	return { outletId, items };
