@@ -442,6 +442,39 @@ export async function projectKioskCatalog(
 	]);
 }
 
+export async function handleOwnerKioskCatalogRequest(
+	storage: Storage,
+	input: unknown,
+	alarmAt: number,
+	drain: () => Promise<void>
+): Promise<Response> {
+	try {
+		const { sequence } = await recordKioskCatalogCommand(
+			storage,
+			input,
+			new Date().toISOString(),
+			alarmAt
+		);
+		try {
+			await drain();
+		} catch {
+			// Catalog change is durable in DO outbox; alarm retries ordered D1 projection.
+		}
+		const ack = (await storage.get<number>('projection:ack')) ?? 0;
+		return Response.json(
+			{ ok: true, pending_sync: sequence > ack },
+			{ headers: { 'cache-control': 'no-store' } }
+		);
+	} catch (cause) {
+		if (cause instanceof DomainError)
+			return Response.json({ message: cause.message }, { status: cause.status });
+		return Response.json(
+			{ message: 'Perubahan katalog belum terkonfirmasi. Coba lagi sebentar.' },
+			{ status: 503 }
+		);
+	}
+}
+
 export async function requestKioskCatalogCommand(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
