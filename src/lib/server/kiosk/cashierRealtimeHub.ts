@@ -37,6 +37,7 @@ import { isPemilikRole } from '$lib/utils/roles';
 import { manageKioskStockPolicy, OWNER_KIOSK_STOCK_POLICY } from './kioskStockPolicy';
 import { OWNER_KIOSK_STOCK_RECONCILIATION } from './kioskStockReconciliationClient';
 import { OWNER_KIOSK_PURCHASE, recordKioskPurchase } from './kioskPurchase';
+import { handleKioskWebOrder, KIOSK_WEB_ORDER } from './kioskWebOrder';
 import {
 	queueKioskStockReconciliation,
 	kioskStockReconciliationResult
@@ -235,6 +236,34 @@ export class RealtimeDurableObject extends RealtimeHub {
 			const branch = branchContext(normalizeBranch(body.branch));
 			await this.drainProjection(branch);
 			return Response.json({ ok: true }, { headers: { 'cache-control': 'no-store' } });
+		}
+		if (url.pathname === KIOSK_WEB_ORDER) {
+			const branch = branchContext(normalizeBranch(body.branch));
+			if (
+				!kioskPilotEnvironment(this.env, branch) ||
+				(this.env.BRANCH_ACCOUNT_MODE === 'backend' && this.env.BRANCH_ACCOUNT_IDENTITY !== branch)
+			)
+				return new Response(null, { status: 404 });
+			try {
+				const now = Date.now();
+				return Response.json(
+					await handleKioskWebOrder(
+						this.state.storage,
+						{ env: this.env },
+						branch,
+						body.input,
+						now,
+						this.projectionAlarmAt(now)
+					)
+				);
+			} catch (cause) {
+				if (cause instanceof DomainError)
+					return Response.json({ message: cause.message }, { status: cause.status });
+				return Response.json(
+					{ message: 'Status pesanan web belum terkonfirmasi.' },
+					{ status: 503 }
+				);
+			}
 		}
 		if (url.pathname === '/device/refresh-pilot-catalog') {
 			const branch = branchContext(normalizeBranch(body.branch));

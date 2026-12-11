@@ -30,15 +30,19 @@ export async function findCommittedKeys(
 	branch: BranchContext,
 	keys: string[]
 ): Promise<Set<string>> {
-	const unique = [...new Set(keys)].slice(0, MAX_KEYS);
-	if (unique.length === 0) return new Set();
-	const marks = unique.map(() => '?').join(',');
-	const { results } = await db
-		.prepare(
-			`SELECT idempotency_key FROM buku_kas
-			 WHERE cabang_id = ? AND sumber = 'pos' AND idempotency_key IN (${marks})`
-		)
-		.bind(branch, ...unique)
-		.all<{ idempotency_key: string }>();
-	return new Set((results ?? []).map((row) => String(row.idempotency_key)));
+	const unique = [...new Set(keys)];
+	const committed = new Set<string>();
+	for (let offset = 0; offset < unique.length; offset += MAX_KEYS) {
+		const batch = unique.slice(offset, offset + MAX_KEYS);
+		const marks = batch.map(() => '?').join(',');
+		const { results } = await db
+			.prepare(
+				`SELECT idempotency_key FROM buku_kas
+				 WHERE cabang_id = ? AND sumber = 'pos' AND idempotency_key IN (${marks})`
+			)
+			.bind(branch, ...batch)
+			.all<{ idempotency_key: string }>();
+		for (const row of results ?? []) committed.add(String(row.idempotency_key));
+	}
+	return committed;
 }

@@ -114,10 +114,16 @@ export async function listWebOrders(
 	}
 	if (!response.ok) throw new WebOrderError(502, 'Situs pesan menolak permintaan antrean');
 	const payload: unknown = await response.json().catch(() => null);
-	if (!isRecord(payload) || !Array.isArray(payload.orders)) {
+	if (!isRecord(payload) || payload.outletId !== outletId || !Array.isArray(payload.orders)) {
 		throw new WebOrderError(502, 'Respons situs pesan tidak valid');
 	}
-	return payload.orders.map(parseWebOrder).filter((order): order is WebOrder => order !== null);
+	return payload.orders
+		.slice(0, 100)
+		.map(parseWebOrder)
+		.filter(
+			(order): order is WebOrder =>
+				order?.outletId === outletId && order.state === 'AWAITING_CASHIER'
+		);
 }
 
 /** 'illegal' = situs pesan menolak perpindahan (sudah di status itu atau tidak boleh dari status sekarang). */
@@ -126,7 +132,8 @@ export async function setWebOrderState(
 	outletId: string,
 	id: string,
 	to: WebOrderState,
-	fetchImpl: FetchLike = fetch
+	fetchImpl: FetchLike = fetch,
+	queueNumber?: number | null
 ): Promise<'ok' | 'illegal' | 'not_found'> {
 	if (!WEB_ORDER_ID.test(id)) throw new WebOrderError(400, 'Kode pesanan web tidak valid');
 	let response: Response;
@@ -134,7 +141,7 @@ export async function setWebOrderState(
 		response = await fetchImpl(`${config.baseUrl}/api/pos/orders/${id}/state`, {
 			method: 'POST',
 			headers: { ...authHeaders(config), 'content-type': 'application/json' },
-			body: JSON.stringify({ outletId, to }),
+			body: JSON.stringify({ outletId, to, queueNumber: queueNumber ?? undefined }),
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
 		});
 	} catch (error) {

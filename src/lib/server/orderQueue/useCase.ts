@@ -308,7 +308,9 @@ export async function transitionOrderPreparation(
 	}
 	// Pesanan dari situs pesan: pelanggan ikut melihat Diproses / Siap diambil.
 	void scheduleBestEffort(platform, 'sinkron status pesanan web', () =>
-		syncWebOrderProgress(platform, branch, idempotencyKey, target)
+		syncWebOrderProgress(platform, branch, idempotencyKey, target, {
+			queueNumber: header.nomor_harian
+		})
 	);
 	return {
 		idempotency_key: idempotencyKey,

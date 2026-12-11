@@ -19,12 +19,20 @@ interface SaleInput {
 	items: PosTransactionItemInput[];
 }
 
-function parseSale(raw: unknown): SaleInput {
+export function coordinatedWebSaleId(orderId: string) {
+	return `web:${orderId}`;
+}
+
+export function rejectedWebSaleKey(saleId: string) {
+	return `sale:rejected:${saleId}`;
+}
+
+function parseSale(raw: unknown, source: 'device' | 'web'): SaleInput {
 	const data = raw as Partial<SaleInput> | null;
 	if (
 		!data ||
 		typeof data.id !== 'string' ||
-		!/^[-\w]{8,114}$/.test(data.id) ||
+		!(source === 'web' ? /^web:ZT-[A-Z2-9]{6}$/ : /^[-\w]{8,114}$/).test(data.id) ||
 		typeof data.shiftId !== 'string' ||
 		!/^[-\w]{1,128}$/.test(data.shiftId) ||
 		typeof data.cash !== 'number' ||
@@ -163,9 +171,10 @@ export async function recordCoordinatedSale(
 	raw: unknown,
 	now: number,
 	stockPolicyEpoch?: string,
-	alarmAt?: number
+	alarmAt?: number,
+	source: 'device' | 'web' = 'device'
 ) {
-	const input = parseSale(raw);
+	const input = parseSale(raw, source);
 	const key = `sale:request:${input.id}`;
 	const signature = await crypto.subtle.digest(
 		'SHA-256',
@@ -206,6 +215,8 @@ export async function recordCoordinatedSale(
 	return storage.transaction(async (tx) => {
 		const prior = await tx.get<Record>(key);
 		if (prior) return replay(prior);
+		if (source === 'web' && (await tx.get(rejectedWebSaleKey(input.id))))
+			throw new CheckoutDomainError(409, 'Pesanan web sudah ditolak');
 		const shift = await tx.get<Parameters<typeof addCoordinatedSaleTotals>[1] | null>(
 			'shift:active'
 		);
