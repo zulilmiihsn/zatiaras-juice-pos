@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { branchContext } from '../lib/server/branchResolver';
 import { CheckoutDomainError } from '../lib/server/checkout/utils';
 import { listOrderQueue } from '../lib/server/orderQueue/useCase';
+import { writeStockPolicy } from '../lib/server/stock/stockPolicy';
 import { readWebOrdersConfig, parseWebOrder } from '../lib/server/webOrders/client';
 import { outletForBranch, webKey, webOrderIdFromKey } from '../lib/server/webOrders/mapping';
 import {
@@ -374,6 +375,49 @@ try {
 		unavailable: false,
 		orders: []
 	});
+
+	const { policy: ignoredPolicy } = await writeStockPolicy(db, samarinda, {
+		mode: 'ignored',
+		expectedRevision: 0,
+		actor: session,
+		now: '2026-12-01T00:00:00.000Z'
+	});
+	const dbPolicyMenu = await loadPublicMenu(menuPlatform, 'juanda');
+	assert.ok(dbPolicyMenu.items.find((item) => item.id === 'p-m1')?.available);
+
+	await db.prepare("INSERT INTO kiosk_shift_cutover (cabang_id) VALUES ('samarinda')").run();
+	let coordinatorMode: 'tracked' | 'ignored' = 'tracked';
+	const coordinatedPlatform = {
+		env: {
+			...menuPlatform.env,
+			REALTIME_HUB: {
+				idFromName(name: string) {
+					assert.equal(name, 'cashier:samarinda');
+					return name;
+				},
+				get() {
+					return {
+						fetch: async (request: Request) => {
+							assert.equal(new URL(request.url).pathname, '/owner/stock-policy');
+							assert.deepEqual(await request.json(), { branch: 'samarinda' });
+							return Response.json({ policy: { ...ignoredPolicy, mode: coordinatorMode } });
+						}
+					};
+				}
+			}
+		}
+	} as unknown as App.Platform;
+	assert.equal(
+		(await loadPublicMenu(coordinatedPlatform, 'juanda')).items.find((item) => item.id === 'p-m1')
+			?.available,
+		false
+	);
+	coordinatorMode = 'ignored';
+	assert.ok(
+		(await loadPublicMenu(coordinatedPlatform, 'juanda')).items.find((item) => item.id === 'p-m1')
+			?.available
+	);
+	await assert.rejects(callMenu('juanda', `Bearer ${TOKEN}`), { status: 503 });
 
 	console.log('web-orders-tests: kontrak pesanan web lulus');
 } finally {
