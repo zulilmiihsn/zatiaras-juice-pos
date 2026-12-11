@@ -445,7 +445,7 @@ export async function projectKioskCatalog(
 export async function handleOwnerKioskCatalogRequest(
 	storage: Storage,
 	input: unknown,
-	alarmAt: number,
+	alarmAt: number | undefined,
 	drain: () => Promise<void>
 ): Promise<Response> {
 	try {
