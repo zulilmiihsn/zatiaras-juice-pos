@@ -40,6 +40,24 @@ export function normalizeBranch(input: unknown): BranchId {
 	return branch;
 }
 
+/** Outlet situs pesan (zatiarasjuice) per cabang; kebalikannya menentukan cabang tujuan menu publik. */
+export const BRANCH_OUTLET: Partial<Record<BranchId, string>> = {
+	samarinda: 'juanda',
+	berau: 'merah-delima',
+	balikpapan: 'kutilang'
+};
+
+export function outletForBranch(branch: BranchId): string | null {
+	return BRANCH_OUTLET[branch] ?? null;
+}
+
+export function branchForOutlet(outletId: string): BranchId | null {
+	for (const [branch, outlet] of Object.entries(BRANCH_OUTLET)) {
+		if (outlet === outletId) return branch as BranchId;
+	}
+	return null;
+}
+
 export function getBranchDbBinding(branch: BranchId): BranchDbBinding {
 	for (const [binding, branches] of Object.entries(BRANCH_GROUPS)) {
 		if ((branches as readonly string[]).includes(branch)) {

@@ -4,10 +4,14 @@
  * walau tabel POS berubah. Situs pesan menyimpan hasilnya di cache, jadi bacaan D1 tetap sedikit.
  */
 import { branchContext, getD1Database } from '../branchResolver';
+import { extractBranchFromProductImageKey, isPublicProductImageKey } from '../r2ObjectPolicy';
 import { branchForOutlet } from './mapping';
 import { WebOrderError } from './types';
 
 export interface PublicMenuItem {
+	id: string;
+	category: string | null;
+	imageKey?: string;
 	name: string;
 	price: number;
 	/** Harga jumbo bila ditetapkan di POS; null = situs memakai selisih jumbo standarnya. */
@@ -21,6 +25,9 @@ export interface PublicMenu {
 }
 
 interface ProductRow {
+	id: string;
+	kategori: string | null;
+	gambar: string | null;
 	nama: string;
 	harga: number;
 	harga_jumbo: number | null;
@@ -38,19 +45,36 @@ export async function loadPublicMenu(
 	const db = getD1Database(platform?.env, branch);
 	const { results } = await db
 		.prepare(
-			`SELECT nama, harga, harga_jumbo, stok, lacak_stok
-			 FROM produk WHERE cabang_id = ? AND is_active = 1 ORDER BY nama`
+			`SELECT p.id, k.nama AS kategori, p.nama, p.harga, p.harga_jumbo, p.stok, p.lacak_stok, p.gambar
+			 FROM produk p LEFT JOIN kategori k ON k.id = p.kategori_id AND k.cabang_id = p.cabang_id AND k.is_active = 1
+			 WHERE p.cabang_id = ? AND p.is_active = 1 ORDER BY p.nama, p.id`
 		)
 		.bind(branch)
 		.all<ProductRow>();
 	const items = (results ?? [])
 		.filter((row) => Number(row.harga) > 0)
-		.map((row) => ({
-			name: String(row.nama),
-			price: Math.round(Number(row.harga)),
-			jumboPrice: Number(row.harga_jumbo) > 0 ? Math.round(Number(row.harga_jumbo)) : null,
-			// Produk yang stoknya dilacak dan habis dianggap tidak tersedia; lainnya tersedia.
-			available: !(Number(row.lacak_stok) === 1 && Number(row.stok ?? 0) <= 0)
-		}));
+		.map((row) => {
+			const match = /^\/api\/upload\?key=([^&]+)$/.exec(row.gambar ?? '');
+			let imageKey: string | undefined;
+			if (match) {
+				try {
+					const key = decodeURIComponent(match[1]);
+					if (isPublicProductImageKey(key) && extractBranchFromProductImageKey(key) === branch)
+						imageKey = key;
+				} catch {
+					// Broken legacy references do not block catalog browsing.
+				}
+			}
+			return {
+				...(imageKey ? { imageKey } : {}),
+				id: row.id,
+				category: row.kategori ?? null,
+				name: row.nama,
+				price: Math.round(Number(row.harga)),
+				jumboPrice: Number(row.harga_jumbo) > 0 ? Math.round(Number(row.harga_jumbo)) : null,
+				// Produk yang stoknya dilacak dan habis dianggap tidak tersedia; lainnya tersedia.
+				available: !(Number(row.lacak_stok) === 1 && Number(row.stok ?? 0) <= 0)
+			};
+		});
 	return { outletId, items };
 }

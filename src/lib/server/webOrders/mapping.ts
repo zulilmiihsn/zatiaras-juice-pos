@@ -1,27 +1,7 @@
-import type { BranchId } from '../branchResolver';
 import type { PosTransactionItemInput } from '../checkout/types';
 import type { WebOrder } from './types';
 
-/**
- * Cabang POS ke outlet situs pesan.
- */
-const BRANCH_OUTLET: Partial<Record<BranchId, string>> = {
-	samarinda: 'juanda',
-	berau: 'merah-delima',
-	balikpapan: 'mt-haryono'
-};
-
-export function outletForBranch(branch: BranchId): string | null {
-	return BRANCH_OUTLET[branch] ?? null;
-}
-
-/** Kebalikan pemetaan: outlet situs pesan ke cabang POS. */
-export function branchForOutlet(outletId: string): BranchId | null {
-	for (const [branch, outlet] of Object.entries(BRANCH_OUTLET)) {
-		if (outlet === outletId) return branch as BranchId;
-	}
-	return null;
-}
+export { branchForOutlet, outletForBranch } from '../branchResolver';
 
 /** Kunci idempotency POS untuk satu pesanan web. Satu kode web = paling banyak satu penjualan. */
 export function webKey(orderId: string): string {
