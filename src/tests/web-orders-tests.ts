@@ -109,7 +109,7 @@ try {
 	assert.deepEqual((['samarinda', 'berau', 'balikpapan'] as const).map(outletForBranch), [
 		'juanda',
 		'merah-delima',
-		'mt-haryono'
+		'kutilang'
 	]);
 	assert.equal(webOrderIdFromKey(webKey('ZT-ABC234')), 'ZT-ABC234');
 	assert.equal(webOrderIdFromKey('antrean-1'), null);
@@ -288,21 +288,38 @@ try {
 	// Menu publik: hanya produk aktif, harga dari POS, stok habis (bila dilacak) = tidak tersedia.
 	await db.batch([
 		db.prepare(
-			`INSERT INTO produk (id, cabang_id, nama, harga, harga_jumbo, stok, lacak_stok, lacak_bahan, is_active)
-			 VALUES ('p-m1', 'samarinda', 'Jus Menu Habis', 18000, 26000, 0, 1, 0, 1),
-			        ('p-m2', 'samarinda', 'Jus Menu Nonaktif', 12000, NULL, 0, 0, 0, 0),
-			        ('p-m3', 'berau', 'Jus Berau', 15000, NULL, 0, 0, 0, 1)`
-		)
+			`INSERT INTO produk (id, cabang_id, nama, harga, harga_jumbo, stok, lacak_stok, lacak_bahan, is_active, kategori_id)
+			 VALUES ('p-m1', 'samarinda', 'Jus Menu Habis', 18000, 26000, 0, 1, 0, 1, 'local-menu'),
+			        ('p-m2', 'samarinda', 'Jus Menu Nonaktif', 12000, NULL, 0, 0, 0, 0, NULL),
+			        ('p-m3', 'berau', 'Jus Berau', 15000, NULL, 0, 0, 0, 1, NULL),
+			        ('p-m4', 'samarinda', 'Jus Tanpa Kategori', 15000, NULL, 0, 0, 0, 1, 'other-menu'),
+			        ('p-m5', 'balikpapan', 'Jus Balikpapan', 16000, NULL, 0, 0, 0, 1, NULL)`
+		),
+		db.prepare(`INSERT INTO kategori (id, cabang_id, nama, is_active)
+		 VALUES ('local-menu', 'samarinda', 'Camilan', 1), ('other-menu', 'berau', 'Kategori Berau', 1)`)
 	]);
+	await db
+		.prepare("UPDATE produk SET gambar = ? WHERE id = 'p-m1'")
+		.bind('/api/upload?key=produk%2Fsamarinda%2Faabb.webp')
+		.run();
+	await db
+		.prepare("UPDATE produk SET gambar = ? WHERE id = 'p-m4'")
+		.bind('/api/upload?key=produk%2Fberau%2Faabb.webp')
+		.run();
 	const menu = await loadPublicMenu(platform, 'juanda');
 	assert.equal(menu.outletId, 'juanda');
 	const habis = menu.items.find((item) => item.name === 'Jus Menu Habis');
 	assert.deepEqual(habis, {
+		id: 'p-m1',
+		category: 'Camilan',
+		imageKey: 'produk/samarinda/aabb.webp',
 		name: 'Jus Menu Habis',
 		price: 18000,
 		jumboPrice: 26000,
 		available: false
 	});
+	assert.equal(menu.items.find((item) => item.id === 'p-m4')?.category, null);
+	assert.equal(menu.items.find((item) => item.id === 'p-m4')?.imageKey, undefined);
 	assert.ok(menu.items.find((item) => item.name === 'Jus  Web')?.available);
 	assert.equal(menu.items.find((item) => item.name === 'Jus  Web')?.jumboPrice, null);
 	assert.equal(
@@ -319,22 +336,44 @@ try {
 		(e: unknown) => e instanceof WebOrderError && e.status === 404
 	);
 	// Endpoint: tanpa token, token salah, dan token benar.
-	const callMenu = async (authorization?: string) =>
+	const menuPlatform = {
+		env: {
+			WEB_ORDERS_TOKEN: TOKEN,
+			DB_SAMARINDA_GROUP: db,
+			DB_BERAU_GROUP: db,
+			DB_BALIKPAPAN_GROUP: db
+		}
+	} as unknown as App.Platform;
+	const callMenu = async (outlet: string, authorization?: string, binding = menuPlatform) =>
 		MenuGet({
-			request: new Request('https://pos.test/api/public/menu?outlet=juanda', {
+			request: new Request(`https://pos.test/api/public/menu?outlet=${outlet}`, {
 				headers: authorization ? { authorization } : {}
 			}),
-			url: new URL('https://pos.test/api/public/menu?outlet=juanda'),
-			platform
+			url: new URL(`https://pos.test/api/public/menu?outlet=${outlet}`),
+			platform: binding
 		} as never);
-	await assert.rejects(callMenu(), (e: unknown) => (e as { status?: number }).status === 401);
-	await assert.rejects(
-		callMenu('Bearer salah-salah'),
-		(e: unknown) => (e as { status?: number }).status === 401
-	);
-	const okResponse = await callMenu(`Bearer ${TOKEN}`);
-	assert.equal(okResponse.status, 200);
-	assert.equal(((await okResponse.json()) as { items: unknown[] }).items.length >= 2, true);
+	await assert.rejects(callMenu('juanda'), { status: 401 });
+	await assert.rejects(callMenu('juanda', 'Bearer salah-salah'), { status: 401 });
+	await assert.rejects(callMenu('outlet-asing', `Bearer ${TOKEN}`), { status: 404 });
+	await assert.rejects(callMenu('juanda', `Bearer ${TOKEN}`, { env: {} } as App.Platform), {
+		status: 503
+	});
+	for (const [outlet, productId] of [
+		['juanda', 'p-m1'],
+		['merah-delima', 'p-m3'],
+		['kutilang', 'p-m5']
+	]) {
+		const response = await callMenu(outlet, `Bearer ${TOKEN}`);
+		assert.equal(response.status, 200);
+		const result = (await response.json()) as Awaited<ReturnType<typeof loadPublicMenu>>;
+		assert.equal(result.outletId, outlet);
+		assert.ok(result.items.some((item) => item.id === productId));
+	}
+	assert.deepEqual(await listWebOrdersForBranch(menuPlatform, samarinda), {
+		enabled: false,
+		unavailable: false,
+		orders: []
+	});
 
 	console.log('web-orders-tests: kontrak pesanan web lulus');
 } finally {

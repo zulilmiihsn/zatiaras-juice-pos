@@ -11,6 +11,11 @@ const REQUEST_TIMEOUT_MS = 4000;
 const MIN_TOKEN_LENGTH = 24;
 export const WEB_ORDER_ID = /^ZT-[A-Z2-9]{6}$/;
 
+export function readWebOrdersToken(env: Record<string, unknown> | undefined): string | null {
+	const token = typeof env?.WEB_ORDERS_TOKEN === 'string' ? env.WEB_ORDERS_TOKEN.trim() : '';
+	return token.length >= MIN_TOKEN_LENGTH ? token : null;
+}
+
 /**
  * Konfigurasi sambungan ke situs pesan. Tertutup bila salah satu hilang atau URL bukan HTTPS
  * (kecuali localhost untuk pengembangan): token tidak boleh lewat jaringan tanpa enkripsi.
@@ -19,8 +24,8 @@ export function readWebOrdersConfig(
 	env: Record<string, unknown> | undefined
 ): WebOrdersConfig | null {
 	const rawUrl = typeof env?.WEB_ORDERS_URL === 'string' ? env.WEB_ORDERS_URL.trim() : '';
-	const token = typeof env?.WEB_ORDERS_TOKEN === 'string' ? env.WEB_ORDERS_TOKEN.trim() : '';
-	if (!rawUrl || token.length < MIN_TOKEN_LENGTH) return null;
+	const token = readWebOrdersToken(env);
+	if (!rawUrl || !token) return null;
 	let url: URL;
 	try {
 		url = new URL(rawUrl);

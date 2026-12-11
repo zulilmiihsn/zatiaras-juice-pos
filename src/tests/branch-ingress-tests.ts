@@ -180,6 +180,10 @@ function fixture(paused = false) {
 				assert.equal(internal.headers.get('cookie'), null);
 				assert.equal(internal.headers.get('authorization'), null);
 			}
+			if (url.pathname === '/api/public/menu' && request.method === 'GET') {
+				assert.equal(internal.headers.get('cookie'), null);
+				assert.equal(internal.headers.get('authorization'), 'Bearer fixture-menu');
+			}
 			if (outages.has(branch)) throw new Error('Backend offline');
 			if (url.pathname === '/api/veriflogin') {
 				assert.equal(internal.headers.get('origin'), origin);
@@ -286,6 +290,42 @@ test('gambar publik hanya dirutekan lewat key bercabang; jalur arsip dan tulis t
 	assert.equal((await image('produk/berau/1234.webp', { method: 'POST' })).status, 401);
 	assert.equal((await handle(new Request(`${origin}/api/archive/download`))).status, 401);
 	assert.deepEqual(called, ['berau']);
+});
+
+test('menu publik dirutekan ke cabang outlet tanpa sesi; method lain dan outlet asing tetap tertutup', async () => {
+	const { handle, called } = fixture();
+	const outlets: Array<[string, BranchId]> = [
+		['juanda', 'samarinda'],
+		['merah-delima', 'berau'],
+		['kutilang', 'balikpapan']
+	];
+	for (const [outlet, branch] of outlets) {
+		const response = await handle(
+			new Request(`${origin}/api/public/menu?outlet=${outlet}&extra=1`, {
+				headers: { cookie: 'fixture', authorization: 'Bearer fixture-menu' }
+			})
+		);
+		assert.equal(response.status, 200);
+		const data = await response.json();
+		assert.equal(data.branch, branch);
+		assert.deepEqual([...new URL(data.url).searchParams], [['outlet', outlet]]);
+	}
+	assert.equal((await handle(new Request(`${origin}/api/public/menu?outlet=asing`))).status, 404);
+	assert.equal(
+		(
+			await handle(
+				new Request(`${origin}/api/public/menu?outlet=juanda`, {
+					method: 'POST',
+					headers: { authorization: 'Bearer fixture-menu' }
+				})
+			)
+		).status,
+		401
+	);
+	assert.deepEqual(
+		called,
+		outlets.map(([, branch]) => branch)
+	);
 });
 
 test('penyimpanan bersama hanya menerima key gambar dan arsip milik cabang', () => {
