@@ -743,6 +743,97 @@ try {
 		assert.ok(
 			Date.parse(await post(branch, 'fixture-catalog', null)) > Date.now() + 47 * 60 * 60 * 1000
 		);
+		if (branch === 'samarinda') {
+			const command = (input) => dispatchPost(`/${branch}/web-order?recovery`, { branch, input });
+			const webOrder = {
+				action: 'accept',
+				orderId: 'ZT-ABC234',
+				actorId: 'cashier-one',
+				total: 10000,
+				customerName: 'Uji web (ZT-ABC234)',
+				lines: [{ productId: 'juice', qty: 1, unitPrice: 10000, portion: 'reguler', addOnIds: [] }]
+			};
+			assert.equal((await command(webOrder)).status, 409, 'requires an open coordinated shift');
+			const opened = await post(branch, 'owner/shift-open', {
+				branch,
+				actorId: 'owner',
+				id: 'web-pickup-local',
+				openingCash: 0
+			});
+			assert.equal(opened.status, 'opened');
+			assert.equal((await command({ ...webOrder, total: 9000 })).status, 409);
+			assert.equal(
+				(await command({ ...webOrder, lines: [{ ...webOrder.lines[0], unitPrice: 9000 }] })).status,
+				409
+			);
+			assert.equal(
+				(
+					await post(branch, 'device/sale', {
+						...fields,
+						id: 'web:ZT-ABC234',
+						shiftId: 'web-pickup-local',
+						productId: 'juice',
+						qty: 1,
+						unitPrice: 10000,
+						payment: 'qris'
+					})
+				).status,
+				'rejected'
+			);
+			const accepted = await Promise.all(
+				[webOrder, { ...webOrder, actorId: 'cashier-two' }].map(async (input) => {
+					const response = await command(input);
+					assert.equal(response.status, 200);
+					return response.json();
+				})
+			);
+			assert.deepEqual(accepted.map(({ status }) => status).sort(), ['recorded', 'replayed']);
+			assert.equal(accepted[0].orderNumber, accepted[1].orderNumber);
+			assert.deepEqual(
+				await (await command({ action: 'reject', orderId: webOrder.orderId })).json(),
+				{ status: 'replayed', orderNumber: accepted[0].orderNumber }
+			);
+			assert.deepEqual(await (await command({ action: 'reject', orderId: 'ZT-REJ234' })).json(), {
+				status: 'rejected'
+			});
+			assert.deepEqual(await (await command({ ...webOrder, orderId: 'ZT-REJ234' })).json(), {
+				status: 'rejected'
+			});
+			assert.equal(
+				(await post(branch, 'device/session', fields)).shiftStatus.salesSummary.nonCashSales,
+				10000
+			);
+			for (let tick = 0; tick < 2; tick++)
+				assert.deepEqual(await post(branch, 'project', null), { ok: true });
+			const projected = await db
+				.prepare(
+					'SELECT nominal, nomor_harian FROM buku_kas WHERE cabang_id=? AND idempotency_key=?'
+				)
+				.bind(branch, 'kiosk:web:ZT-ABC234')
+				.all();
+			assert.deepEqual(projected.results, [
+				{ nominal: 10000, nomor_harian: accepted[0].orderNumber }
+			]);
+			assert.equal(
+				await db
+					.prepare("SELECT stok FROM produk WHERE cabang_id=? AND id='juice'")
+					.bind(branch)
+					.first('stok'),
+				3
+			);
+			assert.equal(
+				(
+					await post(branch, 'owner/shift-close', {
+						branch,
+						actorId: 'owner',
+						id: 'web-pickup-local'
+					})
+				).status,
+				'closed'
+			);
+			assert.deepEqual(await post(branch, 'project', null), { ok: true });
+			console.log('coordinated-shift: web sale, replay, projection and stock verified');
+		}
 	}
 	const recovery = (branch, action, input) => send(branch, action, input, '?recovery');
 	if (branchOrigin) {

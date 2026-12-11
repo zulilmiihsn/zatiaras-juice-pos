@@ -15,12 +15,15 @@ import { executeCheckout } from '../checkout/checkoutUseCase';
 import { buildPosQuote } from '../checkout/quoteUseCase';
 import type { CheckoutSession } from '../checkout/types';
 import { getHeaderByIdempotency } from '../orderQueue/repository';
+import { hasKioskFence } from '../kiosk/kioskFence';
+import { requestKioskWebOrder } from '../kiosk/kioskWebOrder';
 import { listWebOrders, readWebOrdersConfig, setWebOrderState, WEB_ORDER_ID } from './client';
 import {
 	buildCheckoutItems,
 	customerLabel,
 	outletForBranch,
 	webKey,
+	webKeys,
 	webOrderIdFromKey
 } from './mapping';
 import { findCommittedKeys, loadProductIdsByName } from './repository';
@@ -79,11 +82,21 @@ async function pushStates(
 	outletId: string,
 	id: string,
 	states: WebOrderState[],
-	fetchImpl: FetchLike | undefined
+	fetchImpl: FetchLike | undefined,
+	nomorHarian?: number | null
 ): Promise<void> {
 	for (const to of states) {
 		// 'illegal' berarti situs pesan sudah di status itu atau lebih jauh: tidak perlu diulang.
-		await setWebOrderState(config, outletId, id, to, fetchImpl);
+		const state = await setWebOrderState(
+			config,
+			outletId,
+			id,
+			to,
+			fetchImpl,
+			to === 'CONFIRMED' ? nomorHarian : undefined
+		);
+		if (state === 'not_found')
+			throw new WebOrderError(404, 'Pesanan tidak ditemukan di situs pesan');
 	}
 }
 
@@ -112,27 +125,67 @@ export async function listWebOrdersForBranch(
 		throw error;
 	}
 	const db = getD1Database(platform?.env as Env, branch);
+	const coordinated = await hasKioskFence(db, branch);
 	const committed = await findCommittedKeys(
 		db,
 		branch,
-		orders.map((order) => webKey(order.id))
+		orders.flatMap((order) => webKeys(order.id))
 	);
 	const waiting: WebOrder[] = [];
 	for (const order of orders) {
-		if (!committed.has(webKey(order.id))) {
+		const key = webKeys(order.id).find((candidate) => committed.has(candidate));
+		if (!key) {
+			if (coordinated) {
+				try {
+					const prior = await requestKioskWebOrder(platform, branch, {
+						action: 'inspect',
+						orderId: order.id
+					});
+					if (prior.status === 'rejected') {
+						// Sudah ditolak di koordinator kios tetapi sinkron CANCELLED ke web sempat gagal: susul.
+						void scheduleBestEffort(platform, `susul tolak ${order.id}`, async () => {
+							await setWebOrderState(
+								ready.config,
+								ready.outletId,
+								order.id,
+								'CANCELLED',
+								deps.fetchImpl
+							);
+						});
+						continue;
+					}
+					if ('orderNumber' in prior) {
+						// Sudah diterima di koordinator kios sebelum proyeksi D1 selesai: susul status ke web.
+						void scheduleBestEffort(platform, `susul terima ${order.id}`, async () => {
+							await pushStates(
+								ready.config,
+								ready.outletId,
+								order.id,
+								['CONFIRMED', 'PREPARING'],
+								deps.fetchImpl,
+								prior.orderNumber
+							);
+						});
+						continue;
+					}
+				} catch {
+					// Bila koordinator sedang tak terjangkau saat inspect, tampilkan sebagai menunggu agar antrean tetap terbaca.
+				}
+			}
 			waiting.push(order);
 			continue;
 		}
 		// Sudah jadi penjualan POS tetapi situs pesan belum tahu (sinkron saat Terima gagal): susul.
 		void scheduleBestEffort(platform, `susul status ${order.id}`, async () => {
-			const header = await getHeaderByIdempotency(db, branch, webKey(order.id));
+			const header = await getHeaderByIdempotency(db, branch, key);
 			if (header) {
 				await pushStates(
 					ready.config,
 					ready.outletId,
 					order.id,
 					statesFromHeader(header),
-					deps.fetchImpl
+					deps.fetchImpl,
+					header.nomor_harian
 				);
 			}
 		});
@@ -156,6 +209,33 @@ export async function acceptWebOrder(
 ): Promise<AcceptWebOrderResult> {
 	if (!WEB_ORDER_ID.test(orderId)) throw new WebOrderError(400, 'Kode pesanan web tidak valid');
 	const { config, outletId } = requireSetup(platform, branch);
+	const db = getD1Database(platform?.env as Env, branch);
+	const key = webKey(orderId);
+	const coordinated = await hasKioskFence(db, branch);
+	const confirm = async (nomor_harian: number | null, idempotent: boolean) => {
+		try {
+			await pushStates(
+				config,
+				outletId,
+				orderId,
+				['CONFIRMED', 'PREPARING'],
+				deps.fetchImpl,
+				nomor_harian
+			);
+			return { nomor_harian, idempotent, webSynced: true };
+		} catch (error) {
+			if (!(error instanceof WebOrderError)) throw error;
+			return { nomor_harian, idempotent, webSynced: false };
+		}
+	};
+	if (coordinated) {
+		// A retry may arrive before the coordinator's outbox has projected to D1.
+		const legacy = await getHeaderByIdempotency(db, branch, key);
+		if (legacy) return confirm(legacy.nomor_harian, true);
+		const prior = await requestKioskWebOrder(platform, branch, { action: 'inspect', orderId });
+		if ('orderNumber' in prior) return confirm(prior.orderNumber, true);
+		if (prior.status === 'rejected') throw new WebOrderError(409, 'Pesanan web sudah ditolak');
+	}
 
 	let orders: WebOrder[];
 	try {
@@ -167,11 +247,9 @@ export async function acceptWebOrder(
 		throw error;
 	}
 	const order = orders.find((candidate) => candidate.id === orderId);
-	const key = webKey(orderId);
-	const db = getD1Database(platform?.env as Env, branch);
 	if (!order) {
 		// Sudah diterima di perangkat lain: jawab idempoten lewat checkout yang sama bila datanya ada.
-		const committed = await findCommittedKeys(db, branch, [key]);
+		const committed = await findCommittedKeys(db, branch, webKeys(orderId));
 		if (committed.has(key)) return { nomor_harian: null, idempotent: true, webSynced: true };
 		throw new WebOrderError(404, 'Pesanan web tidak ditemukan atau sudah kedaluwarsa');
 	}
@@ -184,8 +262,32 @@ export async function acceptWebOrder(
 		);
 	}
 
+	if (coordinated) {
+		const result = await requestKioskWebOrder(platform, branch, {
+			action: 'accept',
+			orderId,
+			actorId: session.userId,
+			total: order.total,
+			customerName: customerLabel(order),
+			lines: items.map((item) => ({
+				productId: item.product_id,
+				qty: item.jumlah,
+				unitPrice: item.unitPrice,
+				portion: item.porsi === 'jumbo' ? 'jumbo' : 'reguler',
+				addOnIds: [],
+				gula: item.gula ?? undefined,
+				es: item.es ?? undefined,
+				catatan: item.catatan ?? undefined
+			}))
+		});
+		if (!('orderNumber' in result))
+			throw new WebOrderError(409, 'Pesanan web tidak dapat diterima');
+		return confirm(result.orderNumber, result.status === 'replayed');
+	}
+
+	const checkoutItems = items.map(({ unitPrice: _unitPrice, ...rest }) => rest);
 	// Harga selalu dihitung ulang dari katalog POS. Beda dengan harga web ditolak, bukan diam-diam dipilih.
-	const quote = await buildPosQuote(platform, branch, session, { items });
+	const quote = await buildPosQuote(platform, branch, session, { items: checkoutItems });
 	if (quote.total_amount !== order.total) {
 		throw new WebOrderError(
 			409,
@@ -202,19 +304,12 @@ export async function acceptWebOrder(
 			idempotency_key: key,
 			metode_bayar: 'qris',
 			nama_pelanggan: customerLabel(order),
-			items,
+			items: checkoutItems,
 			quote_token: quote.quote_token
 		}
 	});
 
-	let webSynced = true;
-	try {
-		await pushStates(config, outletId, orderId, ['CONFIRMED', 'PREPARING'], deps.fetchImpl);
-	} catch (error) {
-		if (!(error instanceof WebOrderError)) throw error;
-		webSynced = false; // penjualan sudah sah; daftar berikutnya menyusul status di situs pesan
-	}
-	return { nomor_harian: result.data.nomor_harian, idempotent: result.idempotent, webSynced };
+	return confirm(result.data.nomor_harian, result.idempotent);
 }
 
 export async function rejectWebOrder(
@@ -226,8 +321,16 @@ export async function rejectWebOrder(
 	if (!WEB_ORDER_ID.test(orderId)) throw new WebOrderError(400, 'Kode pesanan web tidak valid');
 	const { config, outletId } = requireSetup(platform, branch);
 	const db = getD1Database(platform?.env as Env, branch);
-	if ((await findCommittedKeys(db, branch, [webKey(orderId)])).size > 0) {
+	if ((await findCommittedKeys(db, branch, webKeys(orderId))).size > 0) {
 		throw new WebOrderError(409, 'Pesanan ini sudah diterima dan masuk penjualan');
+	}
+	if (await hasKioskFence(db, branch)) {
+		const orders = await listWebOrders(config, outletId, deps.fetchImpl);
+		if (!orders.some((order) => order.id === orderId))
+			throw new WebOrderError(404, 'Pesanan web tidak ditemukan atau sudah kedaluwarsa');
+		const reserved = await requestKioskWebOrder(platform, branch, { action: 'reject', orderId });
+		if (reserved.status !== 'rejected')
+			throw new WebOrderError(409, 'Pesanan ini sudah diterima dan masuk penjualan');
 	}
 	const result = await setWebOrderState(config, outletId, orderId, 'CANCELLED', deps.fetchImpl);
 	if (result === 'not_found') throw new WebOrderError(404, 'Pesanan web tidak ditemukan');
@@ -238,19 +341,21 @@ export async function rejectWebOrder(
 
 /**
  * Teruskan kemajuan antrean POS ke situs pesan agar pelanggan melihat Diproses dan Siap diambil.
- * Hanya untuk penjualan yang berasal dari pesanan web (kunci `web-ZT-xxxxxx`); lainnya diabaikan.
+ * Hanya untuk penjualan yang berasal dari pesanan web, baik checkout pusat maupun kios.
  */
 export async function syncWebOrderProgress(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
 	idempotencyKey: string,
 	target: 'pending' | 'processing' | 'done',
-	deps: WebOrderDeps = {}
+	deps: WebOrderDeps & { queueNumber?: number | null } = {}
 ): Promise<void> {
 	const orderId = webOrderIdFromKey(idempotencyKey);
 	const ready = orderId ? setup(platform, branch) : null;
 	if (!orderId || !ready) return;
-	const states: WebOrderState[] =
-		target === 'processing' ? ['PREPARING'] : target === 'done' ? ['READY'] : [];
-	await pushStates(ready.config, ready.outletId, orderId, states, deps.fetchImpl);
+	if (target === 'pending') return;
+	// The website may have missed an earlier update while the POS kept working.
+	const states: WebOrderState[] = ['CONFIRMED', 'PREPARING'];
+	if (target === 'done') states.push('READY');
+	await pushStates(ready.config, ready.outletId, orderId, states, deps.fetchImpl, deps.queueNumber);
 }

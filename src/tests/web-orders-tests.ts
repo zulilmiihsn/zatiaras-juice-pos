@@ -47,7 +47,7 @@ function fakeWeb(initial: Array<Record<string, unknown>>) {
 		}
 		const match = /\/api\/pos\/orders\/([^/]+)\/state$/.exec(url.pathname);
 		if (match) {
-			const body = JSON.parse(String(init?.body)) as { to: string };
+			const body = JSON.parse(String(init?.body)) as { to: string; queueNumber?: number };
 			const target = orders.get(match[1]);
 			if (!target) return new Response('{}', { status: 404 });
 			calls.push(`${match[1]}:${body.to}`);
@@ -58,6 +58,7 @@ function fakeWeb(initial: Array<Record<string, unknown>>) {
 					: order.indexOf(body.to) === order.indexOf(from) + 1;
 			if (!legal) return new Response('{}', { status: 409 });
 			target.state = body.to;
+			if (body.to === 'CONFIRMED') target.queueNumber = body.queueNumber;
 			return Response.json({ ok: true });
 		}
 		return new Response('{}', { status: 404 });
@@ -168,6 +169,8 @@ try {
 	assert.equal(accepted.idempotent, false);
 	assert.equal(accepted.webSynced, true);
 	assert.equal(web.orders.get('ZT-ABC234')?.state, 'PREPARING');
+	assert.ok(accepted.nomor_harian && accepted.nomor_harian > 0);
+	assert.equal(web.orders.get('ZT-ABC234')?.queueNumber, accepted.nomor_harian);
 	const row = await db
 		.prepare(
 			`SELECT nominal, metode_bayar, nama_pelanggan, preparation_started_at FROM buku_kas
@@ -285,6 +288,7 @@ try {
 	assert.equal(relist.orders.length, 0, 'sudah jadi penjualan: tidak muncul lagi sebagai menunggu');
 	await new Promise((resolve) => setTimeout(resolve, 50));
 	assert.equal(web5.orders.get('ZT-EEE555')?.state, 'PREPARING', 'status disusul otomatis');
+	assert.equal(web5.orders.get('ZT-EEE555')?.queueNumber, partial.nomor_harian);
 
 	// Menu publik: hanya produk aktif, harga dari POS, stok habis (bila dilacak) = tidak tersedia.
 	await db.batch([
@@ -385,6 +389,7 @@ try {
 	const dbPolicyMenu = await loadPublicMenu(menuPlatform, 'juanda');
 	assert.ok(dbPolicyMenu.items.find((item) => item.id === 'p-m1')?.available);
 
+	// Once a branch is fenced, POS must use the durable coordinator even before D1 projection.
 	await db.prepare("INSERT INTO kiosk_shift_cutover (cabang_id) VALUES ('samarinda')").run();
 	let coordinatorMode: 'tracked' | 'ignored' = 'tracked';
 	const coordinatedPlatform = {
@@ -418,6 +423,130 @@ try {
 			?.available
 	);
 	await assert.rejects(callMenu('juanda', `Bearer ${TOKEN}`), { status: 503 });
+
+	const webKiosk = fakeWeb([
+		webOrder('ZT-KSK222'),
+		webOrder('ZT-REJ333'),
+		webOrder('ZT-OTH222', { outletId: 'merah-delima' })
+	]);
+	let kioskRecorded = false;
+	const kioskRejected = new Set<string>();
+	let commits = 0;
+	const pendingSyncs: Promise<unknown>[] = [];
+	const routed = {
+		context: {
+			waitUntil: (promise: Promise<unknown>) => {
+				pendingSyncs.push(promise);
+			}
+		},
+		env: {
+			...env,
+			REALTIME_HUB: {
+				idFromName: (name: string) => {
+					assert.equal(name, 'cashier:samarinda');
+					return name;
+				},
+				get: () => ({
+					fetch: async (request: Request) => {
+						assert.equal(request.url, 'https://cashier.internal/web-order/command');
+						const { branch, input } = (await request.json()) as {
+							branch: string;
+							input: {
+								action: string;
+								orderId: string;
+								actorId?: string;
+								total?: number;
+								lines?: unknown[];
+							};
+						};
+						assert.equal(branch, 'samarinda');
+						if (input.orderId === 'ZT-REJ333') {
+							if (input.action === 'reject') {
+								kioskRejected.add(input.orderId);
+								return Response.json({ status: 'rejected' });
+							}
+							return Response.json({
+								status: kioskRejected.has(input.orderId) ? 'rejected' : 'waiting'
+							});
+						}
+						if (input.orderId !== 'ZT-KSK222') return Response.json({ status: 'waiting' });
+						if (kioskRecorded) return Response.json({ status: 'replayed', orderNumber: 7 });
+						if (input.action === 'inspect') return Response.json({ status: 'waiting' });
+						assert.equal(input.action, 'accept');
+						assert.equal(input.actorId, session.userId);
+						assert.equal(input.total, 15000);
+						assert.equal(input.lines?.length, 1);
+						kioskRecorded = true;
+						commits++;
+						return Response.json({ status: 'recorded', orderNumber: 7 });
+					}
+				})
+			}
+		}
+	} as unknown as App.Platform;
+	const beforeKiosk = await listWebOrdersForBranch(routed, samarinda, {
+		fetchImpl: webKiosk.fetchImpl
+	});
+	assert.deepEqual(
+		beforeKiosk.orders.map(({ id }) => id),
+		['ZT-KSK222', 'ZT-REJ333']
+	);
+	const disconnected = await acceptWebOrder(routed, samarinda, session, 'ZT-KSK222', {
+		fetchImpl: async (input, init) =>
+			init?.method === 'POST'
+				? new Response(null, { status: 503 })
+				: webKiosk.fetchImpl(input, init)
+	});
+	assert.deepEqual(disconnected, { nomor_harian: 7, idempotent: false, webSynced: false });
+	// While web still shows ZT-KSK222 awaiting cashier (sync failed), rejecting must fail 409 via DO.
+	await assert.rejects(
+		rejectWebOrder(routed, samarinda, 'ZT-KSK222', { fetchImpl: webKiosk.fetchImpl }),
+		(error: unknown) => error instanceof WebOrderError && error.status === 409
+	);
+	// Reject succeeds in DO, then web HTTP sync fails transiently: polling must reconcile CANCELLED.
+	await assert.rejects(
+		rejectWebOrder(routed, samarinda, 'ZT-REJ333', {
+			fetchImpl: async (input, init) =>
+				init?.method === 'POST'
+					? new Response(null, { status: 503 })
+					: webKiosk.fetchImpl(input, init)
+		}),
+		(error: unknown) => error instanceof WebOrderError && error.status === 502
+	);
+	assert.equal(webKiosk.orders.get('ZT-REJ333')?.state, 'AWAITING_CASHIER');
+	const afterDisconnectList = await listWebOrdersForBranch(routed, samarinda, {
+		fetchImpl: webKiosk.fetchImpl
+	});
+	assert.deepEqual(
+		afterDisconnectList.orders,
+		[],
+		'DO committed/rejected orders hidden from waiting'
+	);
+	await Promise.all(pendingSyncs);
+	assert.equal(webKiosk.orders.get('ZT-REJ333')?.state, 'CANCELLED');
+	assert.equal(webKiosk.orders.get('ZT-KSK222')?.state, 'PREPARING');
+	assert.equal(webKiosk.orders.get('ZT-KSK222')?.queueNumber, 7);
+	const recovered = await acceptWebOrder(routed, samarinda, kasirSession, 'ZT-KSK222', {
+		fetchImpl: webKiosk.fetchImpl
+	});
+	assert.deepEqual(recovered, { nomor_harian: 7, idempotent: true, webSynced: true });
+	assert.equal(commits, 1);
+	// A missed PREPARING update must not strand the customer at CONFIRMED.
+	const webSnapshot = webKiosk.orders.get('ZT-KSK222')!;
+	webSnapshot.state = 'CONFIRMED';
+	await syncWebOrderProgress(routed, samarinda, 'kiosk:web:ZT-KSK222', 'done', {
+		fetchImpl: webKiosk.fetchImpl
+	});
+	assert.equal(webKiosk.orders.get('ZT-KSK222')?.state, 'READY');
+	assert.equal(
+		await db
+			.prepare(
+				"SELECT COUNT(*) AS n FROM buku_kas WHERE cabang_id='samarinda' AND idempotency_key IN ('web-ZT-KSK222','kiosk:web:ZT-KSK222')"
+			)
+			.first('n'),
+		0,
+		'no fallback D1 checkout'
+	);
 
 	console.log('web-orders-tests: kontrak pesanan web lulus');
 } finally {

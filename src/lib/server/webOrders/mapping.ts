@@ -1,3 +1,4 @@
+import { coordinatedWebSaleId } from '../checkout/coordinatedSale';
 import type { PosTransactionItemInput } from '../checkout/types';
 import type { WebOrder } from './types';
 
@@ -8,8 +9,12 @@ export function webKey(orderId: string): string {
 	return `web-${orderId}`;
 }
 
+export function webKeys(orderId: string): [string, string] {
+	return [webKey(orderId), `kiosk:${coordinatedWebSaleId(orderId)}`];
+}
+
 export function webOrderIdFromKey(key: string): string | null {
-	return /^web-(ZT-[A-Z2-9]{6})$/.exec(key)?.[1] ?? null;
+	return /^(?:web-|kiosk:web:)(ZT-[A-Z2-9]{6})$/.exec(key)?.[1] ?? null;
 }
 
 /** Nama menu dibandingkan tanpa beda huruf besar/kecil dan spasi ganda. */
@@ -27,6 +32,8 @@ export function customerLabel(order: WebOrder): string {
 	return `${order.name.trim().slice(0, NAMA_PELANGGAN_MAX - suffix.length)}${suffix}`;
 }
 
+type MappedCheckoutItem = PosTransactionItemInput & { product_id: string; unitPrice: number };
+
 /**
  * Item checkout POS dari pesanan web. Menu yang tidak ditemukan (atau namanya ganda di POS)
  * dikembalikan di `missing`; pemanggil wajib menolak, bukan menebak produk.
@@ -34,9 +41,9 @@ export function customerLabel(order: WebOrder): string {
 export function buildCheckoutItems(
 	order: WebOrder,
 	productIdByName: Map<string, string | null>
-): { items: PosTransactionItemInput[]; missing: string[] } {
+): { items: MappedCheckoutItem[]; missing: string[] } {
 	const missing: string[] = [];
-	const items: PosTransactionItemInput[] = [];
+	const items: MappedCheckoutItem[] = [];
 	order.items.forEach((item, index) => {
 		const label = item.name ?? item.menuItemId;
 		const productId = productIdByName.get(productKey(label));
@@ -57,7 +64,8 @@ export function buildCheckoutItems(
 			porsi: item.size === 'JUMBO' ? 'jumbo' : 'reguler',
 			gula: LEVEL[item.sweet ?? 'NORMAL'],
 			es: LEVEL[item.ice ?? 'NORMAL'],
-			catatan
+			catatan,
+			unitPrice: item.unitPrice
 		});
 	});
 	return { items, missing };
