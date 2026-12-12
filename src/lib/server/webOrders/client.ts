@@ -46,12 +46,22 @@ function parseItem(raw: unknown): WebOrderItem | null {
 	const qty = Number(raw.qty);
 	const unitPrice = Number(raw.unitPrice);
 	if (typeof raw.menuItemId !== 'string' || !raw.menuItemId) return null;
+	const posProductId = raw.posProductId;
+	if (
+		posProductId !== undefined &&
+		(typeof posProductId !== 'string' ||
+			!posProductId ||
+			posProductId !== posProductId.trim() ||
+			posProductId.length > 128)
+	)
+		return null;
 	if (!Number.isInteger(qty) || qty < 1 || qty > 99) return null;
 	if (!Number.isFinite(unitPrice) || unitPrice < 0) return null;
 	const pick = <T extends string>(value: unknown, allowed: readonly T[]): T | undefined =>
 		allowed.includes(value as T) ? (value as T) : undefined;
 	return {
 		menuItemId: raw.menuItemId,
+		...(posProductId === undefined ? {} : { posProductId }),
 		name: typeof raw.name === 'string' ? raw.name : undefined,
 		qty,
 		unitPrice,
