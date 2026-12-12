@@ -40,13 +40,13 @@ type MappedCheckoutItem = PosTransactionItemInput & { product_id: string; unitPr
  */
 export function buildCheckoutItems(
 	order: WebOrder,
-	productIdByName: Map<string, string | null>
+	productIdByName?: ReadonlyMap<string, string | null>
 ): { items: MappedCheckoutItem[]; missing: string[] } {
 	const missing: string[] = [];
 	const items: MappedCheckoutItem[] = [];
 	order.items.forEach((item, index) => {
 		const label = item.name ?? item.menuItemId;
-		const productId = productIdByName.get(productKey(label));
+		const productId = item.posProductId ?? productIdByName?.get(productKey(label));
 		if (!productId) {
 			missing.push(label);
 			return;

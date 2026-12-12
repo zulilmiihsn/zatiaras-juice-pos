@@ -254,7 +254,10 @@ export async function acceptWebOrder(
 		throw new WebOrderError(404, 'Pesanan web tidak ditemukan atau sudah kedaluwarsa');
 	}
 
-	const { items, missing } = buildCheckoutItems(order, await loadProductIdsByName(db, branch));
+	const legacyProducts = order.items.some((item) => item.posProductId === undefined)
+		? await loadProductIdsByName(db, branch)
+		: undefined;
+	const { items, missing } = buildCheckoutItems(order, legacyProducts);
 	if (missing.length > 0) {
 		throw new WebOrderError(
 			422,

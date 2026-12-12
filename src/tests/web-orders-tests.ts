@@ -425,7 +425,17 @@ try {
 	await assert.rejects(callMenu('juanda', `Bearer ${TOKEN}`), { status: 503 });
 
 	const webKiosk = fakeWeb([
-		webOrder('ZT-KSK222'),
+		webOrder('ZT-KSK222', {
+			items: [
+				{
+					menuItemId: 'm1',
+					posProductId: 'p-web',
+					name: 'Nama sebelum diganti',
+					qty: 1,
+					unitPrice: 15000
+				}
+			]
+		}),
 		webOrder('ZT-REJ333'),
 		webOrder('ZT-OTH222', { outletId: 'merah-delima' })
 	]);
@@ -476,6 +486,7 @@ try {
 						assert.equal(input.actorId, session.userId);
 						assert.equal(input.total, 15000);
 						assert.equal(input.lines?.length, 1);
+						assert.equal((input.lines?.[0] as { productId?: string })?.productId, 'p-web');
 						kioskRecorded = true;
 						commits++;
 						return Response.json({ status: 'recorded', orderNumber: 7 });

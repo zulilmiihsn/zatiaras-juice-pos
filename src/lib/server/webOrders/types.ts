@@ -1,6 +1,7 @@
 /** Bentuk pesanan web (zatiarasjuice) yang menunggu cek pembayaran QRIS oleh kasir. */
 export interface WebOrderItem {
 	menuItemId: string;
+	posProductId?: string;
 	name?: string;
 	qty: number;
 	unitPrice: number;
