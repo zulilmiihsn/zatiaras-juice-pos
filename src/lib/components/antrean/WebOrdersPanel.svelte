@@ -96,10 +96,10 @@
 </script>
 
 {#if enabled}
-	<section class="mb-4 space-y-3" aria-label="Pesanan web menunggu cek QRIS">
+	<section class="mb-4 space-y-3" aria-label="Pesanan web menunggu kasir">
 		<div class="flex items-center gap-2 px-1 text-sm font-extrabold text-pink-800">
 			<Globe class="h-4 w-4" />
-			Pesanan web menunggu cek QRIS
+			Pesanan web menunggu kasir
 			{#if orders.length > 0}
 				<span class="rounded-full bg-pink-600 px-2 py-0.5 text-xs text-white">{orders.length}</span>
 			{/if}
@@ -127,7 +127,9 @@
 						{/if}
 					</div>
 					<div class="shrink-0 text-right">
-						<div class="text-[11px] font-bold text-slate-500">Cocokkan dengan QRIS masuk</div>
+						<div class="text-[11px] font-bold text-slate-500">
+							{order.state === 'PAID' ? 'Pembayaran terverifikasi' : 'Cocokkan dengan QRIS masuk'}
+						</div>
 						<div class="text-2xl font-extrabold text-pink-700 tabular-nums">
 							{formatRupiah(order.payTotal)}
 						</div>
@@ -141,26 +143,34 @@
 				{#if order.note}
 					<p class="mt-1 text-xs text-slate-500">Catatan: {order.note}</p>
 				{/if}
-				<p class="mt-1 text-[11px] text-slate-500">
-					Harga menu {formatRupiah(order.total)} + kode unik {order.uniqueCode}. Omzet tercatat
-					sebesar harga menu.
-				</p>
+				{#if order.state !== 'PAID'}
+					<p class="mt-1 text-[11px] text-slate-500">
+						Harga menu {formatRupiah(order.total)} + kode unik {order.uniqueCode}. Omzet tercatat
+						sebesar harga menu.
+					</p>
+				{/if}
 				<div class="mt-3 flex gap-2">
-					<button
-						type="button"
-						disabled={busyId !== null}
-						onclick={() => act(order, 'tolak')}
-						class="min-h-[44px] flex-1 cursor-pointer rounded-full border border-rose-200 bg-white px-4 text-sm font-bold text-rose-700 disabled:opacity-50"
-					>
-						Tolak
-					</button>
+					{#if order.state !== 'PAID'}
+						<button
+							type="button"
+							disabled={busyId !== null}
+							onclick={() => act(order, 'tolak')}
+							class="min-h-[44px] flex-1 cursor-pointer rounded-full border border-rose-200 bg-white px-4 text-sm font-bold text-rose-700 disabled:opacity-50"
+						>
+							Tolak
+						</button>
+					{/if}
 					<button
 						type="button"
 						disabled={busyId !== null}
 						onclick={() => act(order, 'terima')}
 						class="min-h-[44px] flex-[2] cursor-pointer rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 px-4 text-sm font-bold text-white shadow-md disabled:opacity-50"
 					>
-						{busyId === order.id ? 'Memproses' : 'Uang masuk, terima'}
+						{busyId === order.id
+							? 'Memproses'
+							: order.state === 'PAID'
+								? 'Terima pesanan'
+								: 'Uang masuk, terima'}
 					</button>
 				</div>
 			</article>

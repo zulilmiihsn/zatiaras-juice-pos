@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { branchContext } from '../lib/server/branchResolver';
 import { CheckoutDomainError } from '../lib/server/checkout/utils';
-import { listOrderQueue } from '../lib/server/orderQueue/useCase';
+import { listOrderQueue, transitionOrderPreparation } from '../lib/server/orderQueue/useCase';
 import { writeStockPolicy } from '../lib/server/stock/stockPolicy';
 import { readWebOrdersConfig, parseWebOrder } from '../lib/server/webOrders/client';
 import { outletForBranch, webKey, webOrderIdFromKey } from '../lib/server/webOrders/mapping';
@@ -42,8 +42,17 @@ function fakeWeb(initial: Array<Record<string, unknown>>) {
 		if (headers.authorization !== `Bearer ${TOKEN}`) return new Response('{}', { status: 401 });
 		const url = new URL(input);
 		if (url.pathname === '/api/pos/orders') {
-			const waiting = [...orders.values()].filter((o) => o.state === 'AWAITING_CASHIER');
-			return Response.json({ outletId: url.searchParams.get('outlet'), orders: waiting });
+			const waiting = [...orders.values()].filter(
+				(o) => o.state === 'AWAITING_CASHIER' || o.state === 'PAID'
+			);
+			const reconcile = [...orders.values()]
+				.filter((o) => o.state === 'CONFIRMED' || o.state === 'PREPARING')
+				.map(({ id, outletId, state }) => ({ id, outletId, state }));
+			return Response.json({
+				outletId: url.searchParams.get('outlet'),
+				orders: waiting,
+				reconcile
+			});
 		}
 		const match = /\/api\/pos\/orders\/([^/]+)\/state$/.exec(url.pathname);
 		if (match) {
@@ -55,7 +64,9 @@ function fakeWeb(initial: Array<Record<string, unknown>>) {
 			const legal =
 				body.to === 'CANCELLED'
 					? from === 'AWAITING_CASHIER'
-					: order.indexOf(body.to) === order.indexOf(from) + 1;
+					: from === 'PAID'
+						? body.to === 'CONFIRMED'
+						: order.indexOf(body.to) === order.indexOf(from) + 1;
 			if (!legal) return new Response('{}', { status: 409 });
 			target.state = body.to;
 			if (body.to === 'CONFIRMED') target.queueNumber = body.queueNumber;
@@ -120,6 +131,11 @@ try {
 	assert.equal(parseWebOrder(webOrder('ZT-ABC234', { payTotal: 15000 })), null);
 	assert.equal(parseWebOrder(webOrder('bukan-kode')), null);
 	assert.ok(parseWebOrder(webOrder('ZT-ABC234')));
+	const paid = webOrder('ZT-PSP222', { state: 'PAID', uniqueCode: 0, payTotal: 15000 });
+	assert.ok(parseWebOrder(paid));
+	assert.equal(parseWebOrder({ ...paid, uniqueCode: null }), null);
+	assert.equal(parseWebOrder({ ...paid, state: 'AWAITING_CASHIER' }), null);
+	assert.equal(parseWebOrder({ ...paid, uniqueCode: 1, payTotal: 15001 }), null);
 
 	// Produk di POS; "jus web" sengaja beda huruf besar agar pencocokan nama tidak sensitif.
 	await db
@@ -211,6 +227,61 @@ try {
 		.bind(webKey('ZT-ABC234'))
 		.first<{ n: number }>();
 	assert.equal(count?.n, 1);
+
+	// The first transition reached the web but PREPARING did not. Polling repairs the
+	// missing transition without returning an accepted order to the cashier.
+	const repairs: Promise<unknown>[] = [];
+	const pollingPlatform = {
+		env,
+		context: { waitUntil: (promise: Promise<unknown>) => repairs.push(promise) }
+	} as unknown as App.Platform;
+	const confirmed = fakeWeb([
+		webOrder('ZT-ABC234', { state: 'CONFIRMED' }),
+		webOrder('ZT-OTH333', { state: 'CONFIRMED', outletId: 'merah-delima' })
+	]);
+	const reconciling = await listWebOrdersForBranch(pollingPlatform, samarinda, {
+		fetchImpl: confirmed.fetchImpl
+	});
+	await Promise.all(repairs);
+	assert.deepEqual(reconciling.orders, []);
+	assert.equal(confirmed.orders.get('ZT-ABC234')?.state, 'PREPARING');
+	assert.deepEqual(confirmed.calls, ['ZT-ABC234:PREPARING']);
+	await listWebOrdersForBranch(pollingPlatform, samarinda, { fetchImpl: confirmed.fetchImpl });
+	await Promise.all(repairs);
+	assert.deepEqual(confirmed.calls, ['ZT-ABC234:PREPARING'], 'no duplicate status notification');
+
+	// READY may fail after PREPARING was already removed from the waiting list.
+	await transitionOrderPreparation(db, samarinda, session, {
+		idempotency_key: webKey('ZT-ABC234'),
+		target: 'done',
+		expected_revision: processing.items.find(
+			(item) => item.idempotency_key === webKey('ZT-ABC234')
+		)!.preparation_revision
+	});
+	await listWebOrdersForBranch(pollingPlatform, samarinda, {
+		fetchImpl: (url, init) =>
+			init?.method === 'POST'
+				? Promise.resolve(new Response(null, { status: 503 }))
+				: confirmed.fetchImpl(url, init)
+	});
+	await Promise.all(repairs);
+	assert.equal(confirmed.orders.get('ZT-ABC234')?.state, 'PREPARING');
+	await listWebOrdersForBranch(pollingPlatform, samarinda, { fetchImpl: confirmed.fetchImpl });
+	await Promise.all(repairs);
+	assert.deepEqual(confirmed.calls, ['ZT-ABC234:PREPARING', 'ZT-ABC234:READY']);
+	assert.equal(confirmed.orders.get('ZT-OTH333')?.state, 'CONFIRMED');
+
+	const paidWeb = fakeWeb([paid]);
+	await assert.rejects(
+		rejectWebOrder(platform, samarinda, 'ZT-PSP222', { fetchImpl: paidWeb.fetchImpl }),
+		(error: unknown) => error instanceof WebOrderError && error.status === 409
+	);
+	assert.equal(paidWeb.calls.length, 0);
+	const acceptedPayment = await acceptWebOrder(platform, samarinda, session, 'ZT-PSP222', {
+		fetchImpl: paidWeb.fetchImpl
+	});
+	assert.ok(acceptedPayment.webSynced);
+	assert.equal(paidWeb.orders.get('ZT-PSP222')?.state, 'PREPARING');
 
 	// Sinkron kemajuan antrean POS ke situs pesan; kunci non-web diabaikan.
 	await syncWebOrderProgress(platform, samarinda, webKey('ZT-ABC234'), 'done', {

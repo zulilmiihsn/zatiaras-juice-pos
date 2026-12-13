@@ -76,14 +76,17 @@ export function parseWebOrder(raw: unknown): WebOrder | null {
 	if (!isRecord(raw)) return null;
 	const { id, outletId, state, name } = raw;
 	if (typeof id !== 'string' || !WEB_ORDER_ID.test(id)) return null;
-	if (typeof outletId !== 'string' || typeof state !== 'string' || typeof name !== 'string') {
+	if (typeof outletId !== 'string' || typeof name !== 'string') {
 		return null;
 	}
+	if (state !== 'AWAITING_CASHIER' && state !== 'PAID') return null;
 	const total = Number(raw.total);
 	const uniqueCode = Number(raw.uniqueCode);
 	const payTotal = Number(raw.payTotal);
 	if (!Number.isInteger(total) || total <= 0) return null;
-	if (!Number.isInteger(uniqueCode) || uniqueCode < 1 || uniqueCode > 99) return null;
+	if (state === 'PAID') {
+		if (raw.uniqueCode !== 0 || raw.payTotal !== raw.total) return null;
+	} else if (!Number.isInteger(uniqueCode) || uniqueCode < 1 || uniqueCode > 99) return null;
 	if (payTotal !== total + uniqueCode) return null;
 	if (!Array.isArray(raw.items) || raw.items.length === 0 || raw.items.length > 30) return null;
 	const items = raw.items.map(parseItem);
@@ -107,11 +110,16 @@ function authHeaders(config: WebOrdersConfig): Record<string, string> {
 	return { authorization: `Bearer ${config.token}`, accept: 'application/json' };
 }
 
-export async function listWebOrders(
+export interface WebOrderQueue {
+	orders: WebOrder[];
+	reconcile: Map<string, 'CONFIRMED' | 'PREPARING'>;
+}
+
+export async function fetchWebOrderQueue(
 	config: WebOrdersConfig,
 	outletId: string,
 	fetchImpl: FetchLike = fetch
-): Promise<WebOrder[]> {
+): Promise<WebOrderQueue> {
 	let response: Response;
 	try {
 		response = await fetchImpl(
@@ -127,13 +135,34 @@ export async function listWebOrders(
 	if (!isRecord(payload) || payload.outletId !== outletId || !Array.isArray(payload.orders)) {
 		throw new WebOrderError(502, 'Respons situs pesan tidak valid');
 	}
-	return payload.orders
+	const orders = payload.orders
 		.slice(0, 100)
 		.map(parseWebOrder)
-		.filter(
-			(order): order is WebOrder =>
-				order?.outletId === outletId && order.state === 'AWAITING_CASHIER'
-		);
+		.filter((order): order is WebOrder => order?.outletId === outletId);
+	const reconcile: WebOrderQueue['reconcile'] = new Map();
+	if (Array.isArray(payload.reconcile)) {
+		for (const candidate of payload.reconcile.slice(0, 100)) {
+			if (
+				isRecord(candidate) &&
+				candidate.outletId === outletId &&
+				typeof candidate.id === 'string' &&
+				WEB_ORDER_ID.test(candidate.id) &&
+				(candidate.state === 'CONFIRMED' || candidate.state === 'PREPARING')
+			) {
+				reconcile.set(candidate.id, candidate.state);
+			}
+		}
+	}
+	for (const order of orders) reconcile.delete(order.id);
+	return { orders, reconcile };
+}
+
+export async function listWebOrders(
+	config: WebOrdersConfig,
+	outletId: string,
+	fetchImpl: FetchLike = fetch
+): Promise<WebOrder[]> {
+	return (await fetchWebOrderQueue(config, outletId, fetchImpl)).orders;
 }
 
 /** 'illegal' = situs pesan menolak perpindahan (sudah di status itu atau tidak boleh dari status sekarang). */

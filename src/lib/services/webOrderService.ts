@@ -12,6 +12,7 @@ export interface WebItem {
 
 export interface WebOrder {
 	id: string;
+	state: 'AWAITING_CASHIER' | 'PAID';
 	name: string;
 	pickupNote: string | null;
 	note: string | null;
