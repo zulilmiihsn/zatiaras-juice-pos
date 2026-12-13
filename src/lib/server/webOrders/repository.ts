@@ -24,25 +24,36 @@ export async function loadProductIdsByName(
 
 const MAX_KEYS = 90;
 
+interface CommittedSale {
+	idempotency_key: string;
+	nomor_harian: number | null;
+	preparation_state: string | null;
+	preparation_started_at: string | null;
+}
+
 /** Subset idempotency key yang sudah menjadi penjualan POS di cabang ini. */
-export async function findCommittedKeys(
+export async function findCommittedSales(
 	db: D1Database,
 	branch: BranchContext,
 	keys: string[]
-): Promise<Set<string>> {
+): Promise<Map<string, CommittedSale>> {
 	const unique = [...new Set(keys)];
-	const committed = new Set<string>();
+	const committed = new Map<string, CommittedSale>();
 	for (let offset = 0; offset < unique.length; offset += MAX_KEYS) {
 		const batch = unique.slice(offset, offset + MAX_KEYS);
 		const marks = batch.map(() => '?').join(',');
 		const { results } = await db
 			.prepare(
-				`SELECT idempotency_key FROM buku_kas
+				`SELECT idempotency_key, nomor_harian, preparation_state, preparation_started_at FROM buku_kas
 				 WHERE cabang_id = ? AND sumber = 'pos' AND idempotency_key IN (${marks})`
 			)
 			.bind(branch, ...batch)
-			.all<{ idempotency_key: string }>();
-		for (const row of results ?? []) committed.add(String(row.idempotency_key));
+			.all<CommittedSale>();
+		for (const row of results ?? []) committed.set(row.idempotency_key, row);
 	}
 	return committed;
+}
+
+export async function findCommittedKeys(db: D1Database, branch: BranchContext, keys: string[]) {
+	return new Set((await findCommittedSales(db, branch, keys)).keys());
 }

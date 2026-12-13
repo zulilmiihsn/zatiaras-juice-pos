@@ -14,13 +14,14 @@ export interface WebOrder {
 	/** Kode pesanan web, mis. ZT-ABC234. Dipakai juga sebagai bagian idempotency key POS. */
 	id: string;
 	outletId: string;
-	state: string;
+	state: 'AWAITING_CASHIER' | 'PAID';
 	name: string;
 	pickupNote: string | null;
 	note: string | null;
 	/** Harga menu. Omzet POS memakai angka ini, bukan nominal QRIS. */
 	total: number;
 	/** Kode unik 1-99 yang ditambahkan ke nominal QRIS agar bisa dicocokkan dengan uang masuk. */
+	/** Pembayaran yang sudah diverifikasi server memakai 0. */
 	uniqueCode: number;
 	/** Nominal persis yang harus masuk lewat QRIS: total + kode unik. */
 	payTotal: number;

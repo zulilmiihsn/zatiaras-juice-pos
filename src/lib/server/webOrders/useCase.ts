@@ -17,7 +17,14 @@ import type { CheckoutSession } from '../checkout/types';
 import { getHeaderByIdempotency } from '../orderQueue/repository';
 import { hasKioskFence } from '../kiosk/kioskFence';
 import { requestKioskWebOrder } from '../kiosk/kioskWebOrder';
-import { listWebOrders, readWebOrdersConfig, setWebOrderState, WEB_ORDER_ID } from './client';
+import {
+	fetchWebOrderQueue,
+	listWebOrders,
+	readWebOrdersConfig,
+	setWebOrderState,
+	WEB_ORDER_ID,
+	type WebOrderQueue
+} from './client';
 import {
 	buildCheckoutItems,
 	customerLabel,
@@ -26,7 +33,7 @@ import {
 	webKeys,
 	webOrderIdFromKey
 } from './mapping';
-import { findCommittedKeys, loadProductIdsByName } from './repository';
+import { findCommittedKeys, findCommittedSales, loadProductIdsByName } from './repository';
 import {
 	WebOrderError,
 	type FetchLike,
@@ -117,20 +124,41 @@ export async function listWebOrdersForBranch(
 ): Promise<WebOrderList> {
 	const ready = setup(platform, branch);
 	if (!ready) return { enabled: false, unavailable: false, orders: [] };
-	let orders: WebOrder[];
+	let queue: WebOrderQueue;
 	try {
-		orders = await listWebOrders(ready.config, ready.outletId, deps.fetchImpl);
+		queue = await fetchWebOrderQueue(ready.config, ready.outletId, deps.fetchImpl);
 	} catch (error) {
 		if (error instanceof WebOrderError) return { enabled: true, unavailable: true, orders: [] };
 		throw error;
 	}
 	const db = getD1Database(platform?.env as Env, branch);
 	const coordinated = await hasKioskFence(db, branch);
-	const committed = await findCommittedKeys(
+	const { orders, reconcile } = queue;
+	const committed = await findCommittedSales(
 		db,
 		branch,
-		orders.flatMap((order) => webKeys(order.id))
+		[...orders.map((order) => order.id), ...reconcile.keys()].flatMap(webKeys)
 	);
+	// The web retains unfinished progress until the POS projection catches up. Subsequent
+	// polls retry missing transitions only, including a failed READY after the cashier accepted.
+	for (const [id, current] of reconcile) {
+		const [legacy, kiosk] = webKeys(id);
+		const header = committed.get(kiosk) ?? committed.get(legacy);
+		if (!header) continue;
+		const states = statesFromHeader(header);
+		const index = states.indexOf(current);
+		if (index === -1 || index === states.length - 1) continue;
+		void scheduleBestEffort(platform, `susul status ${branch}/${id}/${current}`, () =>
+			pushStates(
+				ready.config,
+				ready.outletId,
+				id,
+				states.slice(index + 1),
+				deps.fetchImpl,
+				header.nomor_harian
+			)
+		);
+	}
 	const waiting: WebOrder[] = [];
 	for (const order of orders) {
 		const key = webKeys(order.id).find((candidate) => committed.has(candidate));
@@ -176,19 +204,17 @@ export async function listWebOrdersForBranch(
 			continue;
 		}
 		// Sudah jadi penjualan POS tetapi situs pesan belum tahu (sinkron saat Terima gagal): susul.
-		void scheduleBestEffort(platform, `susul status ${order.id}`, async () => {
-			const header = await getHeaderByIdempotency(db, branch, key);
-			if (header) {
-				await pushStates(
-					ready.config,
-					ready.outletId,
-					order.id,
-					statesFromHeader(header),
-					deps.fetchImpl,
-					header.nomor_harian
-				);
-			}
-		});
+		const header = committed.get(key)!;
+		void scheduleBestEffort(platform, `susul status ${branch}/${order.id}`, () =>
+			pushStates(
+				ready.config,
+				ready.outletId,
+				order.id,
+				statesFromHeader(header),
+				deps.fetchImpl,
+				header.nomor_harian
+			)
+		);
 	}
 	return { enabled: true, unavailable: false, orders: waiting };
 }
@@ -327,10 +353,16 @@ export async function rejectWebOrder(
 	if ((await findCommittedKeys(db, branch, webKeys(orderId))).size > 0) {
 		throw new WebOrderError(409, 'Pesanan ini sudah diterima dan masuk penjualan');
 	}
+	const orders = await listWebOrders(config, outletId, deps.fetchImpl);
+	const order = orders.find((item) => item.id === orderId);
+	if (!order) throw new WebOrderError(404, 'Pesanan web tidak ditemukan atau sudah kedaluwarsa');
+	if (order.state === 'PAID') {
+		throw new WebOrderError(
+			409,
+			'Pesanan sudah dibayar. Pengembalian dana harus diproses terpisah.'
+		);
+	}
 	if (await hasKioskFence(db, branch)) {
-		const orders = await listWebOrders(config, outletId, deps.fetchImpl);
-		if (!orders.some((order) => order.id === orderId))
-			throw new WebOrderError(404, 'Pesanan web tidak ditemukan atau sudah kedaluwarsa');
 		const reserved = await requestKioskWebOrder(platform, branch, { action: 'reject', orderId });
 		if (reserved.status !== 'rejected')
 			throw new WebOrderError(409, 'Pesanan ini sudah diterima dan masuk penjualan');
