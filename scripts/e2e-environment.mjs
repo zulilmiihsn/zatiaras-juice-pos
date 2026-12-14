@@ -38,7 +38,8 @@ export function resolveE2eSelections(argv, options = {}) {
 			.map((file) => `e2e/${file.replaceAll('\\', '/')}`);
 	const specFiles = discoveredSpecs.filter((file) => !COMPILED_ONLY_E2E_SPECS.includes(file));
 	const prefix = 'node scripts/run-playwright-local.mjs ';
-	const selections = ['a', 'b', 'c'].map((cohort) => {
+	// Browser-specific AI checks should not inherit auth pressure from the large POS cohort.
+	const selections = ['a', 'b', 'c', 'ai-browser'].map((cohort) => {
 		const command = scripts[`test:e2e:ci-${cohort}`];
 		if (typeof command !== 'string' || !command.startsWith(prefix)) {
 			throw new Error(`E2E coverage: canonical CI cohort ${cohort} missing/invalid`);

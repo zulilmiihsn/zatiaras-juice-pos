@@ -457,6 +457,9 @@ jobs:
       - name: Run Full E2E Suite C (isolated server+DB)
         run: pnpm test:e2e:ci-c
 
+      - name: Run AI Chat Browser E2E (isolated server+DB)
+        run: pnpm test:e2e:ci-ai-browser
+
       - name: Verify No Project State Touched
         run: |
           test ! -d .wrangler || (echo 'E2E created .wrangler in repo' && exit 1)

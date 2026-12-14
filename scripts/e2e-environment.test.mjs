@@ -215,11 +215,13 @@ test('default full runner owns fresh state per canonical CI cohort with exact wh
 	assert.equal(await runE2e([], controlled.dependencies), 0);
 	assert.equal(
 		controlled.created.length,
-		3,
+		4,
 		'One shared limiter environment must not serve the whole suite'
 	);
-	assert.deepEqual(controlled.initialized, [0, 1, 2]);
-	assert.deepEqual(controlled.cleaned, [0, 1, 2]);
+	assert.deepEqual(controlled.initialized, [0, 1, 2, 3]);
+	assert.deepEqual(controlled.cleaned, [0, 1, 2, 3]);
+	assert.deepEqual(controlled.invocations[3].args, ['e2e/aichat-errors.spec.ts']);
+	assert.ok(!controlled.invocations[2].args.includes('e2e/aichat-errors.spec.ts'));
 	const selected = controlled.invocations.flatMap(({ args }) => args).sort();
 	const inventory = readdirSync('e2e')
 		.filter((file) => file.endsWith('.spec.ts'))
@@ -229,7 +231,7 @@ test('default full runner owns fresh state per canonical CI cohort with exact wh
 	assert.deepEqual([...selected, ...COMPILED_ONLY_E2E_SPECS].sort(), inventory);
 	assert.equal(new Set(selected).size, selected.length);
 	for (const key of ['ZATIARAS_E2E_STATE', 'E2E_OUTPUT_DIR', 'PLAYWRIGHT_HTML_OUTPUT_DIR']) {
-		assert.equal(new Set(controlled.invocations.map(({ options }) => options.env[key])).size, 3);
+		assert.equal(new Set(controlled.invocations.map(({ options }) => options.env[key])).size, 4);
 	}
 	assert.ok(
 		controlled.invocations.every(({ options }) =>
@@ -239,11 +241,11 @@ test('default full runner owns fresh state per canonical CI cohort with exact wh
 });
 
 test('failed cohort cannot be hidden by later passes and all remaining cohorts still run', async () => {
-	const controlled = controlledRunner([1, 0, 0]);
+	const controlled = controlledRunner([1, 0, 0, 0]);
 	assert.equal(await runE2e([], controlled.dependencies), 1);
-	assert.deepEqual(controlled.initialized, [0, 1, 2]);
-	assert.deepEqual(controlled.cleaned, [0, 1, 2]);
-	assert.equal(controlled.invocations.length, 3);
+	assert.deepEqual(controlled.initialized, [0, 1, 2, 3]);
+	assert.deepEqual(controlled.cleaned, [0, 1, 2, 3]);
+	assert.equal(controlled.invocations.length, 4);
 	assert.notEqual(
 		controlled.invocations[0].options.env.E2E_OUTPUT_DIR,
 		controlled.invocations[1].options.env.E2E_OUTPUT_DIR
