@@ -3,10 +3,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-// The same identities seed the disposable database and distribute UI logins without relaxing limits.
+// Long suites share one runner IP. Seed enough disposable owners to avoid
+// concentrating unrelated UI logins on one account without relaxing auth limits.
 export const E2E_OWNER_USERNAMES = Object.freeze([
 	'pemilik',
-	...Array.from({ length: 7 }, (_, index) => `pemilik-e2e-${index + 1}`)
+	...Array.from({ length: 31 }, (_, index) => `pemilik-e2e-${index + 1}`)
 ]);
 
 /**
