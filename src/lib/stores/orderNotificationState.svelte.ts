@@ -351,11 +351,13 @@ async function ring(): Promise<void> {
 
 export const orderNotifications = {
 	async webArrival(identity: string, ids: string[], active: () => boolean) {
-		if (!running || !audioReady || !soundEnabled || !active()) return;
+		// The first web order can arrive before the initial notification sync loads the preference.
+		const canPlay = () => running && audioReady && soundEnabled !== false && active();
+		if (!canPlay()) return;
 		try {
-			if (!(await readNotificationSound()) || !active()) return;
+			if (!(await readNotificationSound()) || !canPlay()) return;
 			const claimed = await claimWebOrderChime(identity, ids);
-			if (claimed && running && active() && soundEnabled) audioController.chime();
+			if (claimed && canPlay()) audioController.chime();
 		} catch {
 			// Visual alerts remain available when device storage is inaccessible.
 			soundUnreadable = true;
