@@ -71,7 +71,7 @@
 		</div>
 		{#if coordinated && tokoAktifLocal}
 			<p class="mt-2 text-xs text-slate-500">
-				Modal awal + penjualan tunai kios. Mutasi kas manual belum termasuk.
+				Modal awal + penjualan tunai + kas masuk Catat − kas keluar Catat yang sudah diterima kios.
 			</p>
 		{/if}
 	</div>

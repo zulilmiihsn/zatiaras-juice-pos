@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { loginAsOwner } from './helpers';
 import {
 	checkoutUatOrder,
@@ -609,4 +609,221 @@ test('failed status, checkout gate, and offline mount recovery retain durable or
 		if (mountTransactionId) await cleanupTransaction(cleanupPage, mountTransactionId);
 		if (transactionId) await cleanupTransaction(cleanupPage, transactionId);
 	}
+});
+
+test('kiosk production survives offline completion, excludes reviews and waits for its sale', async ({
+	page,
+	context
+}) => {
+	await loginAsOwner(page);
+	await routeQueueFixtures(page, 0);
+	await page.goto('/antrean');
+	await expect(page.getByRole('tab', { name: 'Masuk' })).toBeVisible();
+	await context.setOffline(true);
+	const id = 'offline-production-001';
+	await page.evaluate(async (id) => {
+		const path = '/src/lib/services/kioskSaleOutbox.ts';
+		const { queueKioskSale, storeKioskSaleForReview } = await import(/* @vite-ignore */ path);
+		const userId = JSON.parse(localStorage.getItem('zatiaras_session')!).user.id;
+		const scope = { branch: 'samarinda', userId };
+		const sale = {
+			id,
+			shiftId: 'shift-test',
+			payment: 'tunai',
+			cash: 10000,
+			qrisConfirmed: false,
+			customerName: 'Dina offline',
+			lines: [
+				{
+					productId: 'jeruk',
+					qty: 1,
+					unitPrice: 10000,
+					portion: 'jumbo',
+					addOnIds: ['jelly'],
+					gula: 'sedikit',
+					es: 'tanpa',
+					catatan: 'Pisahkan es'
+				}
+			]
+		};
+		await queueKioskSale(scope, sale, 1796040000000);
+		await queueKioskSale(
+			{ ...scope, branch: 'berau' },
+			{ ...sale, id: 'other-branch' },
+			1796040000000
+		);
+		await queueKioskSale(
+			{ ...scope, userId: 'other' },
+			{ ...sale, id: 'other-user' },
+			1796040000000
+		);
+		await storeKioskSaleForReview(scope, { ...sale, id: 'needs-review' }, 'Konflik');
+		window.dispatchEvent(new Event('kiosk-outbox-changed'));
+	}, id);
+	await selectTab(page, 'Diproses');
+	const card = page.locator('article', { hasText: 'Dina offline' });
+	await expect(card).toHaveCount(1);
+	await expect(card).toContainText('Di HP ini');
+	await expect(card).toContainText('Pisahkan es');
+	await expect(
+		page.getByRole('status', { name: '1 pesanan belum selesai dari data perangkat' })
+	).toBeVisible();
+	await card.getByRole('button', { name: 'Tandai selesai pesanan Dina offline' }).click();
+	await expect(card).toHaveCount(0);
+	await selectTab(page, 'Selesai');
+	await expect(card).toHaveCount(1);
+	let sent = 0;
+	await page.route('**/api/antrean/status', async (route) => {
+		sent++;
+		await route.fulfill({ status: 404, json: {} });
+	});
+	await context.setOffline(false);
+	await page.reload();
+	await selectTab(page, 'Selesai');
+	await expect(card).toHaveCount(1);
+	expect(sent).toBe(0);
+});
+
+async function socketHealth(page: Page) {
+	return page.evaluate(async () => {
+		const client = await import(/* @vite-ignore */ '/src/lib/realtime/durableObjectClient.ts');
+		return { ...client.getRealtimeHealth(), online: navigator.onLine };
+	});
+}
+
+async function refreshBadge(page: Page) {
+	return page.evaluate(async () => {
+		const { orderQueueBadge } = await import(
+			/* @vite-ignore */ '/src/lib/stores/orderQueueBadgeState.svelte.ts'
+		);
+		await orderQueueBadge.refresh();
+		return { count: orderQueueBadge.count, source: orderQueueBadge.countSource };
+	});
+}
+
+async function openBadgeSession(page: Page) {
+	const sockets: WebSocketRoute[] = [];
+	// Keep HTTP and the isolated D1 fixture live. Offline emulation alone does not drop an open WS.
+	await page.routeWebSocket('**/api/realtime?*', (socket) => {
+		sockets.push(socket);
+		socket.onMessage((message) => {
+			if (message === 'ping') socket.send('pong');
+		});
+	});
+	await loginAsOwner(page);
+	await expect
+		.poll(() => socketHealth(page))
+		.toMatchObject({ connected: true, branch: 'samarinda', online: true });
+	const initial = await refreshBadge(page);
+	expect(initial.source).toBe('server');
+	await page.clock.install();
+	await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 5000));
+	return { sockets, initial: initial.count };
+}
+
+test('badge reconnect catches a missed checkout once without navigation or polling', async ({
+	page,
+	browser,
+	baseURL
+}) => {
+	const sender = await browser.newPage({ baseURL });
+	let order: UatOrder | undefined;
+	try {
+		await loginAsOwner(sender, 'queue-reconnect-sender');
+		const { sockets, initial } = await openBadgeSession(page);
+		const requests: URLSearchParams[] = [];
+		let navigations = 0;
+		page.on('framenavigated', (frame) => {
+			if (frame === page.mainFrame()) navigations++;
+		});
+		page.on('request', (request) => {
+			const url = new URL(request.url());
+			if (url.pathname === '/api/antrean') requests.push(url.searchParams);
+		});
+		const connections = sockets.length;
+		await sockets.at(-1)!.close({ code: 4001, reason: 'fixture interruption' });
+		await expect
+			.poll(() => socketHealth(page))
+			.toMatchObject({ connected: false, reconnectAttempt: 1, online: true });
+		order = await checkoutUatOrder(sender, 'UAT badge missed checkout');
+		expect((await socketHealth(page)).connected).toBe(false);
+		expect(sockets).toHaveLength(connections);
+		expect(requests).toHaveLength(0);
+
+		await page.clock.runFor(1000);
+		await expect.poll(() => socketHealth(page)).toMatchObject({ connected: true, online: true });
+		await page.clock.runFor(60);
+		await expect(
+			page.getByRole('status', { name: `${initial + 1} pesanan belum selesai`, exact: true })
+		).toBeVisible();
+		await page.clock.fastForward(31_000);
+		expect(sockets).toHaveLength(connections + 1);
+		expect(navigations).toBe(0);
+		expect(requests).toHaveLength(1);
+		const user = await page.evaluate(
+			() => JSON.parse(localStorage.getItem('zatiaras_session')!).user.id
+		);
+		expect(Object.fromEntries(requests[0])).toMatchObject({
+			count_only: '1',
+			production: '1',
+			branch: 'samarinda',
+			user
+		});
+	} finally {
+		if (order) await cleanupTransaction(sender, order.transactionId);
+		await sender.close();
+	}
+});
+
+test('badge keeps the coordinator scope when an earlier zero arrives during catch-up', async ({
+	page
+}) => {
+	const { sockets } = await openBadgeSession(page);
+	const requests: Array<string | null> = [];
+	const held = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	await page.route('**/api/antrean?*', async (route) => {
+		const params = new URL(route.request().url()).searchParams;
+		const scope = params.get('production');
+		requests.push(scope);
+		const stale = requests.length === 2;
+		if (stale) {
+			held.resolve();
+			await resume.promise;
+		}
+		const count = scope !== '1' || stale ? 0 : requests.length === 1 ? 4 : 6;
+		await route.fulfill({
+			json: { ok: true, data: { pending_count: count, production_pending: count > 0 } }
+		});
+	});
+	const socket = sockets.at(-1)!;
+	const signal = (branch_id: string) => {
+		socket.send(JSON.stringify({ table: 'kiosk_production', branch_id }));
+	};
+	signal('berau');
+	await expect.poll(async () => (await socketHealth(page)).lastMessageAt).toBeGreaterThan(0);
+	await page.clock.runFor(350);
+	expect(requests).toEqual([]);
+	const before = (await socketHealth(page)).lastMessageAt;
+	signal('samarinda');
+	await expect.poll(async () => (await socketHealth(page)).lastMessageAt).toBeGreaterThan(before);
+	await page.clock.runFor(350);
+	await expect(page.getByRole('status', { name: '4 pesanan belum selesai' })).toBeVisible();
+	const inFlight = refreshBadge(page);
+	try {
+		await held.promise;
+		await page.evaluate(() => {
+			const detail = { branch: 'samarinda', reconnect: true };
+			window.dispatchEvent(new CustomEvent('realtime-connected', { detail }));
+			window.dispatchEvent(new CustomEvent('realtime-connected', { detail }));
+		});
+	} finally {
+		resume.resolve();
+	}
+	const intermediate = await inFlight;
+	await page.clock.runFor(60);
+	await expect.poll(() => requests.length).toBe(3);
+	expect(requests).toEqual(['1', '1', '1']);
+	expect(intermediate).toEqual({ count: 4, source: 'server' });
+	await expect(page.getByRole('status', { name: '6 pesanan belum selesai' })).toBeVisible();
 });

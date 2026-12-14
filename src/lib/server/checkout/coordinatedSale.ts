@@ -93,6 +93,7 @@ function parseSale(raw: unknown, source: 'device' | 'web'): SaleInput {
 }
 
 export interface CoordinatedSaleRecord {
+	projectionSequence?: number;
 	fingerprint: string;
 	orderNumber: number;
 	orderDate: string;
@@ -172,7 +173,8 @@ export async function recordCoordinatedSale(
 	now: number,
 	stockPolicyEpoch?: string,
 	alarmAt?: number,
-	source: 'device' | 'web' = 'device'
+	source: 'device' | 'web' = 'device',
+	prepared = false
 ) {
 	const input = parseSale(raw, source);
 	const key = `sale:request:${input.id}`;
@@ -234,7 +236,15 @@ export async function recordCoordinatedSale(
 		if (!Number.isSafeInteger(orderNumber))
 			throw new CheckoutDomainError(409, 'Nomor antrean melebihi batas aman');
 		await tx.put(counter, orderNumber);
+		const projectionSequence = await enqueueKioskProjection(
+			tx,
+			'sale-recorded',
+			key,
+			alarmAt,
+			source === 'device' && prepared ? { by: userId, at: new Date(now).toISOString() } : undefined
+		);
 		await tx.put(key, {
+			projectionSequence,
 			fingerprint,
 			userId,
 			request: input,
@@ -244,7 +254,6 @@ export async function recordCoordinatedSale(
 			inventoryMode,
 			stockPolicyEpoch
 		} satisfies Record);
-		await enqueueKioskProjection(tx, 'sale-recorded', key, alarmAt);
 		return { status: 'recorded', receipt, orderNumber } as const;
 	});
 }

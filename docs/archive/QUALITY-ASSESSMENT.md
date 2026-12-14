@@ -1,5 +1,7 @@
 # Penilaian Kualitas Proyek
 
+[Kembali ke indeks dokumentasi](../README.md) · [Panduan pengembang terkini](../../DEVELOPER-GUIDE.md)
+
 > **Dokumen historis (snapshot 2026-10-18).** Skor dan catatan di bawah, termasuk "sampai besok" dan
 > "state klien masih hanya E2E", tidak mencerminkan kondisi sekarang. Pekerjaan sesudahnya dicatat
 > di [QUALITY-EXECUTION.md](QUALITY-EXECUTION.md).

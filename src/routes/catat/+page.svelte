@@ -4,7 +4,9 @@
 	import DropdownSheet from '$lib/components/shared/DropdownSheet.svelte';
 	import NotifModal from '$lib/components/shared/NotifModal.svelte';
 	import { createCatatState } from '$lib/stores/catatState.svelte';
+	import { canUseOfflineCatat } from '$lib/services/offlineRecords';
 	import { formatRupiah } from '$lib/utils/currency';
+	import { formatWitaDateTime } from '$lib/utils/dateTime';
 	import History from '@lucide/svelte/icons/history';
 	import ArrowDownLeft from '@lucide/svelte/icons/arrow-down-left';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
@@ -13,21 +15,66 @@
 
 	const s = createCatatState();
 
-	onMount(async () => {
-		await s.init();
+	let offline = $state(false);
+	let mounted = $state(false);
+	let offlineAllowed = $state(false);
+	const localMode = $derived(offline || s.serviceDown);
+	const permitted = $derived(mounted && (!localMode || offlineAllowed));
+	onMount(() => {
+		const update = () => {
+			offline = !navigator.onLine;
+			offlineAllowed = canUseOfflineCatat();
+			mounted = true;
+		};
+		const onOnline = () => {
+			update();
+			void s.loadRecentTransactions();
+		};
+		const onSync = (event: Event) => {
+			const { synced } = (event as CustomEvent<{ synced: number }>).detail;
+			if (permitted) void s.loadRecentTransactions(synced === 0);
+		};
+		update();
+		void s.init();
+		const timer = setInterval(update, 5000);
+		window.addEventListener('online', onOnline);
+		window.addEventListener('offline', update);
+		window.addEventListener('storage', update);
+		window.addEventListener('pending-sync-result', onSync);
+		return () => {
+			clearInterval(timer);
+			window.removeEventListener('online', onOnline);
+			window.removeEventListener('offline', update);
+			window.removeEventListener('storage', update);
+			window.removeEventListener('pending-sync-result', onSync);
+		};
 	});
 
 	function formatWaktuTrx(isoStr: string): string {
-		if (!isoStr) return '--:--';
-		try {
-			const d = new Date(isoStr);
-			return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-		} catch {
-			return '--:--';
-		}
+		return Number.isFinite(Date.parse(isoStr))
+			? formatWitaDateTime(isoStr, { hour: '2-digit', minute: '2-digit' })
+			: '--:--';
 	}
 </script>
 
+{#if !permitted}
+	<main class="page-content p-6">
+		{#if mounted && !offline && s.serviceDown}
+			<h1 class="text-xl font-bold">Gagal memuat aktivitas terbaru</h1>
+			<p>Belum ada salinan Catat untuk sesi ini. Periksa koneksi lalu coba lagi.</p>
+			<button
+				type="button"
+				disabled={s.isLoadingRecent}
+				onclick={() => s.loadRecentTransactions()}
+				class="mt-3 rounded-full bg-white px-4 py-2 text-sm font-bold text-rose-700 ring-1 ring-rose-200"
+				>Muat ulang aktivitas</button
+			>
+		{:else}
+			<h1 class="text-xl font-bold">Catat belum tersedia offline</h1>
+			<p>Buka Catat saat online dengan akun dan cabang yang sama.</p>
+		{/if}
+	</main>
+{/if}
 <NotifModal
 	show={s.showNotifModal}
 	message={s.notifModalMsg}
@@ -35,7 +82,10 @@
 	onClose={s.closeNotifModal}
 />
 
-<div class="bg-canvas flex min-h-full w-full max-w-full flex-col overflow-x-hidden">
+<div
+	class="bg-canvas flex min-h-full w-full max-w-full flex-col overflow-x-hidden"
+	style:display={permitted ? undefined : 'none'}
+>
 	<PageHeader
 		title="Pencatatan Keuangan"
 		subtitle="Catat pemasukan atau pengeluaran operasional kios"
@@ -75,6 +125,11 @@
 	</PageHeader>
 
 	<main aria-label="Halaman catat pemasukan pengeluaran" class="page-content page-sheet-body">
+		{#if localMode}
+			<p class="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+				Mode lokal. Catatan menunggu sinkronisasi dan belum masuk laporan.
+			</p>
+		{/if}
 		<div class="mx-auto flex w-full max-w-5xl flex-1 flex-col">
 			<!-- 2-Column Responsive Grid on Tablet (1-col on Mobile) -->
 			<div class="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-start md:gap-6">
@@ -466,6 +521,11 @@
 														: 'Non-Tunai'}
 												</div>
 											</div>
+											{#if trx.localStatus}
+												<div class="text-[10px] font-bold text-amber-800">
+													{trx.localStatus === 'review' ? 'Perlu diperiksa' : 'Belum tersinkron'}
+												</div>
+											{/if}
 										</div>
 										<div
 											class="shrink-0 pl-2 text-xs font-extrabold {trx.tipe === 'in'

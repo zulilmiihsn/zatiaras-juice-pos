@@ -283,6 +283,11 @@
 				{/if}
 			</div>
 		{/if}
+		{#if s.productionWarning}
+			<p class="mb-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+				{s.productionWarning}
+			</p>
+		{/if}
 		{#if s.pendingStatusCount > 0 || s.pendingStatusCount < 0 || s.statusSyncMessage}
 			<section
 				class="mb-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
@@ -364,7 +369,7 @@
 					</div>
 					<div class="mt-1 max-w-xs text-xs text-slate-500">
 						{s.activeTab === 'pending'
-							? 'Pesanan baru dari Kasir akan muncul di sini.'
+							? 'Pesanan dari Kasir langsung masuk ke tab Diproses.'
 							: s.activeTab === 'processing'
 								? 'Pesanan yang sedang dibuat akan tampil di sini.'
 								: 'Pesanan yang ditandai selesai akan tampil di sini.'}
@@ -398,7 +403,14 @@
 									<span>{formatWaktu(card.waktu)} WITA</span>
 									<span aria-hidden="true">·</span>
 									<span>{card.items.reduce((n, i) => n + i.jumlah, 0)} gelas</span>
-									{#if card.unsynced}
+									{#if card.production}
+										<span class="rounded-full bg-amber-50 px-2 py-1 font-bold text-amber-900">
+											{card.production === 'device'
+												? 'Di HP ini · belum terkirim'
+												: 'Koordinator · menunggu D1'}
+										</span>
+									{/if}
+									{#if card.unsynced && card.production !== 'device'}
 										<span
 											class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800"
 										>
@@ -442,7 +454,7 @@
 									<Check class="h-4 w-4 stroke-[2.5]" />
 									{isSyncing(card) ? 'Menyimpan' : 'Selesai'}
 								</button>
-							{:else}
+							{:else if !card.production}
 								<button
 									type="button"
 									disabled={isSyncing(card)}
@@ -479,6 +491,14 @@
 					</article>
 				{/each}
 			</div>
+		{/if}
+		{#if s.productionBefore && s.isOnline}
+			<button
+				type="button"
+				class="mx-auto mt-4 block min-h-11 rounded-full bg-white px-5 font-bold text-pink-700"
+				disabled={s.loading}
+				onclick={() => s.loadEarlierProduction()}>Muat pesanan koordinator sebelumnya</button
+			>
 		{/if}
 		{#if s.hasMore}
 			<button

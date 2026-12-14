@@ -1,5 +1,7 @@
 # Konsistensi frontend
 
+[Kembali ke indeks dokumentasi](../README.md) · [Panduan pengembang terkini](../../DEVELOPER-GUIDE.md)
+
 > **Arsip historis.** Dokumen pelacakan lama; ratchet aktif dijaga di `src/tests/frontend-consistency-guard-tests.ts` dan `scripts/frontend-consistency.mjs`.
 
 Tanggal mulai: 21 Oktober 2026. Pemindaian baca-saja terhadap 91 file `.svelte`
@@ -12,7 +14,7 @@ yang lebih murah, dan dikunci oleh tes ratchet di CI supaya tidak kambuh.
 - Lihat angka dan lokasi sekarang: `node scripts/frontend-consistency.mjs --details`
   (tambah `--json` untuk keluaran mesin).
 - Angka dikunci oleh `pnpm test:frontend-consistency`
-  ([`src/tests/frontend-consistency-guard-tests.ts`](../src/tests/frontend-consistency-guard-tests.ts)).
+  ([`src/tests/frontend-consistency-guard-tests.ts`](../../src/tests/frontend-consistency-guard-tests.ts)).
   Tes gagal dalam dua arah: angka naik (pelanggaran baru) **dan** angka turun
   tetapi ceiling belum diturunkan. Jadi setiap kartu wajib menurunkan ceiling
   miliknya di commit yang sama dengan perbaikannya.

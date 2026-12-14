@@ -9,6 +9,7 @@ export type RealtimeTable =
 	| 'resep_produk'
 	| 'bahan_mutasi'
 	| 'hpp_settings'
+	| 'kiosk_production'
 	| 'buku_kas'
 	| 'transaksi_kasir'
 	| 'sesi_toko'

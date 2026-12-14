@@ -143,6 +143,8 @@ test('recent card shows five newest rows of today only', async ({ page }) => {
 	const cardBox = page.locator('div.soft-float-card', { hasText: 'Riwayat Catatan Kas' });
 	await expect(cardBox.getByText('Uji Baru 6000').first()).toBeVisible({ timeout: 15000 });
 	await expect(cardBox.getByText('Uji Baru 3000').first()).toBeVisible();
+	// The row and the Catat form both use WITA, even on a device set to WIB.
+	await expect(cardBox.getByText(/23[.:]50\s*·\s*Tunai/)).toBeVisible();
 	await expect(cardBox.getByText('Uji Baru 1000')).toHaveCount(0);
 	await expect(cardBox.getByText('Uji Kemarin Marker')).toHaveCount(0);
 	// The card previews four; the actual bounded consumer above must still return all five.
@@ -231,4 +233,100 @@ test('recent card has a legitimate empty state just after WITA midnight', async 
 	await expect(page.locator('#tanggal-input')).toHaveValue('2026-07-02');
 	await expect(page.getByText('Belum Ada Catatan Manual').first()).toBeVisible();
 	await expect(page.getByText('Gagal memuat aktivitas terbaru')).toHaveCount(0);
+});
+
+test('Catat keeps only a prepared shift on transient errors and never overrides denial', async ({
+	page
+}) => {
+	await page.clock.setFixedTime(new Date(BEFORE_WITA_MIDNIGHT));
+	await loginAsOwner(page);
+	let fault: number | 'aborted' | null = null;
+	const shiftId = 'owned-catat-temporary';
+	await page.route('**/api/sesi-toko?*', (route) => {
+		if (!new URL(route.request().url()).searchParams.has('control')) return route.continue();
+		if (fault === 'aborted') return route.abort('failed');
+		if (fault) return route.fulfill({ status: fault, json: { message: 'Uji status shift' } });
+		return route.fulfill({
+			json: {
+				source: 'kiosk',
+				pinRequired: false,
+				shift: {
+					state: 'open',
+					id: shiftId,
+					openingCash: 0,
+					salesSummary: { cashSales: 0, nonCashSales: 0, saleCount: 0, expectedCash: 0 }
+				}
+			}
+		});
+	});
+	// Don't let background retries remove the isolated local records before inspection.
+	const sent = new Map<string, string>();
+	await page.route('**/api/buku-kas', (route) => {
+		if (route.request().method() !== 'POST') return route.continue();
+		const { payload } = route.request().postDataJSON();
+		expect(payload.id_sesi_toko).toBe(shiftId);
+		expect(typeof payload.queued_catat_user_id).toBe('string');
+		expect(sent.get(payload.deskripsi) ?? payload.id).toBe(payload.id);
+		sent.set(payload.deskripsi, payload.id);
+		return route.fulfill({ status: 503, json: { message: 'Uji ulang sinkronisasi' } });
+	});
+	await page.goto('/catat');
+	await expect(page.locator('#catat-form')).toBeVisible();
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const shift = JSON.parse(localStorage.getItem('zatiaras_catat_shift_v1') ?? 'null');
+				const records = JSON.parse(
+					localStorage.getItem('zatiaras_offline_records_v1:catat') ?? 'null'
+				);
+				return (
+					shift?.id &&
+					records?.scope?.userId &&
+					shift.scope.userId === records.scope.userId &&
+					shift.id
+				);
+			})
+		)
+		.toBe(shiftId);
+	const dismiss = async () => {
+		await page.getByRole('button', { name: 'Mengerti' }).click();
+		// The outgoing dialog still owns focus until its transition has finished.
+		await expect(page.getByText('Mengerti', { exact: true })).toHaveCount(0);
+	};
+	const enter = async (name: string) => {
+		await page.locator('#nominal-input').fill('7500');
+		await page.locator('#nama-input').fill(name);
+		await expect(page.locator('#nominal-input')).toHaveValue(/7[.]?500/);
+		await expect(page.locator('#nama-input')).toHaveValue(name);
+		await page
+			.getByRole('button', { name: /Simpan Transaksi/ })
+			.filter({ visible: true })
+			.click();
+	};
+	for (const outage of [429, 503, 'aborted'] as const) {
+		fault = outage;
+		const name = 'Antrean uji ' + outage;
+		await enter(name);
+		await expect(page.getByText('Tersimpan di HP. Belum masuk laporan.')).toBeVisible();
+		await dismiss();
+		await expect(page.locator('#nama-input')).toHaveValue('');
+		await expect.poll(() => sent.has(name)).toBe(true);
+		await expect(page.getByText(name, { exact: true })).toBeVisible();
+	}
+	expect(new Set(sent.values()).size).toBe(3);
+	await expect(page.getByText('Belum tersinkron', { exact: true })).toHaveCount(3);
+	for (const status of [403, 503]) {
+		fault = status;
+		await enter('Jangan antre');
+		await expect(
+			page.getByText('Status shift belum terkonfirmasi.', { exact: false })
+		).toBeVisible();
+		await dismiss();
+		await expect(page.locator('#nama-input')).toHaveValue('Jangan antre');
+		await expect(page.getByText('Belum tersinkron', { exact: true })).toHaveCount(3);
+		await expect
+			.poll(() => page.evaluate(() => localStorage.getItem('zatiaras_catat_shift_v1')))
+			.toBeNull();
+	}
+	expect(sent.has('Jangan antre')).toBe(false);
 });

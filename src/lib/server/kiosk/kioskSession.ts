@@ -196,6 +196,7 @@ export async function submitKioskSale(
 		id: string;
 		shiftId: string;
 		expectedUserId?: string;
+		prepared?: boolean;
 		customerName?: string;
 		lines: Array<{
 			productId: string;

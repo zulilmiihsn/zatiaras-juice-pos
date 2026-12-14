@@ -1,4 +1,6 @@
 import { getD1Database, type BranchContext } from '../branchResolver';
+import { commitShiftCatat, type CatatCommand } from '../catatLedger';
+import { transitionOrderPreparation, OrderQueueError } from '../orderQueue/useCase';
 import { executeCheckout } from '../checkout/checkoutUseCase';
 import {
 	acknowledgeKioskProjection,
@@ -71,6 +73,10 @@ export async function projectKioskEvent(
 		if (!saved) throw new Error('Penutupan shift pusat tidak cocok');
 		return;
 	}
+	if (event.kind === 'catat-recorded') {
+		await commitShiftCatat(db, platform, branch, event.record as CatatCommand, true);
+		return;
+	}
 	if (event.kind === 'stock-policy-disabled') {
 		await projectKioskStockPolicy(db, branch, event.record as StockPolicyWrite);
 		return;
@@ -98,7 +104,9 @@ export async function projectKioskEvent(
 		kioskProjection: {
 			orderNumber: sale.orderNumber,
 			orderDate: sale.orderDate,
-			inventoryMode: sale.inventoryMode
+			inventoryMode: sale.inventoryMode,
+			expectedAmount: sale.receipt.total_amount,
+			expectedQty: sale.receipt.total_qty
 		},
 		session: { userId: sale.userId, username: sale.userId, role: 'kasir' },
 		rawBody: {
@@ -119,6 +127,20 @@ export async function projectKioskEvent(
 		result.data.nomor_harian !== sale.orderNumber
 	)
 		throw new Error('Total transaksi pusat tidak cocok');
+	if (event.prepared) {
+		try {
+			await transitionOrderPreparation(
+				db,
+				branch,
+				{ userId: event.prepared.by, role: 'kasir' },
+				{ idempotency_key: 'kiosk:' + sale.request.id, target: 'done', expected_revision: 0 },
+				platform
+			);
+		} catch (cause) {
+			// A newer, explicit D1 transition wins. Never overwrite a reopened order.
+			if (!(cause instanceof OrderQueueError && cause.status === 409)) throw cause;
+		}
+	}
 }
 
 export async function drainKioskProjection(
@@ -142,7 +164,7 @@ export async function drainKioskProjection(
 			continue;
 		}
 		await projectKioskEvent(platform, branch, event);
-		if (!(await acknowledgeKioskProjection(storage, event.sequence)))
+		if (!(await acknowledgeKioskProjection(storage, event.sequence, event.prepared)))
 			throw new Error('Konfirmasi sinkronisasi kios tidak berurutan');
 		if (
 			event.kind === 'catalog-updated' ||

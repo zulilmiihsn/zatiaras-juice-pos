@@ -1,5 +1,6 @@
 import { expect, test, type Route } from '@playwright/test';
-import { ownerUsernameForTest } from './helpers';
+import { csrfPost, loginAsOwner, ownerUsernameForTest } from './helpers';
+import { checkoutUatOrder, cleanupTransaction } from './antreanHelpers';
 
 test('compiled offline launch precaches cashier shells before visiting them', async ({
 	page,
@@ -25,7 +26,8 @@ test('compiled offline launch precaches cashier shells before visiting them', as
 		).flat();
 		return urls;
 	});
-	for (const path of ['/pos', '/pos/bayar', '/antrean', '/offline']) expect(shells).toContain(path);
+	for (const path of ['/pos', '/pos/bayar', '/antrean', '/offline', '/offline/struk'])
+		expect(shells).toContain(path);
 	expect(shells.some((path) => path.startsWith('/api/'))).toBe(false);
 	await page.close();
 	await context.setOffline(true);
@@ -127,6 +129,8 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	const attempts: string[] = [];
 	const saved = new Set<string>();
 	let disconnected = false;
+	let kioskGetStatus = 200;
+	let kioskPrice = 10_000;
 	let branch = 'samarinda';
 	let cashierId: string | undefined;
 	await context.route('**/api/veriflogin', async (route) => {
@@ -141,6 +145,7 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 		if (disconnected) return route.abort('internetdisconnected');
 		const request = route.request();
 		if (request.method() === 'GET') {
+			if (kioskGetStatus !== 200) return route.fulfill({ status: kioskGetStatus });
 			expect(cashierId).toBeTruthy();
 			const expiresAt = Date.now() + 3600000;
 			return route.fulfill({
@@ -158,7 +163,7 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 						{
 							id: 'juice',
 							nama: 'Jus Offline Uji',
-							harga: 10000,
+							harga: kioskPrice,
 							hargaJumbo: null,
 							tipe: 'minuman',
 							gambar: null,
@@ -170,10 +175,12 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 				}
 			});
 		}
-		const { expectedBranch, expectedUserId, sale } = request.postDataJSON();
+		const { expectedBranch, expectedUserId, sale, prepared } = request.postDataJSON();
 		expect(expectedBranch).toBe('samarinda');
 		expect(expectedUserId).toBe(cashierId);
 		expect(sale.shiftId).toBe('offline-cash-shift');
+		expect(prepared === true).toBe(sale.customerName === 'Uji Pembayaran Tunai');
+		expect(sale).not.toHaveProperty('prepared');
 		attempts.push(sale.id);
 		if (sale.customerName === 'Uji Perlu Diperiksa')
 			return route.fulfill({ status: 409, json: { message: 'Shift aktif sudah berubah.' } });
@@ -314,7 +321,7 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 		throw cause;
 	}
 	await expect(
-		reopened.getByText('Tunai & QRIS disimpan di HP, lalu dikirim saat online.')
+		reopened.getByText('Tunai & QRIS disimpan di HP, lalu dikirim saat server bisa dihubungi.')
 	).toBeVisible();
 	const posStatusStyle = await reopened
 		.getByRole('complementary', { name: 'Status kasir' })
@@ -329,7 +336,7 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 		await tab.getByRole('button', { name: /Buka keranjang pesanan/ }).click();
 		await tab.getByRole('button', { name: /Lanjut ke Pembayaran/ }).click();
 		await expect(tab.getByRole('button', { name: 'QRIS', exact: true })).toBeEnabled();
-		const title = tab.getByText('Tanpa koneksi', { exact: true });
+		const title = tab.getByText('Mode lokal', { exact: true });
 		await expect(title).toBeVisible();
 		const bayarStatusStyle = await tab
 			.getByRole('complementary', { name: 'Status koneksi pembayaran' })
@@ -391,6 +398,14 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	await finalTab.setViewportSize({ width: 390, height: 844 });
 	await finalTab.goto('/pos');
 	await expect(finalTab.getByText(/1 transaksi tersimpan di HP/)).toBeVisible();
+	await finalTab.getByRole('button', { name: 'Pesanan untuk diracik' }).click();
+	const production = finalTab.getByRole('dialog', { name: 'Pesanan untuk diracik' });
+	await expect(production).toContainText('Uji Pembayaran Tunai');
+	await expect(production).toContainText('Jus Offline Uji');
+	await expect(production.locator('article')).toHaveCount(1);
+	await production.getByRole('button', { name: 'Tandai selesai' }).click();
+	await expect(production).toContainText('Selesai di HP ini');
+	await production.getByRole('button', { name: 'Tutup', exact: true }).click();
 	await addDraft(finalTab);
 	await cash(finalTab, 'Uji Perlu Diperiksa');
 	await finalTab
@@ -431,4 +446,337 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	expect(attempts[0]).toBe(attempts[1]);
 	expect(attempts[2]).not.toBe(attempts[0]);
 	expect(saved.size).toBe(1);
+	// An HTTP outage is not the same as turning off the device's network.
+	kioskGetStatus = 503;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(page.getByText('Mode lokal', { exact: true })).toBeVisible();
+	for (const status of [429, 500, 503]) {
+		kioskGetStatus = status;
+		await page.goto('/pos');
+		expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+		await expect(page.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
+		await expect(page.getByText('Mode lokal', { exact: true })).toBeVisible();
+	}
+	await addDraft(page);
+	// The same shift refreshes its menu while the QRIS confirmation is open.
+	await page.getByRole('button', { name: /Buka keranjang pesanan/ }).click();
+	await page.getByRole('button', { name: /Lanjut ke Pembayaran/ }).click();
+	await page.getByLabel('Nama Pelanggan').fill('Uji Perubahan Harga');
+	await page.getByRole('button', { name: 'QRIS', exact: true }).click();
+	await page.getByRole('button', { name: 'Konfirmasi & Proses Transaksi' }).click();
+	const confirmQris = page.getByRole('button', { name: 'Sudah Diperiksa' });
+	await expect(confirmQris).toBeVisible();
+	kioskPrice = 15_000;
+	kioskGetStatus = 200;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	const changedPrice = page.getByText(/Harga .* berubah dari Rp10\.000 menjadi Rp15\.000/);
+	await expect(changedPrice).toBeVisible();
+	await expect(confirmQris).toHaveCount(0);
+	// An HTTP outage must not let a restored draft bypass the same check.
+	kioskGetStatus = 503;
+	await page.goto('/pos/bayar');
+	await expect(changedPrice).toBeVisible();
+	for (const name of ['Tunai', 'QRIS'])
+		await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+	expect(attempts).toHaveLength(3);
+	await page.getByRole('link', { name: 'Kembali ke Kasir' }).click();
+	await expect(page.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
+	// Restore the original menu for the existing draft without replacing or duplicating its item.
+	kioskPrice = 10_000;
+	kioskGetStatus = 200;
+	await page.goto('/pos');
+	await expect(page.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
+	kioskGetStatus = 503;
+	await page.goto('/pos');
+	await expect(page.getByText('Mode lokal', { exact: true })).toBeVisible();
+	await cash(page, 'Uji Pembayaran Tunai');
+	expect(attempts).toHaveLength(3);
+	// A transient response must not grant access to a device without a usable snapshot.
+	const snapshotKey = 'zatiaras_pos_snapshot_v1';
+	const snapshot = await page.evaluate((key) => {
+		const raw = localStorage.getItem(key);
+		localStorage.removeItem(key);
+		return raw;
+	}, snapshotKey);
+	if (!snapshot) throw new Error('Sesi kasir uji harus sudah tersimpan.');
+	await page.goto('/pos');
+	await expect(page.getByText('Kasir belum tersedia', { exact: true })).toBeVisible();
+	await expect(page.getByRole('main', { name: 'Kasir POS' })).toHaveCount(0);
+	await page.evaluate(
+		({ key, raw }) => {
+			const expired = JSON.parse(raw);
+			expired.session.expiresAt = 1;
+			localStorage.setItem(key, JSON.stringify(expired));
+		},
+		{ key: snapshotKey, raw: snapshot }
+	);
+	await page.goto('/pos');
+	await expect(page.getByText('Kasir belum tersedia', { exact: true })).toBeVisible();
+	await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), {
+		key: snapshotKey,
+		raw: snapshot
+	});
+	await page.goto('/pos');
+	await expect(page.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
+	// Explicit access denial received by an open POS invalidates that local fallback.
+	kioskGetStatus = 403;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(page.getByText('Kasir belum tersedia', { exact: true })).toBeVisible();
+	await expect(page.getByRole('main', { name: 'Kasir POS' })).toHaveCount(0);
+	await expect
+		.poll(() => page.evaluate((key) => localStorage.getItem(key), snapshotKey))
+		.toBeNull();
+	kioskGetStatus = 503;
+	await page.goto('/pos');
+	await expect(page.getByText('Kasir belum tersedia', { exact: true })).toBeVisible();
+});
+
+test('compiled caller updates the Antrean badge over WebSocket after checkout on another device', async ({
+	page,
+	browser
+}) => {
+	const cashier = await browser.newPage();
+	try {
+		await loginAsOwner(cashier, test.info().title + 'A');
+		let receivedSale = false;
+		page.on('websocket', (socket) => {
+			if (new URL(socket.url()).pathname !== '/api/realtime') return;
+			socket.on('framereceived', ({ payload }) => {
+				if (typeof payload !== 'string' || !payload.startsWith('{')) return;
+				if (['buku_kas', 'transaksi_kasir'].includes(JSON.parse(payload).table))
+					receivedSale = true;
+			});
+		});
+		const initial = page.waitForResponse((response) => {
+			const url = new URL(response.url());
+			return url.pathname === '/api/antrean' && url.searchParams.get('count_only') === '1';
+		});
+		await loginAsOwner(page);
+		const before = (await (await initial).json()).data.pending_count;
+		expect(Number.isSafeInteger(before)).toBe(true);
+		const badge = page.getByRole('navigation', { name: 'Navigasi utama' }).getByRole('status', {
+			name: /pesanan belum selesai/
+		});
+		if (before > 0) await expect(badge).toHaveText(String(before));
+		let navigated = false;
+		page.on('framenavigated', (frame) => {
+			if (frame === page.mainFrame()) navigated = true;
+		});
+		const order = await checkoutUatOrder(cashier, 'UAT realtime Antrean');
+		try {
+			await expect.poll(() => receivedSale).toBe(true);
+			await expect(badge).toHaveAccessibleName(`${before + 1} pesanan belum selesai`);
+			expect(navigated).toBe(false);
+		} finally {
+			await cleanupTransaction(cashier, order.transactionId);
+		}
+	} finally {
+		await cashier.close();
+	}
+});
+
+test('compiled offline launch keeps Catat and committed receipts without crossing accounts', async ({
+	page,
+	context
+}) => {
+	await loginAsOwner(page);
+	const order = await checkoutUatOrder(page, 'Struk offline uji');
+	const receiptCard = page.getByRole('button', {
+		name: new RegExp(`^Nomor pesanan ${order.orderLabel}(?: |$)`)
+	});
+	await page.goto('/pengaturan/riwayat');
+	await expect(receiptCard).toBeVisible();
+	await expect
+		.poll(() =>
+			page.evaluate(() => Boolean(localStorage.getItem('zatiaras_offline_records_v1:struk')))
+		)
+		.toBe(true);
+	const historyRoute = '**/api/pos/history?*';
+	for (const status of [429, 503]) {
+		await context.route(historyRoute, (route) =>
+			route.fulfill({ status, json: { message: 'Uji gangguan' } })
+		);
+		await page.goto('/pengaturan/riwayat');
+		expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+		await expect(page.getByText('Struk tersimpan di HP ini.', { exact: false })).toBeVisible();
+		await expect(receiptCard).toBeVisible();
+		await context.unroute(historyRoute);
+	}
+	await context.route(historyRoute, (route) =>
+		route.fulfill({ status: 403, json: { message: 'Uji akses ditolak' } })
+	);
+	await page.goto('/pengaturan/riwayat');
+	await expect(page.getByText('Gagal memuat data transaksi')).toBeVisible();
+	await expect(receiptCard).toHaveCount(0);
+	await expect
+		.poll(() => page.evaluate(() => localStorage.getItem('zatiaras_offline_records_v1:struk')))
+		.toBeNull();
+	await context.unroute(historyRoute);
+	await page.goto('/pengaturan/riwayat');
+	await expect(receiptCard).toBeVisible();
+	await page.goto('/catat');
+	await expect(page.locator('#catat-form')).toBeVisible();
+	await expect
+		.poll(() =>
+			page.evaluate(() => Boolean(localStorage.getItem('zatiaras_offline_records_v1:catat')))
+		)
+		.toBe(true);
+	await expect
+		.poll(() =>
+			page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state)
+		)
+		.toBe('activated');
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const records = JSON.parse(
+					localStorage.getItem('zatiaras_offline_records_v1:catat') ?? 'null'
+				);
+				const shift = JSON.parse(localStorage.getItem('zatiaras_catat_shift_v1') ?? 'null');
+				return Boolean(
+					shift?.id &&
+					shift.scope?.branch === 'samarinda' &&
+					shift.scope.userId === records?.scope?.userId &&
+					shift.scope.revision === records?.scope?.revision &&
+					shift.scope.role === records?.scope?.role
+				);
+			})
+		)
+		.toBe(true);
+	const name = 'Pengeluaran offline uji';
+	await context.setOffline(true);
+	await page.reload();
+	await expect(
+		page.getByText('Mode lokal. Catatan menunggu sinkronisasi dan belum masuk laporan.')
+	).toBeVisible();
+	await page.getByRole('button', { name: '- Pengeluaran' }).click();
+	await page.locator('#nominal-input').fill('7500');
+	await page.locator('#nama-input').fill(name);
+	await page
+		.getByRole('button', { name: /Simpan Transaksi/ })
+		.filter({ visible: true })
+		.click();
+	await expect(page.getByText('Tersimpan di HP. Belum masuk laporan.')).toBeVisible();
+	await page.reload();
+	await expect(page.getByText(name, { exact: true })).toBeVisible();
+	await expect(page.getByText('Belum tersinkron', { exact: true })).toBeVisible();
+	await page.goto('/pengaturan/riwayat');
+	await expect(page).toHaveURL(/\/offline\/struk$/);
+	await expect(page.getByText('Struk tersimpan di HP ini.', { exact: false })).toBeVisible();
+	await expect(receiptCard).toBeVisible();
+	await receiptCard.click();
+	await expect(page.getByRole('dialog', { name: 'Detail Transaksi' })).toBeVisible();
+	await expect(page.getByRole('dialog', { name: 'Detail Transaksi' })).toContainText(
+		order.customer
+	);
+	await page.reload();
+	await expect(page).toHaveURL(/\/offline\/struk$/);
+	await expect(receiptCard).toBeVisible();
+	await page.evaluate(() => localStorage.setItem('selectedBranch', 'berau'));
+	await page.reload();
+	await expect(page).toHaveURL(/\/offline\/struk$/);
+	await expect(
+		page.getByText('Belum ada salinan struk untuk sesi ini.', { exact: false })
+	).toBeVisible();
+	await expect(receiptCard).toHaveCount(0);
+	await page.goto('/catat');
+	await expect(page.locator('#catat-form')).not.toBeVisible();
+
+	await page.evaluate(() => localStorage.setItem('selectedBranch', 'samarinda'));
+	const synced = page.waitForResponse(
+		(response) =>
+			new URL(response.url()).pathname === '/api/buku-kas' &&
+			response.request().method() === 'POST' &&
+			response.ok()
+	);
+	await context.setOffline(false);
+	const response = await synced;
+	const { payload } = response.request().postDataJSON();
+	expect(payload).toMatchObject({ nominal: 7500, deskripsi: name, tipe: 'out' });
+	expect(typeof payload.queued_catat_user_id).toBe('string');
+	const replay = await csrfPost(page, '/api/buku-kas', { branch: 'samarinda', payload });
+	expect(replay.ok()).toBe(true);
+	expect((await replay.json()).duplicate).toBe(true);
+	await expect
+		.poll(async () => {
+			const result = await page.request.get(
+				`/api/buku-kas?sumber=catat&id=${encodeURIComponent(payload.id)}`
+			);
+			return result.ok() ? (await result.json()).length : -1;
+		})
+		.toBe(1);
+	const { token } = await (await page.request.get('/api/csrf')).json();
+	const wrongUser = await page.request.post('/api/buku-kas', {
+		headers: { 'X-CSRF-Token': token },
+		data: { branch: 'samarinda', payload: { ...payload, queued_catat_user_id: 'different-user' } }
+	});
+	expect(wrongUser.status()).toBe(403);
+	await expect((await wrongUser.json()).message).toContain('akun, cabang dan izin Catat yang sama');
+	const wrongShift = await csrfPost(page, '/api/buku-kas', {
+		branch: 'samarinda',
+		payload: { ...payload, id: 'owned-wrong-catat-shift', id_sesi_toko: 'closed-absent' }
+	});
+	expect(wrongShift.status()).toBe(409);
+	await cleanupTransaction(page, order.transactionId);
+});
+
+test('compiled offline launch offers a native receipt retry when entry modules abort', async ({
+	page
+}) => {
+	const entry = '**/_app/immutable/entry/*.js';
+	const blocked = page.waitForEvent('requestfailed', (request) =>
+		new URL(request.url()).pathname.startsWith('/_app/immutable/entry/')
+	);
+	await page.route(entry, (route) => route.abort('aborted'));
+	await page.goto('/offline/struk');
+	await blocked;
+	const retry = page.getByRole('link', { name: 'Muat ulang riwayat struk' });
+	await expect(retry).toBeVisible();
+	await expect(retry).toHaveAttribute('href', '/offline/struk');
+	await page.unroute(entry);
+	await retry.click();
+	await expect(
+		page.getByText('Belum ada salinan struk untuk sesi ini.', { exact: false })
+	).toBeVisible();
+	await expect(retry).toHaveCount(0);
+});
+
+test('compiled offline launch reopens saved receipts without a manual retry', async ({
+	page,
+	context
+}) => {
+	await loginAsOwner(page);
+	const order = await checkoutUatOrder(page, 'Struk buka ulang');
+	const cardName = new RegExp(`^Nomor pesanan ${order.orderLabel}(?: |$)`);
+	await page.goto('/pengaturan/riwayat');
+	await expect(page.getByRole('button', { name: cardName })).toBeVisible();
+	await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+	await context.setOffline(true);
+	const viewer = await context.newPage();
+	try {
+		const card = viewer.getByRole('button', { name: cardName });
+		// Every navigation must hydrate unaided, including a cold tab and repeated reloads.
+		for (let pass = 0; pass < 4; pass++) {
+			const response =
+				pass === 0 ? await viewer.goto('/pengaturan/riwayat') : await viewer.reload();
+			expect(response?.fromServiceWorker()).toBe(true);
+			await expect(viewer).toHaveURL(/\/offline\/struk$/);
+			await expect(card).toBeVisible();
+			await expect(viewer.getByRole('link', { name: 'Muat ulang riwayat struk' })).toHaveCount(0);
+		}
+		await card.click();
+		const details = viewer.getByRole('dialog', { name: 'Detail Transaksi' });
+		await expect(details).toContainText(order.customer);
+		await page.evaluate(() => localStorage.setItem('selectedBranch', 'berau'));
+		await expect(details).toHaveCount(0);
+		await expect(card).toHaveCount(0);
+		await expect(
+			viewer.getByText('Belum ada salinan struk untuk sesi ini.', { exact: false })
+		).toBeVisible();
+	} finally {
+		await viewer.close();
+		await page.evaluate(() => localStorage.setItem('selectedBranch', 'samarinda'));
+		await context.setOffline(false);
+		await cleanupTransaction(page, order.transactionId);
+	}
 });

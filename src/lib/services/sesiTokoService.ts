@@ -11,6 +11,19 @@ import { notifyKioskShiftChanged } from './kioskOfflineReadiness';
 
 const branch = () => selectedBranch.value || 'default';
 const ACTIVE_SESSION_TTL_MS = MS_PER_DAY;
+export const CATAT_SHIFT_KEY = 'zatiaras_catat_shift_v1';
+let localShiftEpoch = 0;
+export const shiftMutationEpoch = () => localShiftEpoch;
+
+// Expire the offline hint and invalidate older in-flight lookups on this device.
+function clearCatatShift() {
+	localShiftEpoch++;
+	try {
+		localStorage.removeItem(CATAT_SHIFT_KEY);
+	} catch {
+		// Queue admission also requires a current, authorized Catat snapshot.
+	}
+}
 
 interface CachedActiveSession {
 	session: TokoSession;
@@ -21,7 +34,7 @@ function activeSessionKey(storeBranch: string) {
 	return `active_store_session_${storeBranch}`;
 }
 
-function getCachedActiveSession(storeBranch: string): TokoSession | null {
+export function getCachedActiveSession(storeBranch: string): TokoSession | null {
 	if (typeof window === 'undefined') return null;
 	const key = activeSessionKey(storeBranch);
 	try {
@@ -56,11 +69,24 @@ function cacheActiveSession(storeBranch: string, session: TokoSession | null): v
 	);
 }
 
+type OnUnavailable = () => void;
+
+// Only network and temporary server failures are eligible for a scoped local fallback.
+async function requestShiftRead(url: string, onUnavailable?: OnUnavailable) {
+	const response = await fetch(url, { cache: 'no-store' }).catch((cause: unknown) => {
+		if (cause instanceof TypeError) onUnavailable?.();
+		throw cause;
+	});
+	if (response.status === 429 || response.status >= 500) onUnavailable?.();
+	return response;
+}
+
 // undefined means the server could not confirm the shift; null means it confirmed no shift.
 async function fetchActiveShift(
 	storeBranch: string,
 	epoch: number,
-	offlineFallback = false
+	offlineFallback = false,
+	onUnavailable?: OnUnavailable
 ): Promise<TokoSession | null | undefined> {
 	const fallback = () =>
 		offlineFallback && epoch === selectedBranch.contextEpoch
@@ -69,10 +95,12 @@ async function fetchActiveShift(
 	if (typeof navigator !== 'undefined' && !navigator.onLine) return fallback();
 	const qs = new URLSearchParams({ branch: storeBranch, is_active: 'true', limit: '1' });
 	try {
-		const res = await fetch(`/api/sesi-toko?${qs}`).catch((error: unknown) => {
-			if (error instanceof TypeError) return null;
-			throw error;
-		});
+		const res = await requestShiftRead(`/api/sesi-toko?${qs}`, onUnavailable).catch(
+			(error: unknown) => {
+				if (error instanceof TypeError) return null;
+				throw error;
+			}
+		);
 		if (!res) return fallback();
 		if (!res.ok) return undefined;
 		const rows: TokoSession[] = await res.json();
@@ -85,8 +113,8 @@ async function fetchActiveShift(
 	}
 }
 
-export function readActiveShift() {
-	return fetchActiveShift(branch(), selectedBranch.contextEpoch);
+export function readActiveShift(onUnavailable?: OnUnavailable) {
+	return fetchActiveShift(branch(), selectedBranch.contextEpoch, false, onUnavailable);
 }
 
 export async function getSesiAktif(): Promise<TokoSession | null> {
@@ -120,9 +148,9 @@ export function coordinatedCashSummary(shift: KioskShiftControl['shift']) {
 	return {
 		modalAwal: shift.state === 'open' ? shift.openingCash : 0,
 		totalPenjualan: (sales?.cashSales ?? 0) + (sales?.nonCashSales ?? 0),
-		pemasukanTunai: sales?.cashSales ?? 0,
+		pemasukanTunai: (sales?.cashSales ?? 0) + (sales?.manualCashIn ?? 0),
 		pemasukanNonTunai: sales?.nonCashSales ?? 0,
-		pengeluaranTunai: 0,
+		pengeluaranTunai: sales?.manualCashOut ?? 0,
 		uangKasir: sales?.expectedCash ?? 0
 	};
 }
@@ -133,10 +161,12 @@ function shiftControlUrl() {
 	return `/api/sesi-toko?${query}`;
 }
 
-export async function readOwnerShiftControl(): Promise<StoreShiftControl | undefined> {
+export async function readOwnerShiftControl(
+	onUnavailable?: OnUnavailable
+): Promise<StoreShiftControl | undefined> {
 	const epoch = selectedBranch.contextEpoch;
 	try {
-		const response = await fetch(shiftControlUrl(), { cache: 'no-store' });
+		const response = await requestShiftRead(shiftControlUrl(), onUnavailable);
 		if (!response.ok) return undefined;
 		const control = (await response.json()) as StoreShiftControl;
 		if (epoch !== selectedBranch.contextEpoch) return undefined;
@@ -147,10 +177,12 @@ export async function readOwnerShiftControl(): Promise<StoreShiftControl | undef
 	}
 }
 
-export async function readCashierShiftControl(): Promise<StoreShiftControl | undefined> {
+export async function readCashierShiftControl(
+	onUnavailable?: OnUnavailable
+): Promise<StoreShiftControl | undefined> {
 	const epoch = selectedBranch.contextEpoch;
 	try {
-		const response = await fetch('/api/pos/kiosk?shift=1', { cache: 'no-store' });
+		const response = await requestShiftRead('/api/pos/kiosk?shift=1', onUnavailable);
 		if (epoch !== selectedBranch.contextEpoch) return undefined;
 		if (response.status === 401) return { source: 'd1' };
 		if (!response.ok) return undefined;
@@ -187,6 +219,7 @@ export async function changeOwnerShift(
 		response,
 		action === 'open' ? 'Gagal membuka toko' : 'Gagal menutup toko'
 	);
+	clearCatatShift();
 	notifyKioskShiftChanged();
 }
 
@@ -210,6 +243,7 @@ export async function changeCashierShift(
 		response,
 		action === 'open' ? 'Gagal membuka toko' : 'Gagal menutup toko'
 	);
+	clearCatatShift();
 	notifyKioskShiftChanged();
 }
 
@@ -243,6 +277,7 @@ export async function bukaToko(openingCash: number, openingTime: string): Promis
 		})
 	});
 	await assertShiftResponse(response, 'Gagal membuka toko');
+	clearCatatShift();
 	if (epoch === selectedBranch.contextEpoch) await getSesiAktif();
 }
 
@@ -258,5 +293,6 @@ export async function tutupToko(sesiId: string, closingTime: string): Promise<vo
 		})
 	});
 	await assertShiftResponse(response, 'Gagal menutup toko');
+	clearCatatShift();
 	cacheActiveSession(storeBranch, null);
 }

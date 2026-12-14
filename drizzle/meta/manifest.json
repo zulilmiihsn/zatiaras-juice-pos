@@ -56,5 +56,7 @@
 	"0054_kiosk_stock_policy_projection.sql": "9ae48ea48f19ee52bd3873f86d60fc8a2448879c3c52704c5c284057cf1f8e28",
 	"0055_kiosk_stock_reconciliation_projection.sql": "314c1af53f1a6dc21d78e3ff54a39c267fae9cd18de528514997cd7822c9fdc7",
 	"0056_pos_impor_supabase.sql": "d4dcc45b9ed9c167adce2e18f4d85f820cb9f4bcf550e2e4ff603d030997fb9c",
-	"0057_kiosk_catalog_projection.sql": "79cd22f8dcebebb419b586efdf893d5baea580e27ff431630201f1f63b0eb554"
+	"0057_kiosk_catalog_projection.sql": "79cd22f8dcebebb419b586efdf893d5baea580e27ff431630201f1f63b0eb554",
+	"0058_kiosk_product_photo.sql": "3f79b5b15ea9305b9f4aaf6d897d621fc789c4dcdd8b974e389c5908ea0cada7",
+	"0059_antrean_laporan_indexes.sql": "14c4fa697f38a5854e0f3644d16b46c192dd4db9d8a44f854997408acb3f6b36"
 }

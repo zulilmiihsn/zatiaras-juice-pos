@@ -40,7 +40,7 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	const standaloneRoutes = ['/login', '/offline', '/unauthorized'];
+	const standaloneRoutes = ['/login', '/offline', '/offline/struk', '/unauthorized'];
 	const posOwnsAuth = (path: string) => path === '/pos' || path === '/pos/bayar';
 	const layoutSt = createLayoutState(
 		() => !standaloneRoutes.includes(page.url.pathname) && isStaffRole(userRole.value)
@@ -74,7 +74,7 @@
 
 	// Turunan, bukan state yang disinkronkan lewat $effect: render SSR sudah benar sejak awal,
 	// jadi halaman tanpa nav tidak sempat tampil bergeser selebar sidebar sebelum hidrasi.
-	const noNavRoutes = ['/login', '/unauthorized', '/pos/bayar', '/offline'];
+	const noNavRoutes = [...standaloneRoutes, '/pos/bayar'];
 	const showNav = $derived(
 		!(
 			noNavRoutes.includes(page.url.pathname) ||
@@ -178,7 +178,7 @@
 		if (request && (request.identity !== identity || request.path !== path)) {
 			untrack(() => finishPinRequest(false));
 		}
-		if (identity && !['/login', '/offline', '/unauthorized'].includes(path)) {
+		if (identity && !standaloneRoutes.includes(path)) {
 			untrack(() => void refreshPinAccess());
 		}
 	});
@@ -266,8 +266,7 @@
 	});
 
 	const notificationsEnabled = $derived(
-		isStaffRole(userRole.value) &&
-			!['/login', '/offline', '/unauthorized'].includes(page.url.pathname)
+		isStaffRole(userRole.value) && !standaloneRoutes.includes(page.url.pathname)
 	);
 	$effect(() => {
 		if (!browser || !notificationsEnabled) return;

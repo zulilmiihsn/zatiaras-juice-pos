@@ -114,7 +114,103 @@ export function isNormalizedPendingTransaction(value: unknown): value is Pending
 	);
 }
 
+/** Only the original cashier may replay a note. Owner review is for terminal conflicts only. */
+export function pendingForOperator(
+	rows: PendingTransaction[],
+	user: Record<string, unknown> | undefined
+): PendingTransaction[] {
+	return rows.flatMap((row) => {
+		if (row.sumber !== 'catat' && typeof row.queued_catat_user_id !== 'string') return [row];
+		if (!user || row.branch !== user.branch || (user.role !== 'kasir' && user.role !== 'pemilik'))
+			return [];
+		if (typeof row.queued_catat_user_id !== 'string') return [row];
+		if (row.queued_catat_user_id === user.id) return [row];
+		if (
+			user.role === 'pemilik' &&
+			row.sumber === 'catat' &&
+			row.failure_kind === 'conflict' &&
+			row.status === 'failed'
+		)
+			return [{ ...row, requires_owner_review: true }];
+		return [];
+	});
+}
+
+export function hasPendingCatat(rows: PendingTransaction[], branch: string, shiftId: string) {
+	return rows.some(
+		(row) => row.branch === branch && row.sumber === 'catat' && row.id_sesi_toko === shiftId
+	);
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+	return value && typeof value === 'object' && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: {};
+}
+
+export function pendingSummary(item: PendingTransaction) {
+	if (item.sumber === 'catat') {
+		return {
+			code: typeof item.deskripsi === 'string' ? item.deskripsi : 'Catatan kas',
+			total: typeof item.nominal === 'number' ? item.nominal : null,
+			payment: typeof item.metode_bayar === 'string' ? item.metode_bayar : 'tidak diketahui',
+			createdAt: typeof item.waktu === 'string' ? item.waktu : item.created_at,
+			direction: item.tipe === 'out' ? 'Pengeluaran' : 'Pemasukan'
+		};
+	}
+	const summary = asRecord(item.summary);
+	const request = asRecord(item.request);
+	return {
+		code:
+			typeof summary.transaction_code === 'string'
+				? summary.transaction_code
+				: String(request.idempotency_key || item.queue_id).slice(0, 24),
+		total: Number(summary.total_amount ?? request.cash_received ?? 0),
+		payment: typeof request.metode_bayar === 'string' ? request.metode_bayar : 'tidak diketahui',
+		createdAt: typeof summary.created_at === 'string' ? summary.created_at : item.created_at,
+		direction: 'Total'
+	};
+}
+
+/** Queue transport fields may change; the financial intent for one ID must not. */
+export function samePendingCatat(a: PendingTransaction, b: PendingTransaction) {
+	return [
+		'id',
+		'branch',
+		'queued_catat_user_id',
+		'id_sesi_toko',
+		'waktu',
+		'tipe',
+		'jenis',
+		'nominal',
+		'deskripsi',
+		'metode_bayar',
+		'nama_pelanggan',
+		'transaction_id'
+	].every((key) => (a[key] ?? null) === (b[key] ?? null));
+}
+
+export function retryableByOperator(
+	item: PendingTransaction,
+	user: Record<string, unknown> | undefined
+) {
+	if (item.sumber !== 'catat') return true;
+	if (!user || (user.role !== 'kasir' && user.role !== 'pemilik')) return false;
+	return (
+		user.branch === item.branch &&
+		(typeof item.queued_catat_user_id !== 'string' || item.queued_catat_user_id === user.id) &&
+		item.failure_kind !== 'conflict' &&
+		!item.requires_owner_review
+	);
+}
+
 export function getPendingDedupeKey(item: PendingTransaction): string | null {
+	if (
+		item.sumber === 'catat' &&
+		typeof item.queued_catat_user_id === 'string' &&
+		typeof item.id === 'string'
+	)
+		return `catat:${item.branch}:${item.queued_catat_user_id}:${item.id}`;
 	if (item.type !== 'pos_transaction' || !item.request || typeof item.request !== 'object') {
 		return null;
 	}
@@ -142,6 +238,13 @@ export function nextPendingSyncAt(
 	return times.length ? Math.min(...times) : null;
 }
 
+/** Retriable backoff is still waiting for sync, not a request for cashier intervention. */
+export function pendingNeedsAttention(item: PendingTransaction): boolean {
+	return Boolean(
+		item.requires_owner_review || item.failure_kind === 'auth' || item.failure_kind === 'conflict'
+	);
+}
+
 export function isPendingReady(item: PendingTransaction, now = Date.now()): boolean {
 	if (item.failure_kind === 'auth' || item.failure_kind === 'conflict') return false;
 	return pendingRetryAt(item) <= now;
@@ -162,6 +265,7 @@ export function selectSyncablePendings(
 		if (item.requires_owner_review) return false;
 		const itemBranch = typeof item.branch === 'string' ? item.branch.trim().toLowerCase() : '';
 		if (itemBranch && itemBranch !== activeBranch) return false;
+		if (item.sumber === 'catat' && item.failure_kind === 'conflict') return false;
 		if (options.queueIds?.has(item.queue_id)) return true;
 		if (item.failure_kind === 'auth' || item.failure_kind === 'conflict') return false;
 		return Boolean(options.force) || isPendingReady(item);

@@ -2,6 +2,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import LowStockAlertBanner from '$lib/components/shared/LowStockAlertBanner.svelte';
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
+	import ProductionPanel from '$lib/components/antrean/ProductionPanel.svelte';
 	import ProductGrid from '$lib/components/pos/ProductGrid.svelte';
 	import CustomItemModal from '$lib/components/pos/CustomItemModal.svelte';
 	import CartPreview from '$lib/components/pos/CartPreview.svelte';
@@ -75,6 +76,7 @@
 						/>
 					</div>
 
+					{#if s.kiosk}<ProductionPanel session={s.kiosk} />{/if}
 					<!-- Button Toggle Tampilan Grid / List -->
 					<button
 						type="button"
@@ -201,7 +203,7 @@
 					{:else}
 						<Clock3 class="size-4 text-pink-600" aria-hidden="true" />
 					{/if}
-					<span>{s.kioskOffline ? 'Tanpa koneksi' : 'Status kasir'}</span>
+					<span>{s.kioskOffline ? 'Mode lokal' : 'Status kasir'}</span>
 					{#if statusCount > 1}
 						<span
 							class="flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-black text-white {statusNeedsAttention
@@ -228,9 +230,9 @@
 							floating
 							icon={WifiOff}
 							tone={s.canQueueKiosk ? 'neutral' : 'attention'}
-							title="Tanpa koneksi"
+							title="Mode lokal"
 							description={s.canQueueKiosk
-								? 'Tunai & QRIS disimpan di HP, lalu dikirim saat online.'
+								? 'Tunai & QRIS disimpan di HP, lalu dikirim saat server bisa dihubungi.'
 								: 'Sambungkan internet untuk menyiapkan pembayaran.'}
 							onDismiss={() => (statusMinimized = true)}
 						/>
@@ -240,7 +242,7 @@
 							floating
 							icon={Clock3}
 							title={`${s.kioskQueue.pending} transaksi tersimpan di HP`}
-							description="Otomatis terkirim saat online. Belum masuk laporan."
+							description="Otomatis terkirim saat server bisa dihubungi. Belum masuk laporan."
 							onDismiss={!s.kioskOffline ? () => (statusMinimized = true) : undefined}
 						/>
 					{/if}

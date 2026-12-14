@@ -9,6 +9,8 @@ export type KioskPosSession = NonNullable<Awaited<ReturnType<typeof readKioskSes
 
 const key = Symbol('kiosk-pos-session');
 
+export const KIOSK_PAYMENT_UNCERTAIN = 'kiosk-payment-uncertain';
+
 export type KioskReviewEntry = {
 	id: string;
 	customerName: string;
@@ -59,9 +61,20 @@ export function kioskDisplayCatalog(rows: KioskPosSession['products']) {
 	return { products, categories: [...categories.values()], addOns: [...addOns.values()] };
 }
 
+export function isKioskTemporaryStatus(status: number) {
+	return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
+export class KioskServiceUnavailable extends Error {
+	constructor() {
+		super('Server kasir sementara tidak dapat dihubungi.');
+	}
+}
+
 export function isKioskTransportError(cause: unknown) {
 	return (
 		cause instanceof TypeError ||
+		cause instanceof KioskServiceUnavailable ||
 		(cause instanceof DOMException &&
 			(cause.name === 'TimeoutError' || cause.name === 'AbortError'))
 	);
@@ -79,7 +92,12 @@ export async function fetchKioskPos(): Promise<KioskPosSession | null> {
 		signal: AbortSignal.timeout(8000)
 	});
 	if (response.status === 401) return null;
-	if (response.status === 409) throw new KioskSessionExpired();
+	if (response.status === 403 || response.status === 409) throw new KioskSessionExpired();
+	if (isKioskTemporaryStatus(response.status)) throw new KioskServiceUnavailable();
 	if (!response.ok) throw new Error('Status kasir sementara tidak dapat diperiksa.');
-	return (await response.json()) as KioskPosSession;
+	const session = (await response.json()) as KioskPosSession;
+	if (!session?.shiftStatus) throw new Error('Respons status kasir tidak valid.');
+	// The coordinator can report an outage with a successful HTTP response.
+	if (session.shiftStatus.state === 'unknown') throw new KioskServiceUnavailable();
+	return session;
 }

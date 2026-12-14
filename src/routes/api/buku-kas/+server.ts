@@ -33,6 +33,7 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 
 	const idSesiToko = url.searchParams.get('id_sesi_toko');
 	const sumber = url.searchParams.get('sumber');
+	let offlineCatat = false;
 
 	// Laci shift berjalan selalu terbaca kasir; shift lain mengikuti kunci halaman catat.
 	// Query pos (grafik omzet mingguan dashboard) cukup dengan beranda atau catat terbuka.
@@ -50,7 +51,8 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 				await requirePageAccessForBranch(platform, branch, session, 'beranda');
 			}
 		} else {
-			await requirePageAccessForBranch(platform, branch, session, 'catat');
+			const access = await requirePageAccessForBranch(platform, branch, session, 'catat');
+			offlineCatat = sumber === 'catat' && access.offlineSummary;
 		}
 	}
 
@@ -80,7 +82,12 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 			cursor,
 			cursorPagination
 		);
-		return json(result.isPage ? result.page : result.rows);
+		return json(result.isPage ? result.page : result.rows, {
+			headers: {
+				'Cache-Control': 'private, no-store',
+				...(offlineCatat ? { 'X-Zpos-Offline-User': encodeURIComponent(session.userId) } : {})
+			}
+		});
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}
@@ -112,12 +119,31 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 	if (body.branch !== undefined && body.branch !== branch)
 		throw apiKitError(403, 'Branch tidak sesuai session', 'BRANCH_FORBIDDEN');
 
-	await requirePageAccessForBranch(platform, branch, session, 'catat');
-
-	const rows = payloadRows(ledgerWriteRows(body.payload, branch), branch);
+	const access = await requirePageAccessForBranch(platform, branch, session, 'catat');
+	const rawRows = ledgerWriteRows(body.payload, branch);
+	if (
+		rawRows.some(
+			(row) => 'expected_catat_user_id' in row && row.expected_catat_user_id !== session.userId
+		)
+	)
+		apiKitError(403, 'Akun Catat berubah. Muat ulang sebelum menyimpan.');
+	const scoped = rawRows.some((row) => 'queued_catat_user_id' in row);
+	if (
+		scoped &&
+		(!access.offlineSummary ||
+			rawRows.length !== 1 ||
+			rawRows[0].queued_catat_user_id !== session.userId ||
+			rawRows[0].sumber !== 'catat' ||
+			typeof rawRows[0].id !== 'string' ||
+			!rawRows[0].id.trim() ||
+			typeof rawRows[0].id_sesi_toko !== 'string' ||
+			!rawRows[0].id_sesi_toko.trim())
+	)
+		apiKitError(403, 'Catatan offline harus dikirim dari akun, cabang dan izin Catat yang sama.');
+	const rows = payloadRows(rawRows, branch);
 
 	try {
-		return json(await insertBukuKasRowsForBranch(platform, branch, session, rows));
+		return json(await insertBukuKasRowsForBranch(platform, branch, session, rows, scoped));
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}

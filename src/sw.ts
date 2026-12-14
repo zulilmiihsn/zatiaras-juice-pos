@@ -53,8 +53,11 @@ registerRoute(
 		try {
 			return await fetch(request);
 		} catch {
+			const path = url.pathname.replace(/\/$/, '') || '/';
+			if (path === '/pengaturan/riwayat' || path === '/pengaturan/kasir/riwayat')
+				return Response.redirect(new URL('/offline/struk', url.origin).href);
 			const fallback = new URL('/offline', url.origin);
-			const view = offlineSummaryPageForPath(url.pathname);
+			const view = offlineSummaryPageForPath(path);
 			if (view) fallback.searchParams.set('view', view);
 			return Response.redirect(fallback.href);
 		}

@@ -1,3 +1,5 @@
+import { productionRequest } from './kioskProduction';
+import { publishBranchEvent } from '../realtimePublisher';
 import { KIOSK_MAX_LINES, KIOSK_MAX_QUANTITY, KIOSK_MAX_ADD_ONS } from '$lib/utils/kioskSaleInput';
 import {
 	closeCoordinatedShift,
@@ -12,6 +14,7 @@ import { CheckoutDomainError, normalizePaymentMethod } from '../checkout/utils';
 import {
 	KIOSK_CATALOG_KEY,
 	readKioskCatalog,
+	publicKioskProduct,
 	publishKioskCatalog,
 	refreshKioskCatalogIfDue
 } from './kioskCatalog';
@@ -42,6 +45,7 @@ import { isPemilikRole } from '$lib/utils/roles';
 import { manageKioskStockPolicy, OWNER_KIOSK_STOCK_POLICY } from './kioskStockPolicy';
 import { OWNER_KIOSK_STOCK_RECONCILIATION } from './kioskStockReconciliationClient';
 import { OWNER_KIOSK_PURCHASE, recordKioskPurchase } from './kioskPurchase';
+import { handleKioskCatat, KIOSK_CATAT } from './kioskCatat';
 import { OWNER_KIOSK_CATALOG, handleOwnerKioskCatalogRequest } from './kioskCatalogCommand';
 import { handleKioskWebOrder, KIOSK_WEB_ORDER } from './kioskWebOrder';
 import {
@@ -62,6 +66,13 @@ export class RealtimeDurableObject extends RealtimeHub {
 	) {
 		super(state, env);
 	}
+	private acceptsPilot(branch: ReturnType<typeof branchContext>) {
+		return (
+			kioskPilotEnvironment(this.env, branch) &&
+			(this.env.BRANCH_ACCOUNT_MODE !== 'backend' || this.env.BRANCH_ACCOUNT_IDENTITY === branch)
+		);
+	}
+
 	private projectionAlarmAt(now: number) {
 		return this.env.BRANCH_ACCOUNT_MODE === 'backend' ? now + 5000 : undefined;
 	}
@@ -223,13 +234,11 @@ export class RealtimeDurableObject extends RealtimeHub {
 			);
 			return Response.json({ ok: true, ...result }, { headers: { 'cache-control': 'no-store' } });
 		}
+		if (url.pathname === '/production')
+			return productionRequest(this.state.storage, this.env, body);
 		if (url.pathname === '/projection/status') {
 			const branch = branchContext(normalizeBranch(body.branch));
-			if (
-				!kioskPilotEnvironment(this.env, branch) ||
-				(this.env.BRANCH_ACCOUNT_MODE === 'backend' && this.env.BRANCH_ACCOUNT_IDENTITY !== branch)
-			)
-				return Response.json({ ok: false }, { status: 404 });
+			if (!this.acceptsPilot(branch)) return Response.json({ ok: false }, { status: 404 });
 			const status = await this.state.storage.transaction(readKioskProjectionStatus);
 			return Response.json(status, { headers: { 'cache-control': 'no-store' } });
 		}
@@ -240,11 +249,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 		}
 		if (url.pathname === KIOSK_WEB_ORDER) {
 			const branch = branchContext(normalizeBranch(body.branch));
-			if (
-				!kioskPilotEnvironment(this.env, branch) ||
-				(this.env.BRANCH_ACCOUNT_MODE === 'backend' && this.env.BRANCH_ACCOUNT_IDENTITY !== branch)
-			)
-				return new Response(null, { status: 404 });
+			if (!this.acceptsPilot(branch)) return new Response(null, { status: 404 });
 			try {
 				const now = Date.now();
 				return Response.json(
@@ -293,6 +298,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 			});
 		}
 		if (
+			url.pathname === KIOSK_CATAT ||
 			url.pathname === OWNER_ARCHIVE_JOB ||
 			url.pathname === OWNER_KIOSK_STOCK_POLICY ||
 			url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION ||
@@ -300,14 +306,19 @@ export class RealtimeDurableObject extends RealtimeHub {
 			url.pathname === OWNER_KIOSK_CATALOG
 		) {
 			const branch = branchContext(normalizeBranch(body.branch));
-			if (
-				!kioskPilotEnvironment(this.env, branch) ||
-				(this.env.BRANCH_ACCOUNT_MODE === 'backend' && this.env.BRANCH_ACCOUNT_IDENTITY !== branch)
-			)
-				return new Response(null, { status: 404 });
+			if (!this.acceptsPilot(branch)) return new Response(null, { status: 404 });
 
-			// The branch-scoped owner route constructs this input; no browser credentials reach the binding.
+			// Branch-scoped routes supply the validated actor; no browser credentials reach the binding.
 			const input = body.input;
+			if (url.pathname === KIOSK_CATAT)
+				return handleKioskCatat(
+					this.state.storage,
+					getD1Database(this.env, branch),
+					branch,
+					input,
+					this.projectionAlarmAt(Date.now()),
+					() => this.drainProjection(branch)
+				);
 			if (url.pathname === OWNER_ARCHIVE_JOB) {
 				if (
 					typeof input?.id !== 'string' ||
@@ -460,11 +471,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 		const ownerShift = /^\/owner\/shift-(status|open|close|pin-reset)$/.exec(url.pathname);
 		if (ownerShift) {
 			const branch = branchContext(normalizeBranch(body.branch));
-			if (
-				!kioskPilotEnvironment(this.env, branch) ||
-				(this.env.BRANCH_ACCOUNT_MODE === 'backend' && this.env.BRANCH_ACCOUNT_IDENTITY !== branch)
-			)
-				return new Response(null, { status: 404 });
+			if (!this.acceptsPilot(branch)) return new Response(null, { status: 404 });
 			if (ownerShift[1] === 'status') {
 				const details = await this.state.storage.transaction(async (tx) => ({
 					shift: await readCoordinatedShift(tx),
@@ -601,9 +608,13 @@ export class RealtimeDurableObject extends RealtimeHub {
 							},
 							now,
 							isPosCatalogSnapshot(snapshot) ? snapshot.stock_policy?.epoch_token : undefined,
-							this.projectionAlarmAt(now)
+							this.projectionAlarmAt(now),
+							'device',
+							body.prepared === true
 						))
 					};
+					if (result.status === 'recorded')
+						await publishBranchEvent(this.env, branch, 'kiosk_production', 'insert', {}, 500);
 				} catch (error) {
 					if (!(error instanceof CheckoutDomainError)) throw error;
 					result = { ok: true, status: 'rejected', message: error.message };
@@ -659,20 +670,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 							products?.length && isPosCatalogSnapshot(snapshot)
 								? Date.parse(snapshot.expires_at)
 								: null,
-						products:
-							products?.map(
-								({ id, nama, harga, hargaJumbo, tipe, gambar, deskripsi, category, addOns }) => ({
-									id,
-									nama,
-									harga,
-									hargaJumbo,
-									tipe,
-									gambar,
-									deskripsi,
-									category: category && { id: category.id, nama: category.nama },
-									addOns: addOns.map(({ id, nama, harga }) => ({ id, nama, harga }))
-								})
-							) ?? []
+						products: products?.map(publicKioskProduct) ?? []
 					};
 				}
 				break;

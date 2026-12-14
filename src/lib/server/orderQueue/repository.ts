@@ -100,6 +100,32 @@ export async function countPendingOrders(db: D1Database, branch: BranchId): Prom
 	return Number(row?.n ?? 0);
 }
 
+// One D1 statement keeps the queue total and the overlap test on the same snapshot.
+// Only the bounded coordinator page is joined, by the branch/idempotency unique index.
+export async function countPendingWithProduction(
+	db: D1Database,
+	branch: BranchId,
+	orders: Array<{ key: string; completed: string | null }>
+): Promise<number> {
+	const row = await db
+		.prepare(
+			`SELECT (SELECT COUNT(*) FROM buku_kas
+					 WHERE cabang_id = ? AND sumber = 'pos' AND preparation_state = 'pending')
+			 + COALESCE(SUM(CASE
+				WHEN b.id IS NULL AND json_extract(j.value, '$.completed') IS NULL THEN 1
+				WHEN b.preparation_state = 'pending' AND b.preparation_started_at IS NOT NULL
+					AND b.preparation_revision = 0 AND json_extract(j.value, '$.completed') IS NOT NULL THEN -1
+				ELSE 0 END), 0) AS n
+			 FROM json_each(?) j LEFT JOIN buku_kas b
+			 ON b.cabang_id = ? AND b.idempotency_key = json_extract(j.value, '$.key') AND b.sumber = 'pos'`
+		)
+		.bind(branch, JSON.stringify(orders.map(({ key, completed }) => ({ key, completed }))), branch)
+		.first<{ n: number }>();
+	if (!row || !Number.isSafeInteger(row.n) || row.n < 0)
+		throw new Error('Jumlah Antrean tidak valid');
+	return row.n;
+}
+
 export async function countOrdersByState(
 	db: D1Database,
 	branch: BranchId
@@ -107,14 +133,15 @@ export async function countOrdersByState(
 	const row = await db
 		.prepare(
 			`SELECT
-			 COUNT(CASE WHEN preparation_state = 'pending' AND preparation_started_at IS NULL THEN 1 END) AS pending,
-			 COUNT(CASE WHEN preparation_state = 'pending' AND preparation_started_at IS NOT NULL THEN 1 END) AS processing,
-			 COUNT(CASE WHEN preparation_state = 'done' THEN 1 END) AS done
+			 COUNT(CASE WHEN preparation_started_at IS NULL THEN 1 END) AS pending,
+			 COUNT(preparation_started_at) AS processing,
+			 (SELECT COUNT(*) FROM buku_kas
+			  WHERE cabang_id = ? AND sumber = 'pos' AND preparation_state = 'done'
+			  AND preparation_completed_at >= ?) AS done
 			 FROM buku_kas
-			 WHERE cabang_id = ? AND sumber = 'pos'
-			 AND (preparation_state = 'pending' OR (preparation_state = 'done' AND preparation_completed_at >= ?))`
+			 WHERE cabang_id = ? AND sumber = 'pos' AND preparation_state = 'pending'`
 		)
-		.bind(branch, doneWindowCutoff())
+		.bind(branch, doneWindowCutoff(), branch)
 		.first<OrderQueueCounts>();
 	return {
 		pending: Number(row?.pending ?? 0),

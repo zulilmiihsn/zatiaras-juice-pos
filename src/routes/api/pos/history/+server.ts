@@ -41,7 +41,12 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 			cursor,
 			pagination === 'cursor' || cursor !== null
 		);
-		return json(result.isPage ? result.page : result.rows);
+		return json(result.isPage ? result.page : result.rows, {
+			headers: {
+				'Cache-Control': 'private, no-store',
+				'X-Zpos-Offline-User': encodeURIComponent(session.userId)
+			}
+		});
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}

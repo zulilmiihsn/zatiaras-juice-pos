@@ -1,12 +1,21 @@
-# ADR 0002: Realtime Tetap Best-Effort Publish-After-Commit
+# ADR 0002 · Realtime setelah commit dan antrean yang tahan gangguan
 
-Tanggal: 2026-09-23. Status: diterima (spike, tanpa perubahan kode).
+Keputusan diterima pada 23 September 2026. [Indeks keputusan](../README.md)
+
+## Cakupan keputusan
+
+Keputusan ini berlaku untuk sinyal muat ulang WebSocket setelah commit D1.
+[Koordinator kios](0005-operasional-multi-perangkat.md) menyimpan penjualan
+bersama entri proyeksi dalam transaksi yang sama. Entri proyeksi, intent audit,
+dan event kedatangan Antrean mempunyai kebutuhan penyimpanan masing-masing.
+Kegagalan sinyal hanya memengaruhi kesegaran tampilan. Jika status meragukan,
+muat ulang data dan periksa urutan konfirmasi di [panduan kasir](../PANDUAN-KASIR.md).
 
 ## Konteks
 
-`publishBranchEvent` dipanggil setelah commit D1. Bila Durable Object down,
-event hilang tetapi commit tetap sah. Opsi: transactional outbox (tulis baris
-event dalam batch yang sama + relay terpisah).
+`publishBranchEvent` dipanggil setelah commit D1. Bila layanan siaran tidak tersedia,
+sinyal dapat hilang dan commit tetap sah. Opsi yang dipertimbangkan adalah menulis baris
+event dalam batch yang sama dan menambah relay terpisah.
 
 ## Hasil spike
 
@@ -28,12 +37,14 @@ kontrak dedup per `(cabang_id, table, id)` sebelum implementasi.
 
 Intent audit checkout ditulis ke `audit_log_outbox` dalam batch D1 yang sama dengan
 transaksi, stok, dan event Antrean. Replay idempoten tidak membuat intent kedua.
-Outbox yang tidak tersedia menggagalkan checkout (503), bukan menghasilkan penjualan
-tanpa audit.
+Jika batch proyeksi gagal, D1 tidak mencatat sebagian penjualan. Penjualan yang
+sudah diterima koordinator tetap berada di jurnal dan menunggu sinkronisasi.
 
-Pengiriman audit adalah tugas drain terjadwal di Worker realtime (`auditDrain.ts`,
-cron tiap menit; retensi teknis 90 hari hanya pada cron harian). Sink dan hapus sumber
-berada dalam satu batch; sumber rusak, terlalu besar, atau terlalu tua masuk karantina.
+Pada backend cabang, [alarm pemeliharaan](../../src/lib/server/branchMaintenanceAlarm.ts)
+menjalankan pemroses audit tiap jam serta retensi harian dengan batas 03.00 UTC.
+Cron tiap menit berasal dari konfigurasi satu akun terdahulu. Pemindahan ke tujuan
+audit dan penghapusan sumber berjalan dalam satu batch. Entri rusak, terlalu besar,
+atau terlalu tua masuk karantina.
 Gangguan sink sesudah commit tidak menghapus intent dan tidak menuntut pembayaran ulang.
 Default anggaran 40 statement SQL per tick; `AUDIT_MAINTENANCE_QUERY_BUDGET` (1–900)
 hanya dinaikkan setelah volume disetujui.
@@ -43,4 +54,7 @@ hanya dalam batas waktu dan dibatalkan sesudahnya.
 
 ## Pengecualian spesifik: notifikasi kedatangan Antrean
 
-Notifikasi pesanan baru mempunyai kebutuhan replay dan Web Push saat aplikasi tertutup yang tidak dipenuhi invalidasi realtime umum. [ADR 0004](0004-antrean-notifications.md) menambahkan event/delivery khusus pada checkout; tidak memigrasikan fanout katalog, stok, atau laporan ke outbox umum. Kegagalan publish/relay/provider setelah commit tetap tidak membatalkan transaksi.
+[ADR 0004](0004-antrean-notifications.md) memisahkan feed kedatangan dengan cursor
+dari invalidasi katalog, stok, dan laporan. Pengiriman Web Push latar belakang
+dinonaktifkan dalam mode backend lintas akun. Kegagalan pemberitahuan sesudah
+commit tidak membatalkan penjualan.

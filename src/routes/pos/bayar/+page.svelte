@@ -69,17 +69,19 @@
 			</p>
 		</div>
 
-		<!-- Hero Total Card Floating on Wave -->
-		<div
-			class="relative z-10 mx-auto max-w-sm rounded-full border border-white/40 bg-white/25 px-6 py-2.5 text-center text-white shadow-sm backdrop-blur-xl sm:max-w-md md:max-w-lg md:py-3.5"
-		>
-			<span class="text-[11px] font-bold tracking-wider text-white/90 uppercase md:text-xs"
-				>Total Pembayaran</span
+		{#if !s.kioskCartIssue && !s.pendingKiosk}
+			<!-- Hero Total Card Floating on Wave -->
+			<div
+				class="relative z-10 mx-auto max-w-sm rounded-full border border-white/40 bg-white/25 px-6 py-2.5 text-center text-white shadow-sm backdrop-blur-xl sm:max-w-md md:max-w-lg md:py-3.5"
 			>
-			<div class="text-2xl font-black tracking-tight drop-shadow-xs sm:text-3xl md:text-4xl">
-				Rp {formatRupiah(s.totalHarga)}
+				<span class="text-[11px] font-bold tracking-wider text-white/90 uppercase md:text-xs"
+					>Total Pembayaran</span
+				>
+				<div class="text-2xl font-black tracking-tight drop-shadow-xs sm:text-3xl md:text-4xl">
+					Rp {formatRupiah(s.totalHarga)}
+				</div>
 			</div>
-		</div>
+		{/if}
 	</div>
 
 	<div
@@ -107,6 +109,22 @@
 						: s.pendingKioskOffline
 							? 'Simpan pembayaran yang sama'
 							: 'Ulangi pembayaran yang sama'}</button
+				>
+			</PosStatusCard>
+		{:else if s.kioskCartIssue}
+			<PosStatusCard
+				icon={TriangleAlert}
+				tone="attention"
+				title="Periksa ulang pesanan"
+				description={s.kioskCartIssue}
+			>
+				<p class="mt-1 text-xs leading-5">
+					Hapus item yang bermasalah dari keranjang, lalu pilih ulang sebelum menerima pembayaran.
+					Jika sudah dibayar, jangan tagih ulang.
+				</p>
+				<a
+					class="mt-2 inline-flex min-h-10 items-center rounded-lg border border-amber-300 bg-white px-3 text-sm font-semibold"
+					href="/pos">Kembali ke Kasir</a
 				>
 			</PosStatusCard>
 		{:else if s.cart.length === 0}
@@ -283,7 +301,7 @@
 			</div>
 		{/if}
 	</div>
-	{#if s.isOffline && !s.pendingKiosk && s.cart.length > 0}
+	{#if s.isOffline && !s.pendingKiosk && !s.kioskCartIssue && s.cart.length > 0}
 		<aside
 			aria-label="Status koneksi pembayaran"
 			class="z-fab pointer-events-none fixed inset-x-0 bottom-4 mx-auto flex w-full max-w-md justify-center px-4"
@@ -302,7 +320,7 @@
 						class="size-4 {s.kiosk && !s.canQueueKiosk ? 'text-amber-700' : 'text-pink-600'}"
 						aria-hidden="true"
 					/>
-					<span>Tanpa koneksi</span>
+					<span>{s.kiosk ? 'Mode lokal' : 'Tanpa koneksi'}</span>
 				</button>
 			{:else}
 				<div class="pointer-events-auto w-full">
@@ -310,10 +328,10 @@
 						floating
 						icon={WifiOff}
 						tone={s.kiosk && !s.canQueueKiosk ? 'attention' : 'neutral'}
-						title="Tanpa koneksi"
+						title={s.kiosk ? 'Mode lokal' : 'Tanpa koneksi'}
 						description={s.kiosk && !s.canQueueKiosk
 							? 'Sambungkan internet untuk menyiapkan pembayaran.'
-							: 'Tunai & QRIS disimpan di HP, otomatis dikirim saat online.'}
+							: 'Tunai & QRIS disimpan di HP, otomatis dikirim saat server bisa dihubungi.'}
 						onDismiss={() => (offlineBannerMinimized = true)}
 					/>
 				</div>

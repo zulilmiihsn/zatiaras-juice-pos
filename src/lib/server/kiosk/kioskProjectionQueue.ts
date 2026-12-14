@@ -10,6 +10,7 @@ export interface ProjectionTransaction extends Partial<
 type Kind =
 	| 'shift-opened'
 	| 'sale-recorded'
+	| 'catat-recorded'
 	| 'shift-closed'
 	| 'stock-policy-disabled'
 	| 'stock-reconciled'
@@ -72,17 +73,24 @@ export async function enqueueKioskProjection(
 	tx: ProjectionTransaction,
 	kind: Kind,
 	recordKey: string,
-	alarmAt?: number
+	alarmAt?: number,
+	prepared?: KioskProjectionEvent['prepared']
 ) {
 	const sequence = ((await tx.get<number>('projection:tail')) ?? 0) + 1;
 	if (!Number.isSafeInteger(sequence)) throw new Error('Antrean sinkronisasi melebihi batas aman');
-	await tx.put(`projection:event:${sequence}`, { sequence, kind, recordKey });
+	await tx.put(`projection:event:${sequence}`, {
+		sequence,
+		kind,
+		recordKey,
+		...(prepared ? { prepared } : {})
+	});
 	await tx.put('projection:tail', sequence);
 	if (alarmAt !== undefined) await armKioskProjection(tx, alarmAt);
 	return sequence;
 }
 
 export interface KioskProjectionEvent {
+	prepared?: { by: string; at: string };
 	sequence: number;
 	kind: Kind;
 	record: unknown;
@@ -92,13 +100,21 @@ export async function peekKioskProjection(storage: Storage): Promise<KioskProjec
 	return storage.transaction(async (tx) => {
 		const sequence = ((await tx.get<number>('projection:ack')) ?? 0) + 1;
 		if (sequence > ((await tx.get<number>('projection:tail')) ?? 0)) return null;
-		const event = await tx.get<{ sequence: number; kind: Kind; recordKey: string }>(
-			`projection:event:${sequence}`
-		);
+		const event = await tx.get<{
+			sequence: number;
+			kind: Kind;
+			recordKey: string;
+			prepared?: KioskProjectionEvent['prepared'];
+		}>(`projection:event:${sequence}`);
 		if (!event) throw new Error('Urutan antrean sinkronisasi tidak lengkap');
 		const record = await tx.get(event.recordKey);
 		if (!record) throw new Error('Data antrean sinkronisasi tidak ditemukan');
-		return { sequence, kind: event.kind, record };
+		return {
+			sequence,
+			kind: event.kind,
+			record,
+			...(event.prepared ? { prepared: event.prepared } : {})
+		};
 	});
 }
 
@@ -116,6 +132,15 @@ export async function acknowledgeKioskProjectionTransaction(
 	return true;
 }
 
-export async function acknowledgeKioskProjection(storage: Storage, sequence: number) {
-	return storage.transaction((tx) => acknowledgeKioskProjectionTransaction(tx, sequence));
+export async function acknowledgeKioskProjection(
+	storage: Storage,
+	sequence: number,
+	prepared?: KioskProjectionEvent['prepared']
+) {
+	return storage.transaction(async (tx) => {
+		// A barista may finish during the D1 request. Replay the same sale before advancing the cursor.
+		const live = await tx.get<KioskProjectionEvent>('projection:event:' + sequence);
+		if (live?.prepared && !prepared) return false;
+		return acknowledgeKioskProjectionTransaction(tx, sequence);
+	});
 }

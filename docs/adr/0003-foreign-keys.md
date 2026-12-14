@@ -1,13 +1,22 @@
-# ADR 0003: Tanpa Migrasi Foreign Key — Guard Aplikasi + Preflight Data
+# ADR 0003 · Foreign key bertahap dan pemeriksaan integritas
 
-Tanggal: 2026-09-23. Status: diterima; koreksi fakta runtime 2026-10-09, keputusan menunda migrasi tetap.
+Keputusan awal pada 23 September 2026 ditinjau kembali pada 9 Oktober 2026.
+[Indeks keputusan](../README.md)
 
-## Konteks
+## Status skema
+
+Repo sudah memuat [0045](../../drizzle/0045_transaksi_kasir_fk_buku_kas.sql) dan
+[0046](../../drizzle/0046_bahan_mutasi_fk_bahan.sql) untuk dua relasi yang awalnya
+ditunda. Keduanya memakai pasangan cabang dan ID untuk mencegah relasi lintas cabang.
+Periksa `d1_migrations` dan skema tiap D1 untuk memastikan penerapan aktual. Gunakan
+[runbook §3](../OPERATOR-RUNBOOK.md) untuk pemeriksaan dan penanganan kegagalan.
+
+## Konteks saat keputusan awal
 
 Relasi legacy (`transaksi_kasir.buku_kas_id`, `bahan_mutasi.bahan_id`) tanpa
 foreign key mengandalkan service. Opsi: migrasi FK/unique/check bertahap.
 
-## Keputusan
+## Keputusan awal sebelum 0045 dan 0046
 
 Tunda penambahan constraint FK pada relasi legacy sampai preflight/approval migrasi tersedia. Alasan:
 
@@ -27,7 +36,7 @@ Tunda penambahan constraint FK pada relasi legacy sampai preflight/approval migr
   [runbook §3.1](../OPERATOR-RUNBOOK.md).
 - Unique index yang sudah ada (idempotency, summary harian) dipertahankan.
 
-## Pembaruan: Fase 1 dan Fase 2
+## Perubahan yang menggantikan penundaan awal
 
 **Fase 1 (migrasi 0045): `transaksi_kasir` → `buku_kas`.** FK komposit `(cabang_id, buku_kas_id)`
 tanpa cascade. Kode aplikasi tidak perlu berubah: checkout, arsip, void, kulakan, dan rekonsiliasi

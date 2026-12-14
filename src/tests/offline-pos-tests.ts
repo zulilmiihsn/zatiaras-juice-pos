@@ -1,9 +1,17 @@
+import { kioskItemNames, kioskLocalCards, coordinatorCard } from '../lib/utils/productionOrders';
+import { mergeQueueWithLocal } from '../lib/utils/orderQueueLocal';
 import assert from 'node:assert/strict';
 import {
 	buildPendingTransactionExport,
 	classifySyncFailure,
 	getPendingDedupeKey,
 	getRetryDelayMs,
+	hasPendingCatat,
+	pendingForOperator,
+	pendingNeedsAttention,
+	pendingSummary,
+	retryableByOperator,
+	samePendingCatat,
 	isPendingReady,
 	normalizePendingTransaction,
 	selectSyncablePendings
@@ -35,6 +43,11 @@ import {
 	readKioskOfflineSession,
 	rememberKioskOfflineSession
 } from '../lib/auth/kioskOfflineSession';
+import {
+	captureOfflineRecords,
+	readOfflineRecords,
+	clearOfflineRecords
+} from '../lib/services/offlineRecords';
 
 class MemoryStorage {
 	private values = new Map<string, string>();
@@ -143,6 +156,45 @@ assert.equal(
 		assert.equal(readOfflineSummary('laporan', { ...scope, userId: 'other-user' }), null);
 		assert.equal(readOfflineSummary('laporan', scope, now + 30 * 60_000), null);
 
+		for (const kind of ['catat', 'struk'] as const) {
+			const localCopy = captureOfflineRecords<{ id: string }>(kind);
+			localCopy.observe(new Response('{}'));
+			localCopy.store([{ id: 'owned-row' }]);
+			assert.equal(readOfflineRecords(kind), null);
+			const authorized = captureOfflineRecords<{ id: string }>(kind);
+			authorized.observe(new Response('{}', { headers: { 'X-Zpos-Offline-User': scope.userId } }));
+			authorized.store([{ id: 'owned-row' }]);
+			assert.deepEqual(readOfflineRecords(kind)?.rows, [{ id: 'owned-row' }]);
+			assert.equal(readOfflineRecords(kind, now + 30 * 60_000), null);
+			summaryDevice.setItem('selectedBranch', 'berau');
+			assert.equal(readOfflineRecords(kind), null);
+			summaryDevice.setItem('selectedBranch', 'samarinda');
+			const late = captureOfflineRecords<{ id: string }>(kind);
+			const lateUnobserved = captureOfflineRecords<{ id: string }>(kind);
+			const grant = new Response('{}', { headers: { 'X-Zpos-Offline-User': scope.userId } });
+			late.observe(grant);
+			captureOfflineRecords(kind).observe(new Response('{}', { status: 403 }));
+			late.store([{ id: 'authorized-before-denial' }]);
+			lateUnobserved.observe(grant);
+			lateUnobserved.store([{ id: 'arrived-after-denial' }]);
+			assert.equal(readOfflineRecords(kind), null);
+			const newGrant = captureOfflineRecords<{ id: string }>(kind);
+			newGrant.observe(grant);
+			newGrant.store([{ id: 'fresh-authorization' }]);
+			captureOfflineRecords(kind).observe(new Response('{}', { status: 503 }));
+			assert.deepEqual(readOfflineRecords(kind)?.rows, [{ id: 'fresh-authorization' }]);
+		}
+		const baseCatat = { id: 'stable-id', sumber: 'catat', queued_catat_user_id: scope.userId };
+		const catatKey = getPendingDedupeKey(
+			normalizePendingTransaction(baseCatat, { now, branch: 'samarinda' })
+		);
+		assert.ok(catatKey);
+		assert.notEqual(
+			catatKey,
+			getPendingDedupeKey(normalizePendingTransaction(baseCatat, { now, branch: 'berau' }))
+		);
+		clearOfflineRecords();
+
 		const localSale: KioskPendingSale = {
 			sale: {
 				id: 'local-test',
@@ -168,6 +220,65 @@ assert.equal(
 				qrisConfirmed: true
 			}
 		};
+		const deviceSale = { ...localSale, itemNames: kioskItemNames(localSale.sale, kiosk.products) };
+		const cards = kioskLocalCards([
+			deviceSale,
+			localQrisSale,
+			{ ...localSale, review: 'Konflik' },
+			{ ...localQrisSale, sale: { ...localQrisSale.sale, qrisConfirmed: false } }
+		]);
+		assert.equal(cards.length, 2);
+		assert.equal(cards[0].items[0].nama, 'Jus Uji (Reguler)');
+		assert.equal(cards[0].nomor_harian, null);
+		assert.equal(cards[0].idempotency_key, 'kiosk:local-test');
+		const coordinator = coordinatorCard({
+			key: cards[0].idempotency_key,
+			sequence: 2,
+			number: 7,
+			customer: 'Uji',
+			time: cards[0].waktu,
+			completed: null,
+			items: cards[0].items
+		});
+		const merged = mergeQueueWithLocal([], [], [], scope.branch, scope.userId, [
+			coordinator,
+			cards[0]
+		]);
+		assert.equal(merged.length, 1);
+		assert.equal(merged[0].nomor_harian, 7);
+		// The checkout insert can reach subscribers just before the completion update.
+		const prepared = {
+			...coordinator,
+			preparation_state: 'done' as const,
+			preparation_completed_at: cards[0].waktu
+		};
+		const official = {
+			...coordinator,
+			buku_kas_id: 'ledger',
+			transaction_id: 'official',
+			metode_bayar: 'tunai',
+			nominal: 10000,
+			jumlah: 2,
+			tanggal_nomor: null,
+			preparation_completed_by: null,
+			items: []
+		};
+		const during = mergeQueueWithLocal([official], [], [], scope.branch, scope.userId, [
+			prepared,
+			cards[0]
+		]);
+		assert.equal(during.length, 1);
+		assert.equal(during[0].transaction_id, 'official');
+		assert.equal(during[0].preparation_state, 'done');
+		const reopened = mergeQueueWithLocal(
+			[{ ...official, preparation_revision: 2 }],
+			[],
+			[],
+			scope.branch,
+			scope.userId,
+			[prepared]
+		);
+		assert.equal(reopened[0].preparation_state, 'processing');
 		assert.deepEqual(
 			summarizePendingSales(
 				[
@@ -363,6 +474,64 @@ assert.deepEqual(
 	receiptSample,
 	'Pending transaction must preserve committed receipt'
 );
+
+{
+	const note = normalizePendingTransaction({
+		queue_id: 'catat-review',
+		branch: 'samarinda',
+		sumber: 'catat',
+		id: 'cash-out',
+		id_sesi_toko: 'shift-a',
+		queued_catat_user_id: 'kasir-a',
+		tipe: 'out',
+		nominal: 7500,
+		metode_bayar: 'tunai',
+		waktu: '2026-10-05T00:00:00.000Z',
+		deskripsi: 'Belanja es'
+	});
+	const cashier = { id: 'kasir-a', branch: note.branch, role: 'kasir' };
+	const owner = { id: 'owner', branch: note.branch, role: 'pemilik' };
+	assert.deepEqual(pendingSummary(note), {
+		code: 'Belanja es',
+		total: 7500,
+		payment: 'tunai',
+		createdAt: note.waktu,
+		direction: 'Pengeluaran'
+	});
+	assert.equal(samePendingCatat(note, { ...note, attempt_count: 2 }), true);
+	assert.equal(samePendingCatat(note, { ...note, nominal: 7200 }), false);
+	assert.equal(samePendingCatat(note, { ...note, id_sesi_toko: 'other' }), false);
+	assert.equal(hasPendingCatat([note], note.branch, 'shift-a'), true);
+	assert.equal(hasPendingCatat([note], note.branch, 'shift-b'), false);
+	assert.equal(hasPendingCatat([note], 'berau', 'shift-a'), false);
+	assert.deepEqual(pendingForOperator([note], cashier), [note]);
+	assert.deepEqual(pendingForOperator([note], owner), []);
+	assert.deepEqual(pendingForOperator([note], undefined), []);
+	assert.equal(retryableByOperator(note, cashier), true);
+	assert.equal(retryableByOperator(note, owner), false);
+	const conflict = normalizePendingTransaction({
+		...note,
+		status: 'failed',
+		failure_kind: 'conflict'
+	});
+	assert.equal(pendingForOperator([conflict], owner)[0].requires_owner_review, true);
+	assert.deepEqual(pendingForOperator([conflict], { ...cashier, id: 'kasir-b' }), []);
+	assert.deepEqual(pendingForOperator([conflict], { ...owner, branch: 'berau' }), []);
+	assert.equal(retryableByOperator(conflict, cashier), false);
+	assert.equal(pendingNeedsAttention(conflict), true);
+	assert.equal(pendingNeedsAttention({ ...conflict, failure_kind: 'auth' }), true);
+	for (const kind of ['network', 'rate_limit', 'server'] as const) {
+		assert.equal(pendingNeedsAttention({ ...conflict, failure_kind: kind }), false);
+	}
+	assert.deepEqual(
+		selectSyncablePendings([conflict], {
+			activeBranch: note.branch,
+			queueIds: new Set([note.queue_id]),
+			force: true
+		}),
+		[]
+	);
+}
 
 // Kontrak klien checkout POS (utils/posCheckout).
 {

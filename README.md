@@ -1,85 +1,99 @@
 # ZatiarasPOS
 
-Aplikasi point of sale internal Zatiaras untuk kasir dan pemilik di tiga cabang
-(Samarinda, Balikpapan, Berau). Berjalan sebagai PWA di
-Cloudflare Pages dan tetap bisa mencatat penjualan tunai maupun QRIS saat offline.
+Aplikasi kasir internal untuk Zatiaras di Samarinda, Balikpapan, dan Berau. Kasir dan
+pemilik membuka satu alamat PWA. Gateway mengarahkan setiap sesi ke backend cabang
+yang dipilih. Setiap cabang memiliki koordinator kasir dan database D1 sendiri.
 
-Jika API checkout melaporkan kuota harian D1 habis, penjualan dapat masuk antrean perangkat meski internet tersambung. Pastikan sesi toko dan harga masih valid. Pesan **tersimpan lokal** berarti belum masuk laporan pusat. Jangan hapus data browser; buka kembali aplikasi di perangkat dan cabang yang sama agar antrean bisa disinkronkan setelah D1 pulih.
+**Sedang menjaga kasir?** Jika layar menampilkan **Tersimpan di HP, belum masuk laporan**,
+biarkan data browser tetap utuh. Buka aplikasi di HP yang sama saat online dengan akun
+dan cabang semula. Jika muncul **Periksa pembayaran**, ulangi permintaan yang sama.
+Jangan membuat transaksi pengganti atau menagih pelanggan dua kali.
 
-Pada pembukaan pertama dengan internet, service worker mengunduh tampilan POS, pembayaran, dan antrean tanpa harus mengunjungi halaman tersebut satu per satu. Tunggu pemasangan selesai, login, buka shift dan muat katalog cabang sebelum bekerja offline. Ikon aplikasi membuka kasir jika beranda tidak dapat dijangkau. Laporan dan pengaturan tetap memerlukan server; cache tampilan tidak menggantikan sesi, harga bertanda tangan, atau data transaksi.
+## Mulai dari sini
 
-## Fitur
+- [Panduan kasir dan pemilik](docs/PANDUAN-KASIR.md) menjelaskan persiapan shift,
+  pembayaran, pesanan web, gangguan koneksi, dan pemeriksaan sebelum tutup toko.
+- [Arsitektur](docs/ARSITEKTUR.md) menjelaskan pembagian data, waktu transaksi,
+  antrean HP, dan cara jurnal cabang masuk ke D1.
+- [Panduan pengembang](DEVELOPER-GUIDE.md) memetakan modul, kontrak API, dan pengujian.
+- [Runbook operator](docs/OPERATOR-RUNBOOK.md) memuat backup, migrasi, rilis, dan pemulihan.
+- [Indeks dokumentasi](docs/README.md) mencakup keputusan arsitektur dan arsip historis.
+- [Panduan agen](AGENTS.md) memuat aturan perubahan dan verifikasi kode.
 
-- **POS**: tunai dan non-tunai, porsi biasa/jumbo, tambahan, gula/es/catatan, item
-  kustom (khusus pemilik), struk browser dan ESC/POS.
-- **Sesi toko**: buka/tutup toko dengan modal awal dan ringkasan laci per shift.
-- **Antrean pesanan**: satu transaksi satu kartu (Masuk/Diproses/Selesai), nomor
-  pesanan harian `001`–`999+` per cabang per tanggal WITA, notifikasi pesanan baru
-  di perangkat lain (banner, suara, Web Push). Checkout kasir langsung masuk
-  **Diproses**; tab **Masuk** disisakan untuk sumber pesanan lain.
-- **Katalog**: produk, kategori, tambahan, bahan, resep, HPP, kulakan bahan.
-- **Stok**: mutasi bahan/produk, rekonsiliasi fisik, monitoring stok opsional per cabang.
-- **Keuangan**: buku kas manual, riwayat, dashboard, laporan harian/rentang berbasis
-  WITA, pajak (PPh Final UMKM dan pajak daerah), ekspor PDF.
-- **Arsip**: memindahkan transaksi lama ke R2 dengan ringkasan harian agar laporan tetap sama.
-- **Asisten AI**: analisis laporan dan pencatatan lewat OpenRouter (hanya model gratis).
-- **Keamanan**: peran `kasir`/`pemilik`, kunci PIN per halaman untuk kasir, isolasi data per cabang.
+## Kapan transaksi dianggap tercatat?
 
-## Arsitektur
+Pada cabang dengan kasir terkoordinasi, ada tiga tahap yang bisa terlihat pada waktu berbeda.
 
-| Bagian   | Teknologi                                                              |
-| -------- | ---------------------------------------------------------------------- |
-| Aplikasi | Svelte 5 (runes), SvelteKit 2, TypeScript, Tailwind CSS 4, Vite 8      |
-| Runtime  | Cloudflare Pages (`@sveltejs/adapter-cloudflare`)                      |
-| Database | Cloudflare D1, tiga shard: Samarinda, Balikpapan, Berau (Drizzle ORM)  |
-| Berkas   | Cloudflare R2 (`STORAGE`): gambar menu dan arsip                       |
-| Realtime | Worker `zatiaraspos-realtime` + Durable Object `RealtimeDurableObject` |
-| Offline  | Service worker kustom (`src/sw.ts`), IndexedDB untuk antrean transaksi |
+1. **Tersimpan di HP.** IndexedDB menyimpan transaksi offline. Belum ada nomor resmi.
+2. **Diterima cabang.** Koordinator mencatat transaksi, memperbarui total shift,
+   mencadangkan stok bila dipantau, lalu mengembalikan nomor harian dan struk.
+3. **Masuk laporan.** Proses sinkronisasi menulis buku kas, detail, mutasi stok yang
+   berlaku, dan ringkasan ke D1 cabang. Laporan dapat tertinggal dari struk.
 
-Detail alur, konvensi, dan peta modul ada di [DEVELOPER-GUIDE.md](DEVELOPER-GUIDE.md).
+Jika internet tersedia tetapi D1 mencapai kuota, koordinator yang masih dapat dijangkau
+bisa melayani kasir dengan izin, shift, dan katalog yang valid. Jika HP kehilangan
+koneksi, tunai dan QRIS yang sudah diperiksa kasir dapat dicatat secara lokal setelah
+persiapan online. Buka dan tutup shift memerlukan koneksi. Beranda dan Laporan hanya
+dapat menampilkan ringkasan terakhir yang masih diizinkan.
 
-## Prasyarat
+## Cakupan aplikasi
 
-- Node.js 24.20 (lihat `.node-version`) dan pnpm 11.24 (lihat `packageManager`).
-- Kredensial Cloudflare hanya untuk operasi remote (backup, migrasi, deploy).
+- **Kasir dan shift** mendukung tunai, QRIS, porsi reguler atau jumbo, tambahan,
+  gula, es, catatan, modal awal, serta cetak struk browser dan ESC/POS.
+- **Antrean** menampilkan Masuk, Diproses, dan Selesai. Penjualan kasir dimulai
+  sebagai Diproses. Pesanan situs pelanggan menunggu keputusan kasir di Masuk.
+- **Katalog dan stok** mencakup produk, kategori, tambahan, bahan, resep, HPP,
+  kulakan, dan rekonsiliasi. Kebijakan stok berlaku per cabang.
+- **Keuangan** mencakup buku kas, riwayat, laporan WITA, pajak, PDF, dan arsip R2.
+- **Akses dan bantuan** mencakup peran kasir, pemilik, dan admin, kunci PIN, serta
+  asisten laporan dan pencatatan melalui OpenRouter.
 
-## Mulai cepat
+## Teknologi dan lingkungan
 
-```bash
+Svelte 5, SvelteKit 2, TypeScript, Tailwind CSS 4, dan Vite 8 membentuk satu basis
+kode. Cloudflare Pages melayani aset dan gateway produksi. Worker cabang menjalankan
+API, Durable Objects mengoordinasikan kasir dan realtime, D1 menyimpan data relasional
+melalui Drizzle dan SQL, dan relay bersama membatasi akses ke gambar dan arsip di R2.
+Workbox mengelola cache tampilan. WebSocket memberi sinyal untuk memuat ulang data.
+Web Push latar belakang dinonaktifkan pada backend lintas akun.
+
+## Menjalankan aplikasi secara lokal
+
+Gunakan Node.js sesuai [`.node-version`](.node-version) dan pnpm sesuai
+[`packageManager`](package.json). Jalankan dari akar repo. Contoh memakai PowerShell.
+
+```powershell
 pnpm install
-cp .env.example .env.local   # isi POS_PRICE_SIGNING_KEY (>= 32 karakter acak)
-pnpm d1:setup:local          # migrasi + seed UAT ke D1 lokal Samarinda
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
+```
+
+Isi `POS_PRICE_SIGNING_KEY` di `.env.local` dengan kunci acak lokal minimal 32 karakter.
+Gunakan kredensial uji saja. `OPENROUTER_API_KEY` diperlukan bila menguji asisten AI.
+Jangan salin kunci produksi ke lingkungan pengembangan.
+
+```powershell
+pnpm d1:setup:local
 pnpm dev
 ```
 
-`OPENROUTER_API_KEY` hanya perlu untuk fitur AI. Masuk memakai akun dari seed UAT.
+Setup menyiapkan D1 lokal Samarinda dan data UAT. Pilih Samarinda saat masuk dengan
+akun fixture. Server pengembangan ini tidak mereplikasi pemisahan tiga akun. Untuk
+menguji gateway, tiga backend lokal, dan koordinator, gunakan build dan pengujian berikut.
 
-## Perintah penting
+```powershell
+pnpm build
+pnpm test:branch-account-compiled
+```
 
-| Perintah                      | Fungsi                                                       |
-| ----------------------------- | ------------------------------------------------------------ |
-| `pnpm check`                  | Pemeriksaan TypeScript/Svelte                                |
-| `pnpm lint`                   | Prettier + ESLint                                            |
-| `pnpm test:unit`              | Seluruh tes unit/integrasi, paralel (SQLite lokal)           |
-| `pnpm test:coverage`          | Diagnostik coverage seluruh unit                             |
-| `pnpm test:coverage:critical` | Gate coverage per modul domain kritis + laporan JSON         |
-| `pnpm test:all`               | Tes operasional + gate statis + `test:unit`                  |
-| `pnpm test:e2e:all`           | Seluruh tes browser Playwright di lingkungan terisolasi      |
-| `pnpm test:release`           | `test:all`, build produksi, smoke compiled, lalu seluruh E2E |
-| `pnpm build`                  | Build produksi ke `.svelte-kit/cloudflare`                   |
+## Verifikasi dan rilis
 
-Daftar lengkap ada di `package.json` (`test:*`, `d1:*`, `deploy:*`).
+- Dokumentasi diperiksa dengan `pnpm test:docs-drift` dan `pnpm exec prettier --check README.md DEVELOPER-GUIDE.md AGENTS.md docs`.
+- Kualitas kode diperiksa dengan `pnpm check`, `pnpm lint`, dan `pnpm test:unit`.
+- Jalankan `pnpm test:operations` untuk pengujian alat operasional dan `pnpm test:release`
+  untuk rangkaian verifikasi rilis lokal. Lihat [daftar skrip](package.json) untuk cakupan tepatnya.
 
-## Rilis dan operasi
-
-Deploy produksi lewat workflow GitHub **Deploy** dari artifact CI yang sudah
-terverifikasi, bukan dari laptop. Migrasi D1 tidak ikut deploy dan diterapkan manual
-per shard sesudah backup. Langkah lengkap (backup, restore, migrasi, deploy,
-rollback, wipe data uji) ada di [docs/OPERATOR-RUNBOOK.md](docs/OPERATOR-RUNBOOK.md).
-
-## Dokumentasi
-
-- [DEVELOPER-GUIDE.md](DEVELOPER-GUIDE.md): arsitektur, alur kritis, konvensi, pengujian.
-- [docs/OPERATOR-RUNBOOK.md](docs/OPERATOR-RUNBOOK.md): prosedur operasi produksi.
-- [docs/adr/](docs/adr/): catatan keputusan arsitektur.
-- [AGENTS.md](AGENTS.md): aturan untuk agen AI (Codex/Claude) di repo ini.
+Rilis menggunakan artefak CI yang diverifikasi oleh workflow **Deploy**. Migrasi D1
+merupakan operasi terpisah. Konfigurasi Wrangler lama dan beberapa perintah lama masih
+ada untuk pengembangan atau kompatibilitas. Ikuti [runbook](docs/OPERATOR-RUNBOOK.md)
+untuk menentukan sasaran. Keberadaan kode atau migrasi di repo tidak membuktikan versi
+yang sedang berjalan di Cloudflare.

@@ -2,6 +2,7 @@ import { goto } from '$app/navigation';
 import { LoginSecurity, RateLimiter } from './security';
 import { setUserRole } from '$lib/stores/userRole.svelte';
 import { getSession, type SessionPayload } from '$lib/services/sessionService';
+import { canUseOfflineCatat } from '$lib/services/offlineRecords';
 import {
 	clearOfflineSessionSnapshot,
 	getOfflineSessionBranch,
@@ -41,7 +42,8 @@ class AuthGuard {
 		const path = window.location.pathname;
 		const isPos = isOfflinePosPath(path);
 		const isAntrean = isOfflineAntreanPath(path);
-		if (!isPos && !isAntrean) {
+		const isCatat = path === '/catat' || path === '/catat/';
+		if (!isPos && !isAntrean && !isCatat) {
 			const view = offlineSummaryPageForPath(path);
 			// The mounted layout switches these pages to a read-only view on disconnection.
 			// Never treat an offline summary as authenticated access to the regular page.
@@ -57,6 +59,10 @@ class AuthGuard {
 		// Antrean offline wajib cabang tervalidasi (fail closed); POS lama tetap kompatibel.
 		if (isAntrean && !getOfflineSessionBranch(snapshot)) {
 			goto('/login?reason=offline_session_expired');
+			return false;
+		}
+		if (isCatat && !canUseOfflineCatat()) {
+			goto('/offline');
 			return false;
 		}
 		setUserRole(String(snapshot.user.role || ''), snapshot.user);

@@ -115,6 +115,7 @@ function connectRealtimeSocket() {
 	socket = new WebSocket(getRealtimeUrl(branch));
 
 	socket.onopen = () => {
+		const reconnect = reconnectAttempt > 0;
 		reconnectAttempt = 0;
 		realtimeHealth.connected = true;
 		realtimeHealth.reconnectAttempt = 0;
@@ -122,7 +123,7 @@ function connectRealtimeSocket() {
 		clearReconnectTimer();
 		startHeartbeat();
 		// Events missed while disconnected are not replayed; mounted views must reconcile.
-		window.dispatchEvent(new Event('realtime-connected'));
+		window.dispatchEvent(new CustomEvent('realtime-connected', { detail: { branch, reconnect } }));
 	};
 
 	socket.onmessage = (event) => {

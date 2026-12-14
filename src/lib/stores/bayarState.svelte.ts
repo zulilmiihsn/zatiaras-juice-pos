@@ -14,11 +14,8 @@ import { showToast } from '$lib/stores/toastState.svelte';
 import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 import { getSesiAktif } from '$lib/services/sesiTokoService';
 import { getKioskPos, kioskPosCartKey } from '$lib/services/kioskPosSession';
-import {
-	kioskPaymentLines,
-	payKiosk,
-	readPendingKioskPayment
-} from '$lib/services/kioskPosPayment';
+import { payKiosk, readPendingKioskPayment } from '$lib/services/kioskPosPayment';
+import { kioskPaymentLines } from '$lib/utils/kioskPaymentLines';
 import type { CommittedReceipt } from '$lib/utils/saleReceipt';
 import type { ReceiptSnapshot } from '$lib/utils/receiptSnapshot';
 import type { ReceiptSettings } from '$lib/types/laporan';
@@ -82,8 +79,20 @@ class BayarState {
 	readonly formattedCashReceived = $derived(
 		this.cashReceived ? formatRupiah(parseInt(this.cashReceived)) : ''
 	);
+	readonly kioskCartIssue = $derived.by(() => {
+		if (!this.#kiosk || this.#pendingKiosk || this.#showSuccessModal || !this.cart.length)
+			return '';
+		try {
+			kioskPaymentLines(this.cart, this.#kiosk.session.products);
+			return '';
+		} catch (error) {
+			return ErrorHandler.extractErrorMessage(error);
+		}
+	});
 	readonly canPay = $derived(
 		Boolean(
+			!this.#pendingKiosk &&
+			!this.kioskCartIssue &&
 			(!this.#coordinatedOffline ||
 				((this.paymentMethod === 'tunai' || this.paymentMethod === 'qris') &&
 					this.#kiosk?.queueReady())) &&
@@ -120,7 +129,7 @@ class BayarState {
 		return this.#showCancelModal;
 	}
 	get showCashModal() {
-		return this.#showCashModal;
+		return this.#showCashModal && !this.kioskCartIssue;
 	}
 	get isProcessingPayment() {
 		return this.#isProcessingPayment;
@@ -135,7 +144,7 @@ class BayarState {
 		return this.#isPrinting;
 	}
 	get showQrisWarning() {
-		return this.#showQrisWarning;
+		return this.#showQrisWarning && !this.kioskCartIssue;
 	}
 	get nomorPesanan() {
 		return this.#nomorPesanan;
@@ -278,12 +287,7 @@ class BayarState {
 				);
 				return;
 			}
-			try {
-				kioskPaymentLines(this.cart);
-			} catch (error) {
-				this.#notify(ErrorHandler.extractErrorMessage(error), 'error');
-				return;
-			}
+			if (this.#pendingKiosk || this.kioskCartIssue || !this.cart.length) return;
 			if (this.paymentMethod === 'tunai') {
 				this.#showCashModal = true;
 				this.cashReceived = '';

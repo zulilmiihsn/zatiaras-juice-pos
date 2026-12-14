@@ -1,5 +1,7 @@
 # Roadmap kualitas ZatiarasPOS menuju 9,8
 
+[Kembali ke indeks dokumentasi](../README.md) · [Panduan pengembang terkini](../../DEVELOPER-GUIDE.md)
+
 > **Arsip historis (perencanaan 19 Oktober 2026).** Jangan dijadikan daftar tugas aktif. Progres historis ada di [QUALITY-EXECUTION.md](QUALITY-EXECUTION.md).
 
 Tanggal: 19 Oktober 2026.
@@ -234,13 +236,13 @@ tersebut; skor tidak dinaikkan hanya karena keenam fase telah dikerjakan.
   di-revert secara mandiri. Artefak CI dinilai pada SHA yang sama.
 - Pertahankan modular monolith dan kontrak data. Migrasi arsitektur besar
   bukan syarat otomatis untuk memperoleh nilai tinggi.
-- [ADR 0001](adr/0001-money-storage.md) menerima penyimpanan uang `REAL`
+- [ADR 0001](../adr/0001-money-storage.md) menerima penyimpanan uang `REAL`
   dengan normalisasi pada boundary tulis. Perubahan tipe membutuhkan
   bukti masalah, ADR, backup, serta rehearsal migrasi.
-- [ADR 0002](adr/0002-realtime-outbox.md) menerima best-effort untuk
+- [ADR 0002](../adr/0002-realtime-outbox.md) menerima best-effort untuk
   invalidasi realtime umum. Audit durable dan notifikasi pesanan memiliki
   kontrak berbeda yang tetap harus dipenuhi.
-- [ADR 0003](adr/0003-foreign-keys.md) menunda enforcement FK legacy
+- [ADR 0003](../adr/0003-foreign-keys.md) menunda enforcement FK legacy
   sampai preflight data dan persetujuan migrasi tersedia. Menutup seluruh
   ketidakpastian integritas perlu bukti data dan mitigasi yang memadai;
   menghapus tradeoff dari dokumen tidak menyelesaikan risikonya.

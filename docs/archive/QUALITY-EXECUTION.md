@@ -1,5 +1,7 @@
 # Pelaksanaan roadmap kualitas
 
+[Kembali ke indeks dokumentasi](../README.md) · [Panduan pengembang terkini](../../DEVELOPER-GUIDE.md)
+
 > **Arsip historis.** Log pelaksanaan historis; jangan dijadikan daftar instruksi aktif.
 
 Tanggal mulai: 19 Oktober 2026. Target mengikuti rubrik tetap pada

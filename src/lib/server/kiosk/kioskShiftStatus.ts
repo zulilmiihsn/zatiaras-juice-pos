@@ -20,23 +20,32 @@ export function decodeKioskShift(value: unknown): KioskShiftControl['shift'] | n
 	if (!('openingCash' in value) || !isNonNegativeInteger(value.openingCash)) return null;
 	if (!('salesSummary' in value) || !value.salesSummary || typeof value.salesSummary !== 'object')
 		return null;
-	const { cashSales, nonCashSales, expectedCash, saleCount } = value.salesSummary as Record<
-		string,
-		unknown
-	>;
+	const { cashSales, nonCashSales, expectedCash, saleCount, manualCashIn, manualCashOut } =
+		value.salesSummary as Record<string, unknown>;
 	if (
 		!isNonNegativeInteger(cashSales) ||
 		!isNonNegativeInteger(nonCashSales) ||
-		!isNonNegativeInteger(expectedCash) ||
+		(manualCashIn !== undefined && !isNonNegativeInteger(manualCashIn)) ||
+		(manualCashOut !== undefined && !isNonNegativeInteger(manualCashOut)) ||
+		typeof expectedCash !== 'number' ||
+		!Number.isSafeInteger(expectedCash) ||
 		!isNonNegativeInteger(saleCount) ||
 		!Number.isSafeInteger(cashSales + nonCashSales) ||
-		expectedCash !== value.openingCash + cashSales
+		!Number.isSafeInteger(value.openingCash + cashSales + (manualCashIn ?? 0)) ||
+		expectedCash !== value.openingCash + cashSales + (manualCashIn ?? 0) - (manualCashOut ?? 0)
 	)
 		return null;
 	return {
 		state,
 		id: value.id,
 		openingCash: value.openingCash,
-		salesSummary: { cashSales, nonCashSales, expectedCash, saleCount }
+		salesSummary: {
+			cashSales,
+			nonCashSales,
+			expectedCash,
+			saleCount,
+			...(manualCashIn === undefined ? {} : { manualCashIn }),
+			...(manualCashOut === undefined ? {} : { manualCashOut })
+		}
 	};
 }

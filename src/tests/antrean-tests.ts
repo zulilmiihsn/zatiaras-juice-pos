@@ -19,6 +19,12 @@ import { signPosPricingToken } from '../lib/server/posPricingToken';
 import { decodeReceiptSnapshot } from '../lib/utils/receiptSnapshot';
 import { voidTransaksiKasir } from '../lib/server/services/transaksiKasirService';
 import { previewArchive, runArchive } from '../lib/server/archive/archiveUseCase';
+import {
+	assertCoordinatedBadge,
+	expectStatus,
+	queueApiEvent,
+	seedQueueRow
+} from './helpers/queueFixture';
 import { createTestD1 } from './helpers/testD1';
 
 const { db, close } = await createTestD1();
@@ -34,115 +40,7 @@ const ownerSession = {
 	unlockedPages: [],
 	unlockExpiresAt: 0
 };
-function apiEvent(
-	method: 'GET' | 'POST',
-	url: string,
-	role: string,
-	branch: string,
-	body?: unknown
-) {
-	return {
-		request: new Request(url, {
-			method,
-			headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-			body: body === undefined ? undefined : JSON.stringify(body)
-		}),
-		url: new URL(url),
-		locals: {
-			authSession: {
-				id: `session-${role}`,
-				userId: `${role}-1`,
-				username: role,
-				role,
-				branch,
-				createdAt: 0,
-				expiresAt: Date.now() + 60_000,
-				unlockedPages: [],
-				unlockExpiresAt: 0
-			}
-		},
-		platform: { env: { DB_SAMARINDA_GROUP: db } }
-	};
-}
-
-async function expectStatus(run: () => unknown, status: number): Promise<void> {
-	await assert.rejects(
-		async () => run(),
-		(error: { status?: number }) => error.status === status
-	);
-}
-
-async function seedQueueRow(input: {
-	bukuKasId: string;
-	transactionId: string;
-	idempotencyKey: string;
-	branch?: string;
-	waktu: string;
-	nama?: string | null;
-	state?: 'pending' | 'done' | null;
-	startedAt?: string;
-	completedAt?: string;
-	revision?: number;
-	sumber?: string;
-	withItems?: boolean;
-}) {
-	const branch = input.branch ?? 'samarinda';
-	const state = input.state === undefined ? 'pending' : input.state;
-	await db
-		.prepare(
-			`INSERT INTO buku_kas (
-				id, cabang_id, waktu, sumber, tipe, jenis, nominal, jumlah, deskripsi,
-				nama_pelanggan, metode_bayar, transaction_id, idempotency_key,
-				stock_policy_mode, stock_policy_revision, stock_replay_disposition,
-				preparation_state, preparation_started_at, preparation_revision,
-				preparation_completed_at, preparation_completed_by,
-				restored_from_archive, created_at, updated_at
-			) VALUES (?, ?, ?, ?, 'in', 'pendapatan_usaha', 15000, 1, 'Penjualan Antrean',
-				?, 'tunai', ?, ?,
-				'tracked', 0, 'normal',
-				?, ?, ?,
-				?, ?,
-				0, ?, ?)`
-		)
-		.bind(
-			input.bukuKasId,
-			branch,
-			input.waktu,
-			input.sumber ?? 'pos',
-			input.nama ?? 'Pelanggan Antrean',
-			input.transactionId,
-			input.idempotencyKey,
-			state,
-			input.startedAt ?? null,
-			input.revision ?? 0,
-			state === 'done' ? (input.completedAt ?? '2026-09-28T02:00:00.000Z') : null,
-			state === 'done' ? 'owner-antrean' : null,
-			input.waktu,
-			input.waktu
-		)
-		.run();
-	if (input.withItems !== false && (input.sumber ?? 'pos') === 'pos') {
-		await db
-			.prepare(
-				`INSERT INTO transaksi_kasir (
-					id, cabang_id, buku_kas_id, produk_id, nama_kustom, jumlah, nominal, harga,
-					nama_produk, harga_dasar, total_tambahan, gula, es, catatan,
-					transaction_id, created_at, updated_at
-				) VALUES (?, ?, ?, 'produk-jus', NULL, 1, 15000, 15000,
-					'Jus Mangga (Jumbo)', 15000, 0, 'kurang', 'tanpa', 'tanpa es batu',
-					?, ?, ?)`
-			)
-			.bind(
-				`detail-${input.bukuKasId}`,
-				branch,
-				input.bukuKasId,
-				input.transactionId,
-				input.waktu,
-				input.waktu
-			)
-			.run();
-	}
-}
+const apiEvent = queueApiEvent.bind(null, db);
 
 try {
 	// Kolom migrasi aditif tersedia dan legacy nullable.
@@ -477,21 +375,21 @@ try {
 	assert.equal(balikpapanResult.data.tanggal_nomor, checkoutResult.data.tanggal_nomor);
 
 	// Daftar, urutan, snapshot, pagination, dan isolasi cabang.
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-old',
 		transactionId: 'trx-old',
 		idempotencyKey: 'antrean-old-0001',
 		waktu: '2026-09-27T01:00:00.000Z',
 		nama: 'Rina'
 	});
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-new',
 		transactionId: 'trx-new',
 		idempotencyKey: 'antrean-new-0002',
 		waktu: '2026-09-28T01:00:00.000Z',
 		nama: 'Budi'
 	});
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-manual',
 		transactionId: 'trx-manual',
 		idempotencyKey: 'antrean-manual-0003',
@@ -499,7 +397,7 @@ try {
 		sumber: 'catat',
 		withItems: false
 	});
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-legacy',
 		transactionId: 'trx-legacy',
 		idempotencyKey: 'antrean-legacy-0004',
@@ -507,7 +405,7 @@ try {
 		state: null,
 		withItems: false
 	});
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-other-branch',
 		transactionId: 'trx-other',
 		idempotencyKey: 'antrean-other-0005',
@@ -611,7 +509,7 @@ try {
 	assert.equal(reopened.preparation_revision, 2);
 
 	// Diproses = `pending` + preparation_started_at, tanpa nilai state baru di DB.
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-proses-0007',
 		transactionId: 'trx-proses-0007',
 		idempotencyKey: 'antrean-proses-0007',
@@ -736,7 +634,7 @@ try {
 	);
 
 	// A void between the initial read and CAS must remain a not-found response.
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-antrean-disappears',
 		transactionId: 'trx-antrean-disappears',
 		idempotencyKey: 'antrean-disappears-0001',
@@ -862,6 +760,84 @@ try {
 			),
 		400
 	);
+	const productionUrl = 'https://test.invalid/api/antrean?production=only';
+	for (const [role, suffix] of [
+		['tamu', ''],
+		['kasir', '&branch=balikpapan']
+	]) {
+		await expectStatus(
+			() => AntreanGet(apiEvent('GET', productionUrl + suffix, role, 'samarinda') as never),
+			403
+		);
+	}
+	const productionBody = {
+		production: true,
+		expectedBranch: 'samarinda',
+		expectedUserId: 'kasir-1',
+		idempotency_key: 'kiosk:local-test',
+		expected_revision: 0,
+		target: 'done'
+	};
+	for (const [override, status] of [
+		[{ expectedUserId: 'another' }, 403],
+		[{ expectedBranch: 'balikpapan' }, 403],
+		[{ idempotency_key: 'kiosk:web:ZT-ABC234' }, 400],
+		[{ target: 'pending' }, 400],
+		[{ expected_revision: 1 }, 400],
+		[{}, 503]
+	] as const) {
+		await expectStatus(
+			() =>
+				AntreanStatusPost(
+					apiEvent('POST', 'https://test.invalid/api/antrean/status', 'kasir', 'samarinda', {
+						...productionBody,
+						...override
+					}) as never
+				),
+			status
+		);
+	}
+	let calls = 0;
+	const pilot = {
+		env: {
+			KIOSK_PRODUCTION_PILOT: 'samarinda',
+			REALTIME_HUB: {
+				idFromName(name: string) {
+					assert.equal(name, 'cashier:samarinda');
+					return name;
+				},
+				get: () => ({
+					fetch: async (request: Request) => {
+						calls++;
+						const input = (await request.json()) as Record<string, unknown>;
+						assert.equal(input.branch, 'samarinda');
+						if (input.action === 'list') return Response.json({ orders: [], before: null });
+						assert.equal(input.actor, 'kasir-1');
+						return Response.json({
+							state: 'prepared',
+							prepared: { by: input.actor, at: new Date().toISOString() },
+							replay: false
+						});
+					}
+				})
+			}
+		}
+	};
+	const productionRead = await AntreanGet({
+		...apiEvent('GET', productionUrl, 'kasir', 'samarinda'),
+		platform: pilot
+	} as never);
+	assert.deepEqual(await productionRead.json(), { ok: true, data: { orders: [], before: null } });
+	const productionFinish = await AntreanStatusPost({
+		...apiEvent('POST', 'https://test.invalid/api/antrean/status', 'kasir', 'samarinda', {
+			...productionBody,
+			actor: 'other'
+		}),
+		platform: pilot
+	} as never);
+	assert.equal((await productionFinish.json()).data.preparation_completed_by, 'kasir-1');
+	assert.equal(calls, 2);
+	await assertCoordinatedBadge(db);
 	const getOk = (await AntreanGet(
 		apiEvent('GET', 'https://test.invalid/api/antrean?state=pending', 'kasir', 'samarinda') as never
 	)) as Response;
@@ -872,6 +848,27 @@ try {
 	};
 	assert.equal(getJson.ok, true);
 	assert.ok(Array.isArray(getJson.data.items));
+	const badgeUrl = 'https://test.invalid/api/antrean?state=pending&limit=1&count_only=1';
+	for (const role of ['kasir', 'pemilik'] as const) {
+		const badge = (await AntreanGet(
+			apiEvent('GET', badgeUrl, role, 'samarinda') as never
+		)) as Response;
+		assert.equal(badge.status, 200);
+		assert.deepEqual(await badge.json(), {
+			ok: true,
+			data: { pending_count: getJson.data.pending_count }
+		});
+		assert.match(badge.headers.get('cache-control') ?? '', /no-store/);
+	}
+	await expectStatus(
+		() => AntreanGet(apiEvent('GET', badgeUrl, 'tamu', 'samarinda') as never),
+		403
+	);
+	await expectStatus(
+		() =>
+			AntreanGet(apiEvent('GET', badgeUrl + '&branch=balikpapan', 'kasir', 'samarinda') as never),
+		403
+	);
 	const statusOk = (await AntreanStatusPost(
 		apiEvent('POST', 'https://test.invalid/api/antrean/status', 'kasir', 'samarinda', {
 			idempotency_key: 'antrean-new-0002',
@@ -884,7 +881,7 @@ try {
 		apiEvent('GET', 'https://test.invalid/api/antrean', 'pemilik', 'samarinda') as never
 	);
 	assert.equal(ownerGet.status, 200);
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-antrean-cross-route',
 		transactionId: 'trx-antrean-cross-route',
 		idempotencyKey: 'antrean-new-0002',
@@ -914,7 +911,7 @@ try {
 	assert.equal(unmodifiedCrossTenant?.preparation_revision, 0);
 
 	// Void menghapus kartu pending/done.
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-void',
 		transactionId: 'trx-void-1',
 		idempotencyKey: 'antrean-void-0006',
@@ -942,7 +939,7 @@ try {
 	);
 
 	// Arsip menolak pending dalam cutoff dan preview menandai blocker.
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-arsip-pending',
 		transactionId: 'trx-arsip-pending',
 		idempotencyKey: 'antrean-arsip-0007',
@@ -1056,7 +1053,7 @@ try {
 
 	// Selesai dibatasi 7 hari; Masuk/Diproses tanpa batas tanggal.
 	const dayMs = 24 * 60 * 60 * 1000;
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-done-sepekan',
 		transactionId: 'trx-done-sepekan',
 		idempotencyKey: 'antrean-done-sepekan',
@@ -1065,7 +1062,7 @@ try {
 		completedAt: new Date(Date.now() - dayMs).toISOString(),
 		withItems: false
 	});
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-done-lawas',
 		transactionId: 'trx-done-lawas',
 		idempotencyKey: 'antrean-done-lawas',
@@ -1074,14 +1071,28 @@ try {
 		completedAt: new Date(Date.now() - 10 * dayMs).toISOString(),
 		withItems: false
 	});
-	await seedQueueRow({
+	await seedQueueRow(db, {
 		bukuKasId: 'bk-pending-lawas',
 		transactionId: 'trx-pending-lawas',
 		idempotencyKey: 'antrean-pending-lawas',
 		waktu: new Date(Date.now() - 10 * dayMs).toISOString(),
 		withItems: false
 	});
-	const donePage = await listOrderQueue(db, samarinda, { state: 'done', limit: 50 });
+	// Periksa SQL produksi agar hitungan tidak kembali membaca seluruh riwayat cabang.
+	let countSql = '';
+	const tracedDb = {
+		prepare(sql: string) {
+			if (/COUNT\(/i.test(sql)) countSql = sql;
+			return db.prepare(sql);
+		}
+	} as typeof db;
+	const donePage = await listOrderQueue(tracedDb, samarinda, { state: 'done', limit: 50 });
+	const plan = await db
+		.prepare(`EXPLAIN QUERY PLAN ${countSql}`)
+		.bind(samarinda, '2026-01-01T16:00:00.000Z', samarinda)
+		.all<{ detail: string }>();
+	assert.ok(plan.results.some((row) => row.detail.includes('idx_buku_kas_branch_preparation')));
+	assert.ok(plan.results.some((row) => row.detail.includes('idx_buku_kas_pos_done_recent')));
 	assert.equal(
 		donePage.counts?.done,
 		donePage.items.length,

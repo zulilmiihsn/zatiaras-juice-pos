@@ -8,17 +8,21 @@
 	import { clearUserRole, userProfile } from '$lib/stores/userRole.svelte';
 	import { hydrateSessionRole } from '$lib/services/sessionService';
 	import {
+		KIOSK_PAYMENT_UNCERTAIN,
 		isKioskTransportError,
 		kioskPosCartKey,
+		KioskServiceUnavailable,
 		provideKioskPos,
 		type KioskPosSession,
 		type KioskReviewEntry
 	} from '$lib/services/kioskPosSession';
 	import { roundMoney } from '$lib/utils/money';
 	import {
+		KIOSK_SNAPSHOT_UPDATE,
 		prepareKioskStorage,
 		refreshKioskSnapshot,
-		verifyKioskOfflineShell
+		verifyKioskOfflineShell,
+		type KioskSnapshotUpdate
 	} from '$lib/services/kioskOfflineReadiness';
 	import { readKioskSales } from '$lib/services/kioskSaleOutbox';
 	import PosStatusCard from '$lib/components/pos/PosStatusCard.svelte';
@@ -27,8 +31,8 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	let kiosk: KioskPosSession | null = null;
-	let cart: ReturnType<typeof createPosCart> | null = null;
+	let kiosk = $state.raw<KioskPosSession | null>(null);
+	let cart = $state.raw<ReturnType<typeof createPosCart> | null>(null);
 	let sessionRevision: string | null = null;
 	let ready = $state(false);
 	let failureMessage = $state('');
@@ -61,11 +65,23 @@
 			JSON.stringify(local.products) === JSON.stringify(kiosk.products)
 		);
 	}
-	provideKioskPos(() =>
-		kiosk && cart
-			? { session: kiosk, cart, offline: () => offline, queueReady, queued: () => queued }
-			: null
-	);
+	provideKioskPos(() => {
+		if (!kiosk || !cart) return null;
+		const scopedCart = cart;
+		return {
+			session: {
+				...kiosk,
+				// Keep the active menu live, but never borrow prices from a replacement shift.
+				get products() {
+					return cart === scopedCart && kiosk ? kiosk.products : [];
+				}
+			},
+			cart,
+			offline: () => offline,
+			queueReady,
+			queued: () => queued
+		};
+	});
 
 	async function prepareStorage() {
 		storageReady = await prepareKioskStorage();
@@ -103,6 +119,39 @@
 		}
 	}
 
+	function blockSession() {
+		ready = false;
+		kiosk = null;
+		cart = null;
+		storageReady = false;
+		offline = false;
+		failureMessage = 'Sesi atau cabang kasir berubah. Periksa lagi sebelum menerima pembayaran.';
+	}
+
+	function applySnapshot(event: Event) {
+		if (!kiosk || identifying || !stillCurrent()) return;
+		const update = (event as CustomEvent<KioskSnapshotUpdate>).detail;
+		if (update.state === 'unavailable') {
+			offline = true;
+			return;
+		}
+		if (
+			update.state === 'invalid' ||
+			update.session.branch !== kiosk.branch ||
+			update.session.userId !== kiosk.userId
+		) {
+			blockSession();
+			return;
+		}
+		const oldShift = kiosk.shiftStatus.state === 'open' ? kiosk.shiftStatus.id : null;
+		const { shiftStatus } = update.session;
+		const shift = shiftStatus.state === 'open' ? shiftStatus.id : null;
+		// Children hold a shift-scoped cart; never move an open payment to a new shift.
+		if (shift !== oldShift) return blockSession();
+		kiosk = update.session;
+		offline = false;
+	}
+
 	async function identify() {
 		if (identifying) return;
 		identifying = true;
@@ -110,6 +159,7 @@
 		try {
 			sessionRevision = getOfflineSessionRevision();
 			let transportFailed = !navigator.onLine;
+			let serverUnavailable = false;
 			if (!transportFailed) {
 				try {
 					const result = await refreshKioskSnapshot();
@@ -119,6 +169,7 @@
 					if (!stillCurrent()) return;
 					if (!isKioskTransportError(cause)) throw cause;
 					transportFailed = true;
+					serverUnavailable = cause instanceof KioskServiceUnavailable;
 				}
 			}
 			if (!stillCurrent()) return;
@@ -152,7 +203,7 @@
 				void observeQueue();
 				return;
 			}
-			if (hasManagedCashierSession())
+			if (hasManagedCashierSession() || serverUnavailable)
 				throw new Error(
 					'Sambungkan internet untuk memeriksa sesi kasir sebelum menerima pembayaran.'
 				);
@@ -165,19 +216,19 @@
 		}
 	}
 
-	async function tick() {
-		if (ticking || !kiosk || !stillCurrent()) return;
+	async function tick(force = false) {
+		if (ticking || !kiosk) return;
+		if (!stillCurrent()) return blockSession();
 		ticking = true;
 		try {
-			if (navigator.onLine && offline) {
+			if (navigator.onLine && (offline || force)) {
 				try {
-					const live = await refreshKioskSnapshot();
-					if (!stillCurrent()) return;
-					if (live?.branch === kiosk.branch && live.userId === kiosk.userId) offline = false;
+					await refreshKioskSnapshot();
 				} catch {
-					// Keep the offline state until the scoped session is confirmed again.
+					// The shared snapshot event distinguishes temporary errors from invalid access.
 				}
 			}
+			if (!kiosk || !stillCurrent()) return;
 			if (!storageReady && navigator.onLine) await prepareStorage();
 			await observeQueue();
 		} finally {
@@ -192,9 +243,12 @@
 		const refresh = () => {
 			void tick();
 		};
+		const checkAfterPayment = () => void tick(true);
 		const readQueue = () => void observeQueue();
 		const timer = setInterval(refresh, 15_000);
 		window.addEventListener('online', refresh);
+		window.addEventListener(KIOSK_PAYMENT_UNCERTAIN, checkAfterPayment);
+		window.addEventListener(KIOSK_SNAPSHOT_UPDATE, applySnapshot);
 		window.addEventListener('offline', disconnected);
 		window.addEventListener('kiosk-outbox-changed', readQueue);
 		window.addEventListener('kiosk-outbox-observed', readQueue);
@@ -204,6 +258,8 @@
 			disposed = true;
 			clearInterval(timer);
 			window.removeEventListener('online', refresh);
+			window.removeEventListener(KIOSK_PAYMENT_UNCERTAIN, checkAfterPayment);
+			window.removeEventListener(KIOSK_SNAPSHOT_UPDATE, applySnapshot);
 			window.removeEventListener('offline', disconnected);
 			window.removeEventListener('kiosk-outbox-changed', readQueue);
 			window.removeEventListener('kiosk-outbox-observed', readQueue);

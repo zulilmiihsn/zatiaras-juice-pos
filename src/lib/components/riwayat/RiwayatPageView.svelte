@@ -18,9 +18,11 @@
 	import {
 		fetchRiwayatPesananPage,
 		fetchTransaksiHariIniPage,
+		readOfflineReceiptPage,
 		type RentangRiwayat
 	} from '$lib/services/riwayatService';
 	import { handlePinRequired } from '$lib/services/pinAccessService';
+	import { DataApiError } from '$lib/services/dataApiClient';
 	import { printRiwayatStruk } from '$lib/services/riwayatPrint';
 	import type { HistoryItem } from '$lib/types/laporan';
 
@@ -28,9 +30,10 @@
 
 	interface Props {
 		mode: RiwayatMode;
+		offline?: boolean;
 	}
 
-	const { mode }: Props = $props();
+	const { mode, offline = false }: Props = $props();
 
 	const config = $derived(
 		mode === 'pemilik'
@@ -86,6 +89,8 @@
 
 	let transaksiHariIni = $state<HistoryItem[]>([]);
 	let loading = $state(true);
+	let usingLocal = $state(false);
+	let localSavedAt = $state<number | null>(null);
 	let loadingMore = $state(false);
 	let nextCursor = $state<string | null>(null);
 	let hasMore = $state(false);
@@ -97,25 +102,58 @@
 	let selectedTransaksi = $state<HistoryItem | null>(null);
 	let showDeleteModal = $state(false);
 	let transaksiToDelete = $state<HistoryItem | null>(null);
+	let loadRevision = 0;
 
 	function canDeleteTransaction(): boolean {
 		return config.allowManage && isOwnerRole(userRole.value);
 	}
+	function loadLocalReceipts() {
+		const local = readOfflineReceiptPage({ searchKeyword, filterPayment, rentang: filterRentang });
+		usingLocal = true;
+		localSavedAt = local.savedAt;
+		transaksiHariIni = local.items;
+		if (selectedTransaksi && !local.items.some((row) => row.id === selectedTransaksi?.id)) {
+			selectedTransaksi = null;
+			showDetailModal = false;
+		}
+	}
 
 	async function fetchTransaksiHariIni() {
+		const revision = ++loadRevision;
+		loadingMore = false;
 		loading = true;
 		nextCursor = null;
 		hasMore = false;
 		try {
+			if (mode !== 'pemilik' && (offline || !navigator.onLine)) {
+				loadLocalReceipts();
+				return;
+			}
+			usingLocal = false;
 			const page = await config.fetcher({
 				searchKeyword,
 				filterPayment,
 				rentang: filterRentang
 			});
+			if (revision !== loadRevision) return;
 			transaksiHariIni = page.items;
 			nextCursor = page.nextCursor;
 			hasMore = page.hasMore;
 		} catch (error) {
+			if (revision !== loadRevision) return;
+			if (
+				mode !== 'pemilik' &&
+				(error instanceof TypeError ||
+					(error instanceof DataApiError && (error.status === 429 || error.status >= 500)))
+			) {
+				loadLocalReceipts();
+				return;
+			}
+			if (error instanceof DataApiError && (error.status === 401 || error.status === 403)) {
+				transaksiHariIni = [];
+				selectedTransaksi = null;
+				showDetailModal = false;
+			}
 			if (config.handlePinError && handlePinRequired(error)) return;
 			ErrorHandler.logError(error, config.logContext);
 			showToast('Gagal memuat data transaksi', 'error');
@@ -123,26 +161,37 @@
 				transaksiHariIni = [];
 			}
 		} finally {
-			loading = false;
+			if (revision === loadRevision) loading = false;
 		}
 	}
 
 	async function muatLebihBanyak() {
 		if (loadingMore || !hasMore || !nextCursor) return;
+		const revision = loadRevision;
 		loadingMore = true;
 		try {
 			const page = await config.fetcher(
 				{ searchKeyword, filterPayment, rentang: filterRentang },
 				nextCursor
 			);
+			if (revision !== loadRevision) return;
 			transaksiHariIni = [...transaksiHariIni, ...page.items];
 			nextCursor = page.nextCursor;
 			hasMore = page.hasMore;
 		} catch (error) {
+			if (revision !== loadRevision) return;
+			if (error instanceof DataApiError && (error.status === 401 || error.status === 403)) {
+				transaksiHariIni = [];
+				selectedTransaksi = null;
+				showDetailModal = false;
+				nextCursor = null;
+				hasMore = false;
+				if (config.handlePinError && handlePinRequired(error)) return;
+			}
 			ErrorHandler.logError(error, config.logContext);
 			showToast('Gagal memuat halaman berikut', 'error');
 		} finally {
-			loadingMore = false;
+			if (revision === loadRevision) loadingMore = false;
 		}
 	}
 
@@ -248,6 +297,13 @@
 	let reloadHandler: EventListener | null = null;
 	let offRiwayat: (() => void) | null = null;
 
+	let localTimer: ReturnType<typeof setInterval> | undefined;
+	const recheckLocal = () => {
+		if (usingLocal) loadLocalReceipts();
+	};
+	const networkChanged = () => {
+		if (mode !== 'pemilik') void fetchTransaksiHariIni();
+	};
 	onMount(async () => {
 		if (mode === 'kasir' && !isKasirRole(userRole.value)) {
 			goto('/unauthorized');
@@ -258,9 +314,11 @@
 			return;
 		}
 
-		reloadHandler = async () => {
-			await fetchTransaksiHariIni();
-		};
+		window.addEventListener('online', networkChanged);
+		window.addEventListener('offline', networkChanged);
+		window.addEventListener('storage', recheckLocal);
+		localTimer = setInterval(recheckLocal, 5000);
+		reloadHandler = () => void fetchTransaksiHariIni();
 		if (typeof window !== 'undefined') {
 			if (config.listenPageUnlocked) {
 				window.addEventListener('page-unlocked', reloadHandler);
@@ -277,6 +335,13 @@
 	});
 
 	onDestroy(() => {
+		loadRevision++;
+		clearInterval(localTimer);
+		if (typeof window !== 'undefined') {
+			window.removeEventListener('online', networkChanged);
+			window.removeEventListener('offline', networkChanged);
+			window.removeEventListener('storage', recheckLocal);
+		}
 		if (typeof window !== 'undefined' && reloadHandler) {
 			if (config.listenPageUnlocked) {
 				window.removeEventListener('page-unlocked', reloadHandler);
@@ -316,6 +381,22 @@
 			onchange={fetchTransaksiHariIni}
 		/>
 
+		{#if usingLocal}
+			<div class="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900" role="status">
+				{localSavedAt
+					? 'Struk tersimpan di HP ini. Daftar tidak mencakup transaksi yang belum terkonfirmasi.'
+					: 'Belum ada salinan struk untuk sesi ini. Buka Riwayat Pesanan saat online.'}
+			</div>
+			{#if offline}
+				<a
+					class="mb-3 inline-block text-sm font-semibold underline"
+					href="/pengaturan/riwayat"
+					data-sveltekit-reload
+				>
+					Muat riwayat dari server
+				</a>
+			{/if}
+		{/if}
 		{#if loading}
 			<div class="soft-float-card p-10 text-center text-xs font-semibold text-slate-400 md:text-sm">
 				<div
@@ -343,9 +424,11 @@
 					</svg>
 				</div>
 				<div class="text-sm font-bold text-slate-800 md:text-base">
-					{filterRentang === '7-hari'
-						? 'Belum Ada Transaksi 7 Hari Terakhir'
-						: 'Belum Ada Transaksi Hari Ini'}
+					{usingLocal
+						? 'Tidak ada struk dalam salinan ini'
+						: filterRentang === '7-hari'
+							? 'Belum Ada Transaksi 7 Hari Terakhir'
+							: 'Belum Ada Transaksi Hari Ini'}
 				</div>
 				<p class="mt-1 text-xs text-slate-400 md:text-sm">{config.emptyText}</p>
 			</div>

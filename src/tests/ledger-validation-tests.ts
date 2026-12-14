@@ -202,6 +202,136 @@ async function write(method: 'POST' | 'PATCH', body: unknown, role: string | nul
 	} as unknown as Parameters<typeof POST>[0]);
 }
 try {
+	await test('Catat shift: satu ID mengikat isi asli, termasuk setelah shift ditutup', async () => {
+		const shift = 'catat-direct-1';
+		const row = validRow({
+			id: 'catat-direct-row',
+			id_sesi_toko: shift,
+			queued_catat_user_id: session.userId,
+			nominal: 7500,
+			tipe: 'out',
+			jenis: 'beban_usaha'
+		});
+		await db
+			.prepare(
+				"INSERT INTO sesi_toko(id,cabang_id,kas_awal,waktu_buka,is_active) VALUES (?,'samarinda',100000,?,1)"
+			)
+			.bind(shift, row.waktu)
+			.run();
+		const writeRow = (patch: Record<string, unknown> = {}) =>
+			write('POST', { payload: { ...row, ...patch } });
+		try {
+			await assert.rejects(writeRow({ queued_catat_user_id: 'different' }), hasStatus(403));
+			await assert.rejects(writeRow({ expected_catat_user_id: 'different' }), hasStatus(403));
+			await assert.rejects(writeRow({ branch: 'berau' }), hasStatus(403));
+			const replies = await Promise.all([writeRow(), writeRow()]);
+			const bodies = await Promise.all(replies.map((r) => r.json()));
+			assert.equal(bodies.filter((reply) => reply.duplicate).length, 1);
+			const committed = await snapshot();
+			for (const change of [
+				{ nominal: 8500 },
+				{ metode_bayar: 'non-tunai' },
+				{ deskripsi: 'Tidak sama' },
+				{ id_sesi_toko: 'shift-lain' },
+				{ waktu: '2026-10-05T00:00:01.000Z' }
+			]) {
+				await assert.rejects(writeRow(change), hasStatus(409));
+			}
+			assert.deepEqual(await snapshot(), committed);
+			// A later approved correction must not be undone by an old network retry.
+			await write('PATCH', {
+				where: { id: 'catat-direct-row' },
+				payload: { revision: 0, nominal: 7900 }
+			});
+			assert.equal((await (await writeRow()).json()).duplicate, true);
+			await assert.rejects(writeRow({ nominal: 7900 }), hasStatus(409));
+			assert.equal(
+				(
+					await db
+						.prepare(
+							"SELECT nominal FROM buku_kas WHERE cabang_id='samarinda' AND id='catat-direct-row'"
+						)
+						.first<{ nominal: number }>()
+				)?.nominal,
+				7900
+			);
+		} finally {
+			await db
+				.prepare("UPDATE sesi_toko SET is_active=0 WHERE cabang_id='samarinda' AND id=?")
+				.bind(shift)
+				.run();
+		}
+		assert.equal((await (await writeRow()).json()).duplicate, true);
+		await assert.rejects(writeRow({ id: 'catat-after-close' }), hasStatus(409));
+		await assert.rejects(
+			write('POST', { payload: validRow({ id: 'catat-live-after-close', id_sesi_toko: shift }) }),
+			hasStatus(409)
+		);
+	});
+	await test('Catat kios: perilaku online dan antrean mengikuti koordinator meski D1 tertinggal', async () => {
+		const branch = branchContext('samarinda');
+		const shift = 'catat-managed-active';
+		const row = validRow({ id: 'catat-managed-row', id_sesi_toko: shift, cabang_id: branch });
+		await db.prepare('INSERT INTO kiosk_shift_cutover (cabang_id) VALUES (?)').bind(branch).run();
+		try {
+			await db
+				.prepare(
+					'INSERT INTO sesi_toko(id,cabang_id,kas_awal,waktu_buka,is_active,kiosk_managed) VALUES (?,?,0,?,1,1)'
+				)
+				.bind(shift, branch, row.waktu)
+				.run();
+			let attempts = 0;
+			const respond = async (request: Request) => {
+				attempts++;
+				assert.equal(new URL(request.url).pathname, '/ledger/catat');
+				const envelope = (await request.json()) as {
+					branch: string;
+					input: { actor: Record<string, unknown>; entry: Record<string, unknown> };
+				};
+				assert.equal(envelope.branch, branch);
+				assert.deepEqual(envelope.input.actor, {
+					userId: session.userId,
+					username: session.username,
+					role: session.role
+				});
+				assert.equal(envelope.input.entry.id_sesi_toko, shift);
+				assert.equal('queued_catat_user_id' in envelope.input.entry, false);
+				return attempts <= 2
+					? Response.json({ message: 'Shift sudah ditutup' }, { status: 409 })
+					: Response.json({ ok: true, duplicate: false, pending_sync: true });
+			};
+			const hub = {
+				idFromName: (name: string) => name,
+				get: (name: string) => {
+					assert.equal(name, 'cashier:samarinda');
+					return { fetch: respond };
+				}
+			};
+			const connected = { env: { ...platform.env, REALTIME_HUB: hub } } as unknown as App.Platform;
+			const send = (p: App.Platform, queued: boolean) =>
+				insertBukuKasRowsForBranch(
+					p,
+					branch,
+					session as App.Locals['authSession'],
+					[{ ...row, ...(queued ? { queued_catat_user_id: session.userId } : {}) }],
+					queued
+				);
+			const before = await snapshot();
+			await assert.rejects(send(platform, false), hasStatus(503));
+			await assert.rejects(send(connected, false), hasStatus(409));
+			await assert.rejects(send(connected, true), hasStatus(409));
+			const accepted = await send(connected, true);
+			assert.ok('pending_sync' in accepted && accepted.pending_sync);
+			assert.equal(attempts, 3);
+			assert.deepEqual(await snapshot(), before, 'No second, direct D1 ledger write');
+		} finally {
+			await db
+				.prepare('DELETE FROM sesi_toko WHERE cabang_id=? AND id=?')
+				.bind(branch, shift)
+				.run();
+			await db.prepare('DELETE FROM kiosk_shift_cutover WHERE cabang_id=?').bind(branch).run();
+		}
+	});
 	await test('POST malformed/null row at batch tail is400, not500, without any ledger/effect write', async () => {
 		for (const payload of [[validRow({ id: 'shape-head' }), null], [[]], [true], 'garbage']) {
 			const before = await snapshot();
@@ -300,7 +430,10 @@ try {
 				[{ ...row }]
 			);
 		const replies = await Promise.all([insert(), insert()]);
-		assert.equal(replies.filter((reply) => reply.duplicate === true).length, 1);
+		assert.equal(
+			replies.filter((reply) => 'duplicate' in reply && reply.duplicate === true).length,
+			1
+		);
 		assert.ok(replies.every((reply) => reply.data[0]?.nominal === 25001));
 		assert.equal(
 			(

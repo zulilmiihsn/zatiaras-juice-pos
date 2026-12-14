@@ -157,7 +157,14 @@ export async function seedCompiledBrowser(db) {
 }
 
 /** Exact loopback readiness and real child exit; no deadline reset, fake globals or dev-module imports. */
-export async function runCompiledBrowser({ address, password, startupStarted, certificate }) {
+export async function runCompiledBrowser({
+	address,
+	password,
+	startupStarted,
+	certificate,
+	kioskOnly,
+	offlineRecordsOnly
+}) {
 	const baseURL = new URL(address).origin;
 	await ensureCompiledTlsReady(
 		baseURL,
@@ -190,7 +197,11 @@ export async function runCompiledBrowser({ address, password, startupStarted, ce
 		'e2e/ai-mutation.spec.ts',
 		'e2e/ledger-callers.spec.ts',
 		'--grep',
-		'recent card shows five newest rows|malicious recommendations cannot mutate|compiled caller|compiled offline launch'
+		offlineRecordsOnly
+			? 'compiled offline launch (keeps Catat and committed receipts|offers a native receipt retry|reopens saved receipts)'
+			: kioskOnly
+				? 'compiled offline launch keeps the same coordinated POS'
+				: 'recent card shows five newest rows|malicious recommendations cannot mutate|compiled caller|compiled offline launch'
 	];
 	const child = spawn(process.execPath, args, { env, shell: false, stdio: 'inherit' });
 	let timer;

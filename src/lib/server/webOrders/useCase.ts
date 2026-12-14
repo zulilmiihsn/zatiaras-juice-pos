@@ -317,10 +317,15 @@ export async function acceptWebOrder(
 	const checkoutItems = items.map(({ unitPrice: _unitPrice, ...rest }) => rest);
 	// Harga selalu dihitung ulang dari katalog POS. Beda dengan harga web ditolak, bukan diam-diam dipilih.
 	const quote = await buildPosQuote(platform, branch, session, { items: checkoutItems });
-	if (quote.total_amount !== order.total) {
+	// Perubahan berlawanan antaritem tetap perlu diperiksa meski totalnya sama.
+	const totalChanged = quote.total_amount !== order.total;
+	if (totalChanged || items.some((item, i) => quote.items[i]?.product_price !== item.unitPrice)) {
+		const reason = totalChanged
+			? `Harga di POS (Rp${quote.total_amount.toLocaleString('id-ID')}) berbeda dari harga di web (Rp${order.total.toLocaleString('id-ID')})`
+			: 'Harga per item di POS berbeda dari pesanan web';
 		throw new WebOrderError(
 			409,
-			`Harga di POS (Rp${quote.total_amount.toLocaleString('id-ID')}) berbeda dari harga di web (Rp${order.total.toLocaleString('id-ID')}). Tolak pesanan ini atau samakan harga menu`
+			`${reason}. Jangan tagih ulang. Cocokkan bukti QRIS dan riwayat dengan pemilik.`
 		);
 	}
 

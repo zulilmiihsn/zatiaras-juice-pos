@@ -1272,7 +1272,14 @@ async function compiledTests() {
 		if (browserMode) {
 			const password = await seedCompiledBrowser(databases.DB_SAMARINDA_GROUP);
 			try {
-				await runCompiledBrowser({ address, password, startupStarted, certificate });
+				await runCompiledBrowser({
+					address,
+					password,
+					startupStarted,
+					certificate,
+					kioskOnly: process.argv.includes('--kiosk-resilience'),
+					offlineRecordsOnly: process.argv.includes('--offline-records')
+				});
 			} catch (error) {
 				retainOwnedState = error.retainOwnedState === true;
 				throw error;

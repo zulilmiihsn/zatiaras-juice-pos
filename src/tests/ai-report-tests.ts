@@ -684,11 +684,13 @@ try {
 		1,
 		'ringkasan_kas_arsip_harian harus di-scan tepat 1x'
 	);
-	assert.equal(
-		countSql(/sumber IS NULL OR sumber != 'pos'/i),
-		1,
-		'scan manual buku_kas kanonik harus tepat 1x'
-	);
+	const manualSql = preparedSqls.filter((sql) => /coalesce\(sumber, ''\) <> 'pos'/i.test(sql));
+	assert.equal(manualSql.length, 1, 'scan manual buku_kas kanonik harus tepat 1x');
+	const plan = await dedupeDb.db
+		.prepare(`EXPLAIN QUERY PLAN ${manualSql[0]}`)
+		.bind('samarinda', '2026-01-01', '2026-12-31')
+		.all<{ detail: string }>();
+	assert.ok(plan.results.some((row) => row.detail.includes('idx_buku_kas_manual_wita')));
 
 	// Isolasi join produk lintas cabang: nama produk balikpapan tidak boleh bocor ke marginProduk samarinda.
 	const marginNames = (res.serverReportData.marginProduk ?? []).map((m) => m.nama);

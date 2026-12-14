@@ -1,6 +1,21 @@
-# ADR 0008: Rilis aplikasi saat shift aktif
+# ADR 0008 · Rilis aplikasi saat shift aktif
 
-**Status:** Workflow terpadu tersedia untuk verifikasi; belum pernah dijalankan di produksi.
+[Indeks keputusan](../README.md) · [Runbook §4](../OPERATOR-RUNBOOK.md)
+
+## Status dan pemilihan jalur
+
+[Workflow Deploy](../../.github/workflows/deploy.yml) mendukung validasi rolling
+untuk pembaruan aplikasi yang kompatibel. Keberadaan mode ini tidak menunjukkan
+riwayat eksekusi atau keberhasilan rilis di lingkungan tertentu.
+
+- **Shift tertutup.** Untuk refresh rutin tiga backend, periksa shift dan semua
+  antrean, lalu pasangkan refresh Worker dan Pages dari artefak yang sama.
+- **Shift aktif.** Gunakan mode rolling hanya dengan baseline terverifikasi, bukti
+  staging untuk pasangan versi yang sama, dan kompatibilitas dua arah. Perubahan
+  skema, binding, format penyimpanan atau otoritas shift memakai jalur tertutup.
+- **Satu backend.** Mode `single-pages` lalu `single` hanya tersedia untuk Samarinda
+  atau Berau dalam workflow ini. Lihat runbook untuk urutan dan prasyarat cabang target.
+  Mode ini tidak otomatis mengizinkan rilis saat shift target aktif.
 
 ## Masalah
 
@@ -10,7 +25,7 @@ melayani aset ketiga Worker cabang, dan Worker dapat mulai merujuk aset rilis ba
 sebelum aset itu tersedia di URL publik. HP yang memilih **Update nanti** juga masih
 bisa memuat modul dari rilis sebelumnya setelah server berganti.
 
-## Keputusan yang diusulkan
+## Keputusan desain
 
 - Pertahankan jalur shift tertutup untuk perubahan skema, binding, otoritas shift,
   format penyimpanan dan perubahan kontrak yang tidak kompatibel. Jalur shift

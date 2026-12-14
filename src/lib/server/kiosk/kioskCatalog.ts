@@ -126,3 +126,28 @@ export function readKioskCatalog(value: unknown, branch: BranchId, now: number) 
 			: []
 	);
 }
+
+/** Strip signed price tokens before sending the catalog to the device. */
+export function publicKioskProduct({
+	id,
+	nama,
+	harga,
+	hargaJumbo,
+	tipe,
+	gambar,
+	deskripsi,
+	category,
+	addOns
+}: NonNullable<ReturnType<typeof readKioskCatalog>>[number]) {
+	return {
+		id,
+		nama,
+		harga,
+		hargaJumbo,
+		tipe,
+		gambar,
+		deskripsi,
+		category: category && { id: category.id, nama: category.nama },
+		addOns: addOns.map(({ id, nama, harga }) => ({ id, nama, harga }))
+	};
+}
