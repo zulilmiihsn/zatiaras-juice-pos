@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { isOwnerRole, isKasirRole, isStaffRole } from '$lib/utils/roles';
+	import { isOwnerRole, isKasirRole, isStaffRole, isPemilikRole } from '$lib/utils/roles';
+	import { webOrders } from '$lib/stores/webOrders.svelte';
 	import '../app.css';
 	import AppNav from '$lib/components/shared/AppNav.svelte';
 	import PwaUpdateBanner from '$lib/components/shared/PwaUpdateBanner.svelte';
@@ -274,6 +275,13 @@
 	});
 
 	onMount(layoutSt.trackConnection);
+	$effect(() => {
+		if (!notificationsEnabled || (!isKasirRole(userRole.value) && !isPemilikRole(userRole.value)))
+			return;
+		const identity = securityIdentity();
+		return untrack(() => webOrders.start(identity));
+	});
+
 	onMount(startKioskContinuity);
 
 	onMount(async () => {

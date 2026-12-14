@@ -3,6 +3,7 @@ import { kategori, produk, resepProduk, tambahan } from '$lib/database/schema';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { auditDataChange, getDb, getRawDb, publish } from '$lib/server/dataApiHelpers';
 import { DomainError } from '$lib/server/domainError';
+import { publishBranchEvent } from '$lib/server/realtimePublisher';
 import { hasKioskFence } from '$lib/server/kiosk/kioskFence';
 import { requestKioskCatalogCommand } from '$lib/server/kiosk/kioskCatalogCommand';
 import { pickColumns, sanitizeUpdatePayload } from '$lib/server/payloadFields';
@@ -205,7 +206,10 @@ export async function insertProdukRowsForBranch(
 			id: typeof row.id === 'string' && row.id.trim() ? row.id.trim() : crypto.randomUUID()
 		}));
 		await requestKioskCatalogCommand(platform, branch, { action: 'insert', rows: preparedRows });
-		await publish(platform, branch, 'produk', 'insert', { id: preparedRows[0]?.id });
+		// The outbox invalidates the storefront once its D1 projection is readable.
+		await publishBranchEvent(platform?.env, branch, 'produk', 'insert', {
+			id: preparedRows[0]?.id as string
+		});
 		await auditDataChange(
 			rawDb,
 			branch,
@@ -293,8 +297,8 @@ export async function updateProdukForBranch(
 			target,
 			fields: payload
 		});
-		await publish(
-			platform,
+		await publishBranchEvent(
+			platform?.env,
 			branch,
 			'produk',
 			'update',
@@ -371,7 +375,7 @@ export async function deleteProdukForBranch(
 			id: validId,
 			updated_at: new Date().toISOString()
 		});
-		await publish(platform, branch, 'produk', 'update', { id: validId });
+		await publishBranchEvent(platform?.env, branch, 'produk', 'update', { id: validId });
 		await auditDataChange(rawDb, branch, session, 'produk', 'deactivate', validId, {
 			coordinated: true
 		});

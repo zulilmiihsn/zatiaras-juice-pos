@@ -3,6 +3,7 @@ import {
 	acknowledgeNotificationDelivered,
 	acknowledgeNotificationSeen,
 	claimNotificationAlarm,
+	claimWebOrderChime,
 	clearNotificationContext,
 	consumeOrderNotificationPage,
 	hasVisibleNotificationQueue,
@@ -349,6 +350,19 @@ async function ring(): Promise<void> {
 }
 
 export const orderNotifications = {
+	async webArrival(identity: string, ids: string[], active: () => boolean) {
+		// The first web order can arrive before the initial notification sync loads the preference.
+		const canPlay = () => running && audioReady && soundEnabled !== false && active();
+		if (!canPlay()) return;
+		try {
+			if (!(await readNotificationSound()) || !canPlay()) return;
+			const claimed = await claimWebOrderChime(identity, ids);
+			if (claimed && canPlay()) audioController.chime();
+		} catch {
+			// Visual alerts remain available when device storage is inaccessible.
+			soundUnreadable = true;
+		}
+	},
 	get context() {
 		return context;
 	},

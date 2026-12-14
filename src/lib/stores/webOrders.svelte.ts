@@ -1,0 +1,151 @@
+import { subscribeToRealtimeTable } from '$lib/realtime/durableObjectClient';
+import { actOnWebOrder, fetchWebOrders, type WebOrder } from '$lib/services/webOrderService';
+import { orderNotifications } from './orderNotificationState.svelte';
+
+// One queue per signed-in operator. Route changes keep the subscription and the last snapshot.
+let current = $state.raw<ReturnType<typeof createQueue> | null>(null);
+export const webOrders = {
+	get current() {
+		return current;
+	},
+	start(identity: string) {
+		const queue = createQueue(identity);
+		current = queue;
+		return () => {
+			queue.stop();
+			if (current === queue) current = null;
+		};
+	}
+};
+
+function createQueue(identity: string) {
+	const POLL_MS = 15000;
+	let enabled = $state(false);
+	let unavailable = $state(false);
+	let orders = $state<WebOrder[]>([]);
+	let busyId = $state<string | null>(null);
+	let message = $state<string | null>(null);
+	let read: AbortController | null = null;
+	let dirty = false;
+	let disposed = false;
+	let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+	let initialized = false;
+	function display(next: WebOrder[]) {
+		if (initialized) {
+			const added = next.filter((row) => !orders.some((prior) => prior.id === row.id));
+			if (added.length)
+				void orderNotifications.webArrival(
+					identity,
+					added.map((row) => row.id),
+					() => !disposed
+				);
+		}
+		initialized = true;
+		orders = next;
+	}
+	// Coalesce connection, focus and WebSocket events; retain an invalidation during a read.
+	function refresh() {
+		if (disposed || document.hidden || !navigator.onLine) return;
+		dirty = true;
+		if (read || busyId || refreshTimer) return;
+		refreshTimer = setTimeout(() => {
+			refreshTimer = undefined;
+			void load();
+		}, 100);
+	}
+
+	async function load() {
+		if (disposed || document.hidden || !navigator.onLine || busyId || read) return;
+		dirty = false;
+		const controller = new AbortController();
+		read = controller;
+		const timeout = setTimeout(() => controller.abort(), 10000);
+		try {
+			const data = await fetchWebOrders(controller.signal);
+			if (read !== controller) return;
+			if (!data) {
+				unavailable = true;
+				return;
+			}
+			enabled = data.enabled;
+			unavailable = data.unavailable;
+			if (!unavailable) display(enabled ? data.orders : []);
+		} catch (error) {
+			if (read !== controller) return;
+			console.warn('[antrean-web] gagal memuat pesanan web', error);
+			unavailable = true;
+		} finally {
+			clearTimeout(timeout);
+			if (read === controller) {
+				read = null;
+				if (dirty) refresh();
+			}
+		}
+	}
+
+	async function act(order: WebOrder, action: 'terima' | 'tolak', onAccepted: () => void) {
+		if (disposed || busyId) return;
+		read?.abort();
+		read = null;
+		busyId = order.id;
+		message = null;
+		try {
+			const result = await actOnWebOrder(order.id, action);
+			if (!result.ok) {
+				message = result.message;
+				return;
+			}
+			if (disposed) return;
+			display(orders.filter((candidate) => candidate.id !== order.id));
+			if (action === 'terima') onAccepted();
+		} catch (error) {
+			console.warn('[antrean-web] aksi gagal', error);
+			message = 'Tidak bisa menghubungi server. Coba lagi.';
+		} finally {
+			busyId = null;
+			refresh();
+		}
+	}
+
+	const unsubscribe = subscribeToRealtimeTable('web_orders', refresh);
+	const timer = window.setInterval(() => {
+		if (enabled || unavailable || !initialized) refresh();
+	}, POLL_MS);
+	window.addEventListener('realtime-connected', refresh);
+	window.addEventListener('online', refresh);
+	window.addEventListener('focus', refresh);
+	document.addEventListener('visibilitychange', refresh);
+	refresh();
+	return {
+		get orders() {
+			return orders;
+		},
+		get enabled() {
+			return enabled;
+		},
+		get unavailable() {
+			return unavailable;
+		},
+		get message() {
+			return message;
+		},
+		get busyId() {
+			return busyId;
+		},
+		refresh,
+		act,
+		stop() {
+			disposed = true;
+			read?.abort();
+			read = null;
+			clearTimeout(refreshTimer);
+			window.clearInterval(timer);
+			unsubscribe?.();
+			window.removeEventListener('realtime-connected', refresh);
+			window.removeEventListener('online', refresh);
+			window.removeEventListener('focus', refresh);
+			document.removeEventListener('visibilitychange', refresh);
+		}
+	};
+}

@@ -1,3 +1,4 @@
+import { outletForBranch, type BranchId } from '../branchResolver';
 import {
 	WebOrderError,
 	type FetchLike,
@@ -108,6 +109,31 @@ export function parseWebOrder(raw: unknown): WebOrder | null {
 
 function authHeaders(config: WebOrdersConfig): Record<string, string> {
 	return { authorization: `Bearer ${config.token}`, accept: 'application/json' };
+}
+
+/** Invalidate only after commit. Never forward catalog fields, cart data or customer details. */
+export function notifyMenuChanged(
+	platform: App.Platform | undefined,
+	branch: BranchId,
+	fetchImpl: FetchLike = fetch
+): void {
+	const config = readWebOrdersConfig(platform?.env);
+	const outlet = outletForBranch(branch);
+	if (!config || !outlet) return;
+	const send = async () => {
+		const res = await fetchImpl(
+			`${config.baseUrl}/api/pos/menu?outlet=${encodeURIComponent(outlet)}`,
+			{
+				method: 'POST',
+				headers: authHeaders(config),
+				redirect: 'error',
+				signal: AbortSignal.timeout(2500)
+			}
+		);
+		if (!res.ok) throw new Error('Menu notification rejected');
+	};
+	const task = send().catch(() => console.warn('[web-orders] notifikasi menu tertunda', branch));
+	platform?.context?.waitUntil(task);
 }
 
 export interface WebOrderQueue {

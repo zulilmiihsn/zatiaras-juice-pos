@@ -20,11 +20,10 @@
 	import NomorPesananLabel from '$lib/components/shared/NomorPesananLabel.svelte';
 	import OrderItemsList from '$lib/components/antrean/OrderItemsList.svelte';
 	import WebOrdersPanel from '$lib/components/antrean/WebOrdersPanel.svelte';
-	import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
+	import { webOrders } from '$lib/stores/webOrders.svelte';
 
 	const s = createOrderQueueState();
-	let webPanel: { refresh: () => void } | undefined = $state();
-	let webCount = $state(0);
+	const webCount = $derived(webOrders.current?.orders.length ?? 0);
 	const incomingCount = $derived((s.tabCounts?.pending ?? 0) + webCount);
 	const unfinishedCount = $derived(s.pendingCount + webCount);
 	let selectedKey = $state<string | null>(null);
@@ -119,7 +118,7 @@
 				class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/40 bg-white/25 text-white shadow-xs backdrop-blur-xl transition-all hover:bg-white/40 active:scale-95"
 				data-preserve-search
 				onclick={() => {
-					webPanel?.refresh();
+					webOrders.current?.refresh();
 					void s.load(s.activeTab);
 				}}
 				aria-label="Muat ulang Antrean"
@@ -151,7 +150,7 @@
 						? 'text-pink-700'
 						: 'text-white'}"
 					onclick={() => {
-						webPanel?.refresh();
+						webOrders.current?.refresh();
 						void s.setTab('pending');
 					}}
 				>
@@ -309,14 +308,7 @@
 				</button>
 			</section>
 		{/if}
-		{#key selectedBranch.value}
-			<WebOrdersPanel
-				bind:this={webPanel}
-				active={s.activeTab === 'pending'}
-				onCount={(count) => (webCount = count)}
-				onAccepted={() => s.setTab('processing')}
-			/>
-		{/key}
+		<WebOrdersPanel active={s.activeTab === 'pending'} onAccepted={() => s.setTab('processing')} />
 		{#if s.error}
 			<div
 				class="mb-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700"

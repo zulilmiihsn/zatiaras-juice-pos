@@ -1,122 +1,15 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import Globe from '@lucide/svelte/icons/globe';
-	import { subscribeToRealtimeTable } from '$lib/realtime/durableObjectClient';
-	import {
-		actOnWebOrder,
-		fetchWebOrders,
-		type WebItem,
-		type WebOrder
-	} from '$lib/services/webOrderService';
+	import { webOrders } from '$lib/stores/webOrders.svelte';
+	import type { WebItem } from '$lib/services/webOrderService';
 	import { formatRupiah } from '$lib/utils/currency';
-
-	/** Dipanggil setelah Terima berhasil agar daftar Diproses memuat kartu barunya. */
-	let {
-		active,
-		onAccepted,
-		onCount
-	}: {
-		active: boolean;
-		onAccepted: () => void;
-		onCount: (count: number) => void;
-	} = $props();
-
-	const POLL_MS = 15000;
+	let { active, onAccepted }: { active: boolean; onAccepted: () => void } = $props();
+	const queue = $derived(webOrders.current);
+	const orders = $derived(queue?.orders ?? []);
+	const busyId = $derived(queue?.busyId ?? null);
+	const message = $derived(queue?.message);
+	const unavailable = $derived(queue?.unavailable);
 	const LEVEL: Record<string, string> = { NORMAL: 'normal', LESS: 'sedikit', NONE: 'tanpa' };
-
-	let enabled = $state(false);
-	let unavailable = $state(false);
-	let orders = $state<WebOrder[]>([]);
-	let busyId = $state<string | null>(null);
-	let message = $state<string | null>(null);
-	let read: AbortController | null = null;
-	let dirty = false;
-	let disposed = false;
-	let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-
-	function display(next: WebOrder[]) {
-		if (next.some((row) => !orders.some((prior) => prior.id === row.id))) beep();
-		orders = next;
-		onCount(next.length);
-	}
-
-	function beep() {
-		try {
-			const ctx = new AudioContext();
-			const osc = ctx.createOscillator();
-			osc.frequency.value = 880;
-			osc.connect(ctx.destination);
-			osc.start();
-			osc.stop(ctx.currentTime + 0.25);
-			osc.onended = () => void ctx.close();
-		} catch (error) {
-			console.warn('[antrean-web] bunyi pemberitahuan tidak tersedia', error);
-		}
-	}
-
-	// Coalesce connection, focus and WebSocket events; retain an invalidation during a read.
-	export function refresh() {
-		if (disposed || document.hidden || !navigator.onLine) return;
-		dirty = true;
-		if (read || busyId || refreshTimer) return;
-		refreshTimer = setTimeout(() => {
-			refreshTimer = undefined;
-			void load();
-		}, 100);
-	}
-
-	async function load() {
-		if (disposed || document.hidden || !navigator.onLine || busyId || read) return;
-		dirty = false;
-		const controller = new AbortController();
-		read = controller;
-		const timeout = setTimeout(() => controller.abort(), 10000);
-		try {
-			const data = await fetchWebOrders(controller.signal);
-			if (read !== controller) return;
-			if (!data) {
-				unavailable = true;
-				return;
-			}
-			enabled = data.enabled;
-			unavailable = data.unavailable;
-			if (!unavailable) display(enabled ? data.orders : []);
-		} catch (error) {
-			if (read !== controller) return;
-			console.warn('[antrean-web] gagal memuat pesanan web', error);
-			unavailable = true;
-		} finally {
-			clearTimeout(timeout);
-			if (read === controller) {
-				read = null;
-				if (dirty) refresh();
-			}
-		}
-	}
-
-	async function act(order: WebOrder, action: 'terima' | 'tolak') {
-		if (busyId) return;
-		read?.abort();
-		read = null;
-		busyId = order.id;
-		message = null;
-		try {
-			const result = await actOnWebOrder(order.id, action);
-			if (!result.ok) {
-				message = result.message;
-				return;
-			}
-			if (disposed) return;
-			display(orders.filter((candidate) => candidate.id !== order.id));
-			if (action === 'terima') onAccepted();
-		} catch (error) {
-			console.warn('[antrean-web] aksi gagal', error);
-			message = 'Tidak bisa menghubungi server. Coba lagi.';
-		} finally {
-			busyId = null;
-			refresh();
-		}
-	}
 
 	function describe(item: WebItem): string {
 		const options = [
@@ -126,32 +19,9 @@
 		].filter(Boolean);
 		return `${item.qty}× ${item.name ?? item.menuItemId}${options.length ? ` (${options.join(', ')})` : ''}`;
 	}
-
-	onMount(() => {
-		onCount(0);
-		const unsubscribe = subscribeToRealtimeTable('web_orders', refresh);
-		const timer = window.setInterval(refresh, POLL_MS);
-		window.addEventListener('realtime-connected', refresh);
-		window.addEventListener('online', refresh);
-		window.addEventListener('focus', refresh);
-		document.addEventListener('visibilitychange', refresh);
-		refresh();
-		return () => {
-			disposed = true;
-			read?.abort();
-			read = null;
-			clearTimeout(refreshTimer);
-			window.clearInterval(timer);
-			unsubscribe?.();
-			window.removeEventListener('realtime-connected', refresh);
-			window.removeEventListener('online', refresh);
-			window.removeEventListener('focus', refresh);
-			document.removeEventListener('visibilitychange', refresh);
-		};
-	});
 </script>
 
-{#if active && (enabled || unavailable)}
+{#if active && (queue?.enabled || unavailable)}
 	<section class="mb-4 space-y-3" aria-label="Pesanan web menunggu kasir">
 		<div class="flex items-center gap-2 px-1 text-sm font-extrabold text-pink-800">
 			<Globe class="h-4 w-4" />
@@ -210,7 +80,7 @@
 						<button
 							type="button"
 							disabled={busyId !== null}
-							onclick={() => act(order, 'tolak')}
+							onclick={() => queue?.act(order, 'tolak', onAccepted)}
 							class="min-h-[44px] flex-1 cursor-pointer rounded-full border border-rose-200 bg-white px-4 text-sm font-bold text-rose-700 disabled:opacity-50"
 						>
 							Tolak
@@ -219,7 +89,7 @@
 					<button
 						type="button"
 						disabled={busyId !== null}
-						onclick={() => act(order, 'terima')}
+						onclick={() => queue?.act(order, 'terima', onAccepted)}
 						class="min-h-[44px] flex-[2] cursor-pointer rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 px-4 text-sm font-bold text-white shadow-md disabled:opacity-50"
 					>
 						{busyId === order.id

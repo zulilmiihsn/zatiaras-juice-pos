@@ -95,6 +95,82 @@ async function device(
 		throw error;
 	}
 }
+test('web order rings once outside Antrean and opens its waiting queue', async ({
+	browser,
+	baseURL
+}) => {
+	const { context, page } = await device(browser, baseURL);
+	try {
+		let orderId: string | null = null;
+		let reads = 0;
+		let signal: (() => void) | undefined;
+		await page.routeWebSocket('**/api/realtime?*', (socket) => {
+			signal = () => socket.send(JSON.stringify({ table: 'web_orders', action: 'sync' }));
+		});
+		await page.route('**/api/antrean/web', async (route) => {
+			const orders = orderId
+				? [
+						{
+							id: orderId,
+							name: 'Pesanan daring',
+							state: 'AWAITING_CASHIER',
+							items: [],
+							total: 10000,
+							uniqueCode: 15,
+							payTotal: 10015
+						}
+					]
+				: [];
+			await route.fulfill({
+				json: { ok: true, data: { enabled: true, unavailable: false, orders } }
+			});
+			reads++;
+		});
+		await page.goto('/pos');
+		// A fulfilled request can belong to the previous document. Wait for this queue's baseline.
+		await expect
+			.poll(() =>
+				page.evaluate(async () => {
+					const path = '/src/lib/stores/webOrders.svelte.ts';
+					const queue = (await import(/* @vite-ignore */ path)).webOrders.current;
+					return queue?.enabled && !queue.unavailable && queue.orders.length === 0;
+				})
+			)
+			.toBe(true);
+		await expect.poll(() => Boolean(signal)).toBe(true);
+		await page.keyboard.press('Tab');
+		await expect
+			.poll(() =>
+				page.evaluate(async () => {
+					const path = '/src/lib/stores/orderNotificationState.svelte.ts';
+					return (await import(/* @vite-ignore */ path)).orderNotifications.audioReady;
+				})
+			)
+			.toBe(true);
+		const before = await chimeStarts(page);
+		orderId = 'ZT-ABC234';
+		signal!();
+		await expect(page.getByText('1 pesanan web menunggu kasir')).toBeVisible({ timeout: 4000 });
+		await expect.poll(() => chimeStarts(page)).toBe(before + 3);
+		const readCount = reads;
+		signal!();
+		await expect.poll(() => reads).toBeGreaterThan(readCount);
+		await page.getByRole('link', { name: 'Buka Antrean', exact: true }).click();
+		await expect(page.getByTestId('web-order-card')).toContainText('ZT-ABC234');
+		expect(await chimeStarts(page)).toBe(before + 3);
+		await page.evaluate(async () => {
+			const path = '/src/lib/stores/orderNotificationState.svelte.ts';
+			await (await import(/* @vite-ignore */ path)).orderNotifications.setSound(false);
+		});
+		orderId = 'ZT-ABC235';
+		signal!();
+		await expect(page.getByTestId('web-order-card')).toContainText('ZT-ABC235');
+		expect(await chimeStarts(page)).toBe(before + 3);
+	} finally {
+		await context.close();
+	}
+});
+
 async function local(page: Page) {
 	return page.evaluate(async () => {
 		// The browser must load the actual Vite module; a Node static import cannot access browser IndexedDB.

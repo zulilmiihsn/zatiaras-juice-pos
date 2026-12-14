@@ -4,6 +4,8 @@
 	import BellRing from '@lucide/svelte/icons/bell-ring';
 	import X from '@lucide/svelte/icons/x';
 	import { orderNotifications } from '$lib/stores/orderNotificationState.svelte';
+	import { webOrders } from '$lib/stores/webOrders.svelte';
+	import { page } from '$app/state';
 	import { swipeDismiss } from '$lib/utils/swipeDismiss';
 
 	// Halaman memakai sidebar (md+): tengahkan kartu di area konten, bukan di seluruh layar.
@@ -15,6 +17,11 @@
 	// Menutup (geser atau tombol X) hanya menyembunyikan banner: pesanan tetap belum terlihat dan
 	// bunyi tetap berulang sampai Antrean dibuka. Banner muncul lagi saat ada pesanan baru.
 	let dismissedCount = $state(0);
+	let dismissedWeb = $state<string[]>([]);
+	const pendingWeb = $derived(webOrders.current?.orders.map((order) => order.id) ?? []);
+	const showWeb = $derived(
+		page.url.pathname !== '/antrean' && pendingWeb.some((id) => !dismissedWeb.includes(id))
+	);
 	let dragging = $state(false);
 	// Dipertahankan sampai animasi keluar selesai (onoutroend) agar banner tidak melompat balik.
 	let dragY = $state(0);
@@ -26,10 +33,11 @@
 
 	function dismiss() {
 		dismissedCount = orderNotifications.unseenCount;
+		dismissedWeb = pendingWeb;
 	}
 </script>
 
-{#if orderNotifications.unseenCount > dismissedCount}
+{#if showWeb || orderNotifications.unseenCount > dismissedCount}
 	<!--
 		Melayang di atas halaman (bukan di alur dokumen) supaya tidak mendorong header turun dan
 		meninggalkan pita putih di atasnya. Pembungkus tak menangkap klik; hanya kartunya.
@@ -78,7 +86,9 @@
 					<BellRing class="h-5 w-5" />
 				</span>
 				<div class="min-w-0">
-					<p class="text-sm font-extrabold text-slate-900">Pesanan baru masuk</p>
+					<p class="text-sm font-extrabold text-slate-900">
+						{showWeb ? `${pendingWeb.length} pesanan web menunggu kasir` : 'Pesanan baru masuk'}
+					</p>
 					<p class="mt-0.5 text-xs leading-snug text-slate-600">
 						Membuka Antrean tidak menandai pesanan selesai.
 					</p>

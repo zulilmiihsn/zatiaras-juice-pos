@@ -1,5 +1,11 @@
-import { getD1Database, getDrizzleDb, requireBranch } from '$lib/server/branchResolver';
+import {
+	getD1Database,
+	getDrizzleDb,
+	normalizeBranch,
+	requireBranch
+} from '$lib/server/branchResolver';
 import { DomainError } from '$lib/server/domainError';
+import { notifyMenuChanged } from '$lib/server/webOrders/client';
 import { publishBranchEvent, type RealtimeTable } from '$lib/server/realtimePublisher';
 import { appendAuditLog } from '$lib/server/auditLog';
 import type { D1Database } from '@cloudflare/workers-types';
@@ -43,6 +49,8 @@ export async function publish(
 	action: 'insert' | 'update' | 'delete' | 'upsert',
 	extra: Record<string, unknown> = {}
 ) {
+	if (table === 'produk' || table === 'kategori' || table === 'stock_policy')
+		notifyMenuChanged(platform, normalizeBranch(branch));
 	await publishBranchEvent(platform?.env, branch, table, action, extra);
 }
 

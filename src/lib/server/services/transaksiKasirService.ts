@@ -1,6 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { buildDailySummaryReversalStatements } from '$lib/server/dailySummary';
-import { requireBranch, type BranchContext } from '$lib/server/branchResolver';
+import { normalizeBranch, requireBranch, type BranchContext } from '$lib/server/branchResolver';
+import { notifyMenuChanged } from '$lib/server/webOrders/client';
 import { toCursorPage } from '$lib/server/dataPagination';
 import { getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { newMutationToken, claimLedgerStatement, batchClaimChanges } from '$lib/server/ledgerCas';
@@ -329,13 +330,15 @@ export async function voidTransaksiKasir(
 		throw new DomainError(409, 'Transaksi berubah bersamaan. Muat ulang lalu coba lagi.');
 	}
 
+	const restoredProducts = usesLegacyProductFallback
+		? itemRows.filter((item) => item.produk_id).length
+		: productMutationRows.length;
+	if (restoredProducts) notifyMenuChanged(platform, normalizeBranch(branch));
 	await publish(platform, branch, 'transaksi_kasir', 'delete', { transaction_id: transactionId });
 	await publish(platform, branch, 'buku_kas', 'delete', { transaction_id: transactionId });
 	await auditDataChange(rawDb, branch, session, 'transaksi_kasir', 'void', null, {
 		transaction_id: transactionId,
-		restored_products: usesLegacyProductFallback
-			? itemRows.filter((item) => item.produk_id).length
-			: productMutationRows.length,
+		restored_products: restoredProducts,
 		restored_bahan: mutasiRows.length,
 		legacy_product_fallback: usesLegacyProductFallback,
 		restored_from_archive: restoredFromArchive

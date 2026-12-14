@@ -3,7 +3,11 @@ import { branchContext } from '../lib/server/branchResolver';
 import { CheckoutDomainError } from '../lib/server/checkout/utils';
 import { listOrderQueue, transitionOrderPreparation } from '../lib/server/orderQueue/useCase';
 import { writeStockPolicy } from '../lib/server/stock/stockPolicy';
-import { readWebOrdersConfig, parseWebOrder } from '../lib/server/webOrders/client';
+import {
+	readWebOrdersConfig,
+	parseWebOrder,
+	notifyMenuChanged
+} from '../lib/server/webOrders/client';
 import { outletForBranch, webKey, webOrderIdFromKey } from '../lib/server/webOrders/mapping';
 import {
 	acceptWebOrder,
@@ -30,6 +34,37 @@ const env = {
 	WEB_ORDERS_TOKEN: TOKEN
 };
 const platform = { env } as unknown as App.Platform;
+
+for (const branch of ['samarinda', 'berau', 'balikpapan'] as const) {
+	let pending: Promise<unknown> | undefined;
+	const calls: [string, RequestInit?][] = [];
+	const send = async (url: string, init?: RequestInit) => {
+		calls.push([url, init]);
+		return new Response(null, { status: 204 });
+	};
+	notifyMenuChanged(undefined, branch, send);
+	assert.equal(calls.length, 0);
+	notifyMenuChanged(
+		{
+			...platform,
+			context: {
+				waitUntil: (task) => {
+					pending = task;
+				}
+			}
+		},
+		branch,
+		send
+	);
+	assert.ok(pending);
+	await pending;
+	assert.equal(calls.length, 1);
+	const [url, init] = calls[0];
+	assert.equal(url, env.WEB_ORDERS_URL + '/api/pos/menu?outlet=' + outletForBranch(branch));
+	assert.equal(init?.method, 'POST');
+	assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ' + TOKEN);
+	assert.equal(init?.body, undefined);
+}
 
 /** Situs pesan palsu: menyimpan pesanan dan status, menerapkan aturan perpindahan sederhana. */
 function fakeWeb(initial: Array<Record<string, unknown>>) {
