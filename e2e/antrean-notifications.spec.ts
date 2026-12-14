@@ -148,6 +148,18 @@ test('web order rings once outside Antrean and opens its waiting queue', async (
 			)
 			.toBe(true);
 		const before = await chimeStarts(page);
+		// A session refresh replaces the profile object even when the cashier is unchanged.
+		const preserved = await page.evaluate(async () => {
+			const usersPath = '/src/lib/stores/userRole.svelte.ts';
+			const queuePath = '/src/lib/stores/webOrders.svelte.ts';
+			const { userProfile, userRole, setUserRole } = await import(/* @vite-ignore */ usersPath);
+			const { webOrders } = await import(/* @vite-ignore */ queuePath);
+			const baseline = webOrders.current;
+			setUserRole(userRole.value, { ...userProfile.value });
+			await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+			return baseline !== null && baseline === webOrders.current;
+		});
+		expect(preserved, 'same cashier keeps the loaded web queue').toBe(true);
 		orderId = 'ZT-ABC234';
 		signal!();
 		await expect(page.getByText('1 pesanan web menunggu kasir')).toBeVisible({ timeout: 4000 });
