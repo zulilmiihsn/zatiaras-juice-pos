@@ -66,6 +66,7 @@ await test('isPublicApiRequest mengizinkan hanya pasangan (pathname, method) pub
 		['/api/logout', 'POST'],
 		['/api/session', 'GET'],
 		['/api/public/menu', 'GET'],
+		['/api/public/web-orders/notify', 'POST'],
 		['/api/upload', 'GET'],
 		['/api/security-events', 'POST'],
 		['/api/pos/kiosk', 'GET'],
@@ -94,6 +95,10 @@ await test('isPublicApiRequest mengizinkan hanya pasangan (pathname, method) pub
 		['/api/public/menu', 'POST'],
 		['/api/public/menu', 'PUT'],
 		['/api/public/menu', 'DELETE'],
+		['/api/public/web-orders/notify', 'GET'],
+		['/api/public/web-orders/notify', 'PUT'],
+		['/api/public/web-orders/notify/', 'POST'],
+		['/api/public/web-orders/notify/extra', 'POST'],
 		['/api/upload', 'POST'],
 		['/api/upload', 'DELETE'],
 		['/api/upload', 'PUT'],
@@ -290,6 +295,14 @@ await test('handle hooks.server fail-closed 401 untuk API terproteksi dan melolo
 		}
 
 		// Kontrak CSRF tetap berjalan lebih dulu untuk mutasi tanpa token CSRF.
+		{
+			const notify = await invokeHandle({
+				pathname: '/api/public/web-orders/notify',
+				method: 'POST'
+			});
+			assert.equal(notify.resolveCalls, 1);
+			assert.equal(notify.response.status, 200);
+		}
 		{
 			const { response, resolveCalls } = await invokeHandle({
 				pathname: '/api/buku-kas',

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Cookies } from '@sveltejs/kit';
+import { WEB_ORDER_NOTIFY_PATH } from './apiAuthPolicy';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 export const CSRF_COOKIE = 'zatiaras_csrf';
@@ -29,6 +30,8 @@ export function reuseOrIssueCsrfToken(cookie: unknown, issue: () => string): str
 }
 
 export function isCsrfProtectedRequest(pathname: string, method: string): boolean {
+	// This exact server-to-server signal rejects cookie authentication and requires a bearer.
+	if (method === 'POST' && pathname === WEB_ORDER_NOTIFY_PATH) return false;
 	return (
 		pathname.startsWith('/api/') &&
 		MUTATING_METHODS.has(method) &&

@@ -1,5 +1,6 @@
 import { branchForOutlet, type BranchId } from './branchResolver';
-import { bodyErrorResponse, readJsonBody, RequestBodyError } from './requestBody';
+import { WEB_ORDER_NOTIFY_PATH } from './apiAuthPolicy';
+import { bodyErrorResponse, hasEmptyBody, readJsonBody, RequestBodyError } from './requestBody';
 import { constantTimeEqual } from './secureCompare';
 import { cutoverMaintenanceResponse } from './cutoverMaintenance';
 import { extractBranchFromProductImageKey, isPublicProductImageKey } from './r2ObjectPolicy';
@@ -143,7 +144,10 @@ export function createBranchIngress(options: IngressOptions) {
 
 		let branch: BranchId;
 		let proxied: Request;
-		if (request.method === 'GET' && url.pathname === '/api/public/menu') {
+		const notify = request.method === 'POST' && url.pathname === WEB_ORDER_NOTIFY_PATH;
+		if (notify || (request.method === 'GET' && url.pathname === '/api/public/menu')) {
+			if (notify && (url.searchParams.size !== 1 || !(await hasEmptyBody(incoming))))
+				return new Response(null, { status: 400 });
 			// Menu publik situs pesan: cabang dari outlet; token Bearer tetap wajib dicek handler backend.
 			const outlet = url.searchParams.get('outlet') ?? '';
 			const target = branchForOutlet(outlet);
@@ -153,7 +157,11 @@ export function createBranchIngress(options: IngressOptions) {
 			const menuHeaders = new Headers({ accept: 'application/json' });
 			const authorization = request.headers.get('authorization');
 			if (authorization) menuHeaders.set('authorization', authorization);
-			proxied = new Request(url, { method: 'GET', signal: request.signal, headers: menuHeaders });
+			proxied = new Request(url, {
+				method: request.method,
+				signal: request.signal,
+				headers: menuHeaders
+			});
 		} else if (request.method === 'GET' && url.pathname === '/api/upload') {
 			const key = url.searchParams.get('key');
 			if (!isPublicProductImageKey(key)) return new Response(null, { status: 404 });

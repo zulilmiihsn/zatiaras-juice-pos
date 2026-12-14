@@ -69,6 +69,67 @@ test('queue defaults to Masuk with wider tabs and badges only for active orders'
 	await expect(done.getByTestId('queue-tab-count')).toHaveCount(0);
 });
 
+test('web orders refresh on branch events across tabs, reconnect and manual reload', async ({
+	page
+}) => {
+	await loginAsOwner(page);
+	let signal: (() => void) | undefined;
+	await page.routeWebSocket('**/api/realtime?*', (socket) => {
+		signal = () => socket.send(JSON.stringify({ table: 'web_orders', action: 'sync' }));
+	});
+	let waiting = false;
+	await page.route('**/api/antrean/web', async (route) => {
+		const orders = waiting
+			? [
+					{
+						id: 'ZT-ABC234',
+						name: 'Pesanan uji daring',
+						state: 'AWAITING_CASHIER',
+						items: [],
+						total: 10000,
+						uniqueCode: 15,
+						payTotal: 10015
+					}
+				]
+			: [];
+		await route.fulfill({
+			json: { ok: true, data: { enabled: true, unavailable: false, orders } }
+		});
+	});
+	await page.route('**/api/antrean?*', async (route) => {
+		await route.fulfill({
+			json: {
+				ok: true,
+				data: {
+					items: [],
+					hasMore: false,
+					nextCursor: null,
+					pending_count: 0,
+					counts: { pending: 0, processing: 0, done: 0 }
+				}
+			}
+		});
+	});
+	await page.goto('/antrean');
+	await expect(page.getByRole('region', { name: 'Pesanan web menunggu kasir' })).toBeVisible();
+	await expect.poll(() => Boolean(signal)).toBe(true);
+	await selectTab(page, 'Diproses');
+	waiting = true;
+	signal!();
+	const masuk = page.getByRole('tab', { name: 'Masuk', exact: true });
+	await expect(masuk.getByTestId('queue-tab-count')).toHaveText('1', { timeout: 4000 });
+	await expect(masuk).toHaveAttribute('aria-selected', 'false');
+	await selectTab(page, 'Masuk');
+	const card = page.getByTestId('web-order-card');
+	await expect(card).toContainText('ZT-ABC234');
+	waiting = false;
+	await page.evaluate(() => window.dispatchEvent(new Event('realtime-connected')));
+	await expect(card).toHaveCount(0, { timeout: 4000 });
+	waiting = true;
+	await page.getByRole('button', { name: 'Muat ulang Antrean', exact: true }).click();
+	await expect(card).toBeVisible({ timeout: 4000 });
+});
+
 test('owner checkout appears in Antrean with Indonesian labels', async ({ page }) => {
 	await loginAsOwner(page);
 	const customer = `UAT Antrean ${Date.now().toString().slice(-6)}`;

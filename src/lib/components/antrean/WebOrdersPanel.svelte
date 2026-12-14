@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Globe from '@lucide/svelte/icons/globe';
+	import { subscribeToRealtimeTable } from '$lib/realtime/durableObjectClient';
 	import {
 		actOnWebOrder,
 		fetchWebOrders,
@@ -10,7 +11,15 @@
 	import { formatRupiah } from '$lib/utils/currency';
 
 	/** Dipanggil setelah Terima berhasil agar daftar Diproses memuat kartu barunya. */
-	let { onAccepted }: { onAccepted?: () => void } = $props();
+	let {
+		active,
+		onAccepted,
+		onCount
+	}: {
+		active: boolean;
+		onAccepted: () => void;
+		onCount: (count: number) => void;
+	} = $props();
 
 	const POLL_MS = 15000;
 	const LEVEL: Record<string, string> = { NORMAL: 'normal', LESS: 'sedikit', NONE: 'tanpa' };
@@ -20,7 +29,16 @@
 	let orders = $state<WebOrder[]>([]);
 	let busyId = $state<string | null>(null);
 	let message = $state<string | null>(null);
-	let lastCount = 0;
+	let read: AbortController | null = null;
+	let dirty = false;
+	let disposed = false;
+	let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function display(next: WebOrder[]) {
+		if (next.some((row) => !orders.some((prior) => prior.id === row.id))) beep();
+		orders = next;
+		onCount(next.length);
+	}
 
 	function beep() {
 		try {
@@ -36,28 +54,50 @@
 		}
 	}
 
+	// Coalesce connection, focus and WebSocket events; retain an invalidation during a read.
+	export function refresh() {
+		if (disposed || document.hidden || !navigator.onLine) return;
+		dirty = true;
+		if (read || busyId || refreshTimer) return;
+		refreshTimer = setTimeout(() => {
+			refreshTimer = undefined;
+			void load();
+		}, 100);
+	}
+
 	async function load() {
+		if (disposed || document.hidden || !navigator.onLine || busyId || read) return;
+		dirty = false;
+		const controller = new AbortController();
+		read = controller;
+		const timeout = setTimeout(() => controller.abort(), 10000);
 		try {
-			const data = await fetchWebOrders();
+			const data = await fetchWebOrders(controller.signal);
+			if (read !== controller) return;
 			if (!data) {
 				unavailable = true;
 				return;
 			}
 			enabled = data.enabled;
 			unavailable = data.unavailable;
-			if (!data.unavailable) {
-				if (data.orders.length > lastCount) beep();
-				lastCount = data.orders.length;
-				orders = data.orders;
-			}
+			if (!unavailable) display(enabled ? data.orders : []);
 		} catch (error) {
+			if (read !== controller) return;
 			console.warn('[antrean-web] gagal memuat pesanan web', error);
 			unavailable = true;
+		} finally {
+			clearTimeout(timeout);
+			if (read === controller) {
+				read = null;
+				if (dirty) refresh();
+			}
 		}
 	}
 
 	async function act(order: WebOrder, action: 'terima' | 'tolak') {
 		if (busyId) return;
+		read?.abort();
+		read = null;
 		busyId = order.id;
 		message = null;
 		try {
@@ -66,14 +106,15 @@
 				message = result.message;
 				return;
 			}
-			orders = orders.filter((candidate) => candidate.id !== order.id);
-			lastCount = orders.length;
-			if (action === 'terima') onAccepted?.();
+			if (disposed) return;
+			display(orders.filter((candidate) => candidate.id !== order.id));
+			if (action === 'terima') onAccepted();
 		} catch (error) {
 			console.warn('[antrean-web] aksi gagal', error);
 			message = 'Tidak bisa menghubungi server. Coba lagi.';
 		} finally {
 			busyId = null;
+			refresh();
 		}
 	}
 
@@ -87,15 +128,30 @@
 	}
 
 	onMount(() => {
-		void load();
-		const timer = window.setInterval(() => {
-			if (document.visibilityState === 'visible') void load();
-		}, POLL_MS);
-		return () => window.clearInterval(timer);
+		onCount(0);
+		const unsubscribe = subscribeToRealtimeTable('web_orders', refresh);
+		const timer = window.setInterval(refresh, POLL_MS);
+		window.addEventListener('realtime-connected', refresh);
+		window.addEventListener('online', refresh);
+		window.addEventListener('focus', refresh);
+		document.addEventListener('visibilitychange', refresh);
+		refresh();
+		return () => {
+			disposed = true;
+			read?.abort();
+			read = null;
+			clearTimeout(refreshTimer);
+			window.clearInterval(timer);
+			unsubscribe?.();
+			window.removeEventListener('realtime-connected', refresh);
+			window.removeEventListener('online', refresh);
+			window.removeEventListener('focus', refresh);
+			document.removeEventListener('visibilitychange', refresh);
+		};
 	});
 </script>
 
-{#if enabled}
+{#if active && (enabled || unavailable)}
 	<section class="mb-4 space-y-3" aria-label="Pesanan web menunggu kasir">
 		<div class="flex items-center gap-2 px-1 text-sm font-extrabold text-pink-800">
 			<Globe class="h-4 w-4" />
