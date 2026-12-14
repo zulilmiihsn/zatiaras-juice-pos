@@ -126,7 +126,8 @@ export function notifyMenuChanged(
 			{
 				method: 'POST',
 				headers: authHeaders(config),
-				redirect: 'error',
+				// Workers only support follow/manual. Reject redirects below without forwarding the bearer.
+				redirect: 'manual',
 				signal: AbortSignal.timeout(2500)
 			}
 		);
