@@ -62,6 +62,11 @@ for (const branch of ['samarinda', 'berau', 'balikpapan'] as const) {
 	const [url, init] = calls[0];
 	assert.equal(url, env.WEB_ORDERS_URL + '/api/pos/menu?outlet=' + outletForBranch(branch));
 	assert.equal(init?.method, 'POST');
+	assert.equal(
+		init?.redirect,
+		'manual',
+		'Sinyal menu harus menolak pengalihan di Cloudflare Workers'
+	);
 	assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ' + TOKEN);
 	assert.equal(init?.body, undefined);
 }
