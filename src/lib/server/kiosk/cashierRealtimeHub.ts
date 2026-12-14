@@ -24,7 +24,12 @@ import { initializeKioskShift } from './initializeKioskShift';
 import { readKioskInventorySeed } from './kioskInventory';
 import { readKioskOrderHandoff, seedKioskOrderHandoff } from './kioskOrderHandoff';
 import { drainKioskProjection } from './kioskD1Projection';
-import { armKioskProjection, readKioskProjectionStatus } from './kioskProjectionQueue';
+import {
+	armKioskProjection,
+	readKioskProjectionStatus,
+	reserveProjectionRetry,
+	scheduleIdleProjection
+} from './kioskProjectionQueue';
 import {
 	KIOSK_ARCHIVE_JOB,
 	OWNER_ARCHIVE_JOB,
@@ -65,16 +70,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 		if (this.env.BRANCH_ACCOUNT_MODE !== 'backend') return;
 		const branch = branchContext(normalizeBranch(this.env.BRANCH_ACCOUNT_IDENTITY));
 		if (!kioskPilotEnvironment(this.env, branch)) return;
-		const shouldDrain = await this.state.storage.transaction(async (tx) => {
-			if (
-				(await tx.get('shift:active')) === undefined ||
-				(await tx.get('shift:open-policy')) === 'rolled-back'
-			)
-				return false;
-			// Reserve a durable retry before touching D1; retries must survive restarts and quota outages.
-			await armKioskProjection(tx, Date.now() + 60000);
-			return true;
-		});
+		const shouldDrain = await this.state.storage.transaction(reserveProjectionRetry);
 		if (!shouldDrain) return;
 		try {
 			await this.drainProjection(branch);
@@ -86,11 +82,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 			});
 			return;
 		}
-		await this.state.storage.transaction(async (tx) => {
-			const status = await readKioskProjectionStatus(tx);
-			// Keep refreshing prices off-shift, but avoid one alarm per minute when the outbox is empty.
-			if (status.pending === 0) await tx.setAlarm(Date.now() + 60 * 60000);
-		});
+		await this.state.storage.transaction(scheduleIdleProjection);
 	}
 
 	private activeProjection?: Promise<void>;

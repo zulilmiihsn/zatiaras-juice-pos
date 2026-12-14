@@ -48,6 +48,25 @@ export async function armKioskProjection(tx: ProjectionTransaction, at: number) 
 	if (current === null || current > at) await tx.setAlarm(at);
 }
 
+export async function reserveProjectionRetry(tx: ProjectionTransaction): Promise<boolean> {
+	if (
+		(await tx.get('shift:active')) === undefined ||
+		(await tx.get('shift:open-policy')) === 'rolled-back'
+	)
+		return false;
+	// Reserve a durable retry before touching D1; retries must survive restarts and quota outages.
+	await armKioskProjection(tx, Date.now() + 60000);
+	return true;
+}
+
+export async function scheduleIdleProjection(
+	tx: Pick<DurableObjectTransaction, 'get' | 'setAlarm'>
+) {
+	const status = await readKioskProjectionStatus(tx);
+	// Keep refreshing prices off-shift, but avoid one alarm per minute when the outbox is empty.
+	if (status.pending === 0) await tx.setAlarm(Date.now() + 60 * 60000);
+}
+
 /** Outbox references immutable records written in the same transaction. */
 export async function enqueueKioskProjection(
 	tx: ProjectionTransaction,
