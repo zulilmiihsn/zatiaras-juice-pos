@@ -379,6 +379,22 @@ export async function claimNotificationAlarm(contextId: string, owner: string): 
 	});
 	return claimed;
 }
+// The IndexedDB read-modify-write is atomic across all open tabs on this device.
+export async function claimWebOrderChime(identity: string, ids: string[]): Promise<boolean> {
+	let claimed = false;
+	await update<{ identity: string; ids: string[] }>(
+		'web-order-chimes',
+		(previous) => {
+			const recent = previous?.identity === identity ? previous.ids : [];
+			const added = ids.filter((id) => !recent.includes(id));
+			claimed = added.length > 0;
+			return { identity, ids: [...recent, ...added].slice(-128) };
+		},
+		notificationStore
+	);
+	return claimed;
+}
+
 export async function readNotificationSound(): Promise<boolean> {
 	const preference = await get<NotificationSoundPreference>('sound-preference', notificationStore);
 	if (

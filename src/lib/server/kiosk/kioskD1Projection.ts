@@ -13,6 +13,7 @@ import { projectKioskStockPolicy } from './kioskStockPolicy';
 import { projectKioskPurchase, type KioskPurchaseRecord } from './kioskPurchase';
 import { projectKioskCatalog, type KioskCatalogRecord } from './kioskCatalogCommand';
 import { publishKioskCatalog } from './kioskCatalog';
+import { notifyMenuChanged } from '../webOrders/client';
 import { buildKioskCatalog } from './prepareKioskCatalog';
 import {
 	projectAndInstallKioskReconciliation,
@@ -137,11 +138,18 @@ export async function drainKioskProjection(
 				event.record as ReconciliationCommand,
 				event.sequence
 			);
+			notifyMenuChanged(platform, branch);
 			continue;
 		}
 		await projectKioskEvent(platform, branch, event);
 		if (!(await acknowledgeKioskProjection(storage, event.sequence)))
 			throw new Error('Konfirmasi sinkronisasi kios tidak berurutan');
+		if (
+			event.kind === 'catalog-updated' ||
+			event.kind === 'stock-policy-disabled' ||
+			event.kind === 'purchase-recorded'
+		)
+			notifyMenuChanged(platform, branch);
 		if (event.kind === 'catalog-updated') {
 			try {
 				const catalog = await buildKioskCatalog(platform, branch);

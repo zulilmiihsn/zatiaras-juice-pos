@@ -50,6 +50,7 @@ import { RealtimeDurableObject as RealtimeHub } from '../realtimeDurableObject.j
 export class RealtimeDurableObject extends RealtimeHub {
 	constructor(
 		private state: ConstructorParameters<typeof RealtimeHub>[0] & {
+			waitUntil?(promise: Promise<unknown>): void;
 			storage: Pick<DurableObjectStorage, 'get' | 'transaction'> & { sql: SqlStorage };
 		},
 		env: Record<string, unknown>
@@ -112,7 +113,14 @@ export class RealtimeDurableObject extends RealtimeHub {
 				console.warn('[kiosk-catalog] Penyegaran tertunda', branch);
 			}
 		}
-		await drainKioskProjection(this.state.storage, { env: this.env }, branch);
+		await drainKioskProjection(
+			this.state.storage,
+			{
+				env: this.env,
+				context: { waitUntil: (task) => this.state.waitUntil?.(task) }
+			},
+			branch
+		);
 	}
 
 	private async changeShift(

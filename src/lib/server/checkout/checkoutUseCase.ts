@@ -21,6 +21,7 @@ import {
 	type RealtimeTable
 } from '../realtimePublisher';
 import { settlePostCommitEffects } from '../postCommit';
+import { notifyMenuChanged } from '../webOrders/client';
 import { auditIntentStatement, type AuditLogInput } from '../auditLog';
 import { consumePosRateLimit } from './posRateLimit';
 import { buildOrderCreatedStatement } from '../orderNotifications/repository';
@@ -491,6 +492,7 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 	}
 
 	// Intent is already durable. Audit delivery is owned by the scheduled drain, not request lifetime.
+	if (stockDeductions.size > 0) notifyMenuChanged(platform, branch);
 	await publishCheckoutEvents(platform, branch, {
 		bukuKasId,
 		transactionId,
