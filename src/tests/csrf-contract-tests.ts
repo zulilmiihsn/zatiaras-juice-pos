@@ -62,6 +62,11 @@ test('CSRF independently initialized cookie jars still mint independently; no fa
 });
 
 test('CSRF protection keeps all mutating methods and exact existing exemptions', () => {
+	const notify = '/api/public/web-orders/notify';
+	assert.equal(isCsrfProtectedRequest(notify, 'POST'), false);
+	assert.equal(isCsrfProtectedRequest(notify + '/', 'POST'), true);
+	for (const method of ['DELETE', 'PATCH', 'PUT'])
+		assert.equal(isCsrfProtectedRequest(notify, method), true);
 	for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
 		for (const path of [
 			'/api/buku-kas',

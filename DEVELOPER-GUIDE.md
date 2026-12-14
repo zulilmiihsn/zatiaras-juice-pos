@@ -256,6 +256,11 @@ dan log teredaksi. Hanya model OpenRouter `:free` yang diizinkan; model diatur e
 ### 3.10 Pesanan web (Web Orders)
 
 `src/lib/server/webOrders/` menghubungkan situs pemesanan pelanggan dengan tab Masuk di Antrean.
+Situs mengirim `POST /api/public/web-orders/notify?outlet=<id>` tanpa body dengan Bearer
+`WEB_ORDERS_TOKEN`. Backend mencocokkan outlet dengan identitas cabang dan menyiarkan
+`web_orders` tanpa data pesanan. Panel mengambil ulang antrean melalui sesi kasir, termasuk
+saat tab lain aktif, koneksi pulih, dan halaman kembali terlihat. Polling 15 detik tetap berjalan
+sebagai cadangan ketika halaman terlihat.
 `GET /api/public/menu` melayani katalog publik; kasir melihat pesanan masuk melalui
 `WebOrdersPanel.svelte` (`src/lib/services/webOrderService.ts`) dan menerima/menolak lewat
 `/api/antrean/web/[id]/terima` serta `/api/antrean/web/[id]/tolak`. Saat diterima, pesanan

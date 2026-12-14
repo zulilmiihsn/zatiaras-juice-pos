@@ -14,6 +14,7 @@ import {
 import { WebOrderError } from '../lib/server/webOrders/types';
 import { loadPublicMenu } from '../lib/server/webOrders/publicMenu';
 import { GET as MenuGet } from '../routes/api/public/menu/+server';
+import { POST as notify } from '../routes/api/public/web-orders/notify/+server';
 import { createTestD1 } from './helpers/testD1';
 
 const TOKEN = 'web-orders-test-token-24-chars-min';
@@ -420,6 +421,66 @@ try {
 			DB_BALIKPAPAN_GROUP: db
 		}
 	} as unknown as App.Platform;
+	const notifications: unknown[] = [];
+	const notifyPlatform = {
+		env: {
+			WEB_ORDERS_TOKEN: TOKEN,
+			BRANCH_ACCOUNT_IDENTITY: 'samarinda',
+			REALTIME_HUB: {
+				idFromName: (branch: string) => branch,
+				get: (branch: string) => ({
+					fetch: async (request: Request) => {
+						notifications.push({ branch, payload: await request.json() });
+						return new Response(null, { status: 204 });
+					}
+				})
+			}
+		}
+	} as unknown as App.Platform;
+	const signal = async (query: string, authorization?: string, body?: string) => {
+		const url = new URL('https://pos.test/api/public/web-orders/notify?' + query);
+		const request = new Request(url, {
+			method: 'POST',
+			body,
+			headers: authorization ? { authorization } : {}
+		});
+		return notify({ request, url, platform: notifyPlatform } as never);
+	};
+	const bearer = 'Bearer ' + TOKEN;
+	await assert.rejects(signal('outlet=juanda'), { status: 401 });
+	await assert.rejects(signal('outlet=juanda', 'Bearer invalid'), { status: 401 });
+	await assert.rejects(signal('outlet=juanda', bearer, '{}'), { status: 400 });
+	await assert.rejects(signal('outlet=juanda&outlet=juanda', bearer), { status: 400 });
+	await assert.rejects(signal('outlet=merah-delima', bearer), { status: 404 });
+	await assert.rejects(signal('outlet=unknown', bearer), { status: 404 });
+	assert.equal(notifications.length, 0);
+	assert.equal((await signal('outlet=juanda', bearer)).status, 204);
+	assert.equal(notifications.length, 1);
+	const notificationUrl = new URL('https://pos.test/api/public/web-orders/notify?outlet=juanda');
+	const streamed = (body: string) =>
+		notify({
+			request: new Request(notificationUrl, {
+				method: 'POST',
+				headers: { authorization: bearer, 'content-length': '0' },
+				body
+			}),
+			url: notificationUrl,
+			platform: notifyPlatform
+		} as never);
+	assert.equal((await streamed('')).status, 204);
+	await assert.rejects(
+		Promise.resolve().then(() => streamed('unexpected')),
+		{ status: 400 }
+	);
+	assert.equal(notifications.length, 2);
+	const [published] = notifications as { branch: string; payload: Record<string, unknown> }[];
+	assert.equal(published.branch, 'samarinda');
+	assert.deepEqual(published.payload, {
+		branch_id: 'samarinda',
+		table: 'web_orders',
+		action: 'sync',
+		changed_at: published.payload.changed_at
+	});
 	const callMenu = async (outlet: string, authorization?: string, binding = menuPlatform) =>
 		MenuGet({
 			request: new Request(`https://pos.test/api/public/menu?outlet=${outlet}`, {

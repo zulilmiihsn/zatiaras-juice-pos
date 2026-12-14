@@ -1,6 +1,7 @@
 import type { PlatformEnv } from './branchResolver';
 
 export type RealtimeTable =
+	| 'web_orders'
 	| 'produk'
 	| 'kategori'
 	| 'tambahan'

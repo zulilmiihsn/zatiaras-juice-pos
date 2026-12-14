@@ -20,8 +20,13 @@
 	import NomorPesananLabel from '$lib/components/shared/NomorPesananLabel.svelte';
 	import OrderItemsList from '$lib/components/antrean/OrderItemsList.svelte';
 	import WebOrdersPanel from '$lib/components/antrean/WebOrdersPanel.svelte';
+	import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 
 	const s = createOrderQueueState();
+	let webPanel: { refresh: () => void } | undefined = $state();
+	let webCount = $state(0);
+	const incomingCount = $derived((s.tabCounts?.pending ?? 0) + webCount);
+	const unfinishedCount = $derived(s.pendingCount + webCount);
 	let selectedKey = $state<string | null>(null);
 	let now = $state<Date | null>(null);
 	let searchOpen = $state(false);
@@ -32,8 +37,8 @@
 			? 'Jumlah antrean belum diketahui'
 			: s.countSource === 'cached'
 				? `${s.pendingCount} pesanan belum selesai tersimpan di perangkat ini`
-				: s.pendingCount > 0
-					? `${s.pendingCount} pesanan belum selesai`
+				: unfinishedCount > 0
+					? `${unfinishedCount} pesanan belum selesai`
 					: 'Semua pesanan beres'
 	);
 	const headerNote = $derived(
@@ -113,7 +118,10 @@
 				type="button"
 				class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/40 bg-white/25 text-white shadow-xs backdrop-blur-xl transition-all hover:bg-white/40 active:scale-95"
 				data-preserve-search
-				onclick={() => s.load(s.activeTab)}
+				onclick={() => {
+					webPanel?.refresh();
+					void s.load(s.activeTab);
+				}}
 				aria-label="Muat ulang Antrean"
 			>
 				<RefreshCw class="h-4.5 w-4.5 stroke-[2.2]" />
@@ -136,23 +144,26 @@
 					type="button"
 					role="tab"
 					aria-label="Masuk"
-					aria-describedby={s.tabCounts?.pending ? 'queue-count-pending' : undefined}
+					aria-describedby={incomingCount ? 'queue-count-pending' : undefined}
 					aria-selected={s.activeTab === 'pending'}
 					class="z-10 flex h-9 min-h-0 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-xs font-bold transition-all duration-200 focus:outline-none max-[379px]:h-12 max-[379px]:flex-col max-[379px]:gap-0.5 md:h-10 md:text-sm {s.activeTab ===
 					'pending'
 						? 'text-pink-700'
 						: 'text-white'}"
-					onclick={() => s.setTab('pending')}
+					onclick={() => {
+						webPanel?.refresh();
+						void s.setTab('pending');
+					}}
 				>
 					Masuk
-					{#if s.tabCounts && s.tabCounts.pending > 0}
+					{#if incomingCount > 0}
 						<span
 							id="queue-count-pending"
 							data-testid="queue-tab-count"
 							class="queue-tab-count"
 							class:queue-tab-count-active={s.activeTab === 'pending'}
 							title={s.tabCountsCached ? 'Pesanan tersimpan di perangkat' : 'Jumlah pesanan masuk'}
-							>{s.tabCounts.pending}</span
+							>{incomingCount}</span
 						>
 					{/if}
 				</button>
@@ -298,9 +309,14 @@
 				</button>
 			</section>
 		{/if}
-		{#if s.activeTab === 'pending'}
-			<WebOrdersPanel onAccepted={() => s.setTab('processing')} />
-		{/if}
+		{#key selectedBranch.value}
+			<WebOrdersPanel
+				bind:this={webPanel}
+				active={s.activeTab === 'pending'}
+				onCount={(count) => (webCount = count)}
+				onAccepted={() => s.setTab('processing')}
+			/>
+		{/key}
 		{#if s.error}
 			<div
 				class="mb-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700"
@@ -318,7 +334,7 @@
 					</div>
 				{/each}
 			</div>
-		{:else if s.filteredItems.length === 0}
+		{:else if s.filteredItems.length === 0 && (s.activeTab !== 'pending' || !webCount)}
 			{#if s.searchKeyword.trim() && s.items.length > 0}
 				<div
 					class="flex flex-col items-center justify-center rounded-[24px] border border-dashed border-pink-200/80 bg-white/80 px-6 py-14 text-center"

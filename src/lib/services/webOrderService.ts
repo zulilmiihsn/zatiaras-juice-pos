@@ -29,8 +29,8 @@ export interface WebOrdersPayload {
 	orders: WebOrder[];
 }
 
-export async function fetchWebOrders(): Promise<WebOrdersPayload | null> {
-	const response = await fetch('/api/antrean/web', { cache: 'no-store' });
+export async function fetchWebOrders(signal?: AbortSignal): Promise<WebOrdersPayload | null> {
+	const response = await fetch('/api/antrean/web', { cache: 'no-store', signal });
 	if (!response.ok) return null;
 	const body = (await response.json()) as { data: WebOrdersPayload };
 	return body.data;

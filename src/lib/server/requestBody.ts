@@ -63,6 +63,19 @@ async function* readBoundedChunks(
 	}
 }
 
+/** Workers may expose a zero-length POST as a stream. Never trust Content-Length alone. */
+export async function hasEmptyBody(request: Request): Promise<boolean> {
+	const length = request.headers.get('content-length');
+	if (length !== null && length !== '0') return false;
+	if (!request.body) return true;
+	try {
+		return (await readBinaryBody(request, 0)).length === 0;
+	} catch (error) {
+		if (error instanceof RequestBodyError) return false;
+		throw error;
+	}
+}
+
 export async function readJsonBody(
 	request: Request,
 	maxBytes: number = DEFAULT_MAX_BODY_BYTES

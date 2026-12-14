@@ -184,6 +184,12 @@ function fixture(paused = false) {
 				assert.equal(internal.headers.get('cookie'), null);
 				assert.equal(internal.headers.get('authorization'), 'Bearer fixture-menu');
 			}
+			if (url.pathname === '/api/public/web-orders/notify') {
+				assert.equal(internal.method, 'POST');
+				assert.equal(internal.headers.get('cookie'), null);
+				assert.equal(internal.headers.get('authorization'), 'Bearer fixture-notify');
+				assert.equal(internal.headers.get('origin'), null);
+			}
 			if (outages.has(branch)) throw new Error('Backend offline');
 			if (url.pathname === '/api/veriflogin') {
 				assert.equal(internal.headers.get('origin'), origin);
@@ -326,6 +332,36 @@ test('menu publik dirutekan ke cabang outlet tanpa sesi; method lain dan outlet 
 		called,
 		outlets.map(([, branch]) => branch)
 	);
+});
+
+test('notifikasi web hanya menuju cabang dari satu outlet dan tanpa sesi atau isi', async () => {
+	const { handle, called } = fixture();
+	const notify = (query: string, method = 'POST', body?: string) =>
+		handle(
+			new Request(`${origin}/api/public/web-orders/notify?${query}`, {
+				method,
+				body,
+				headers: { authorization: 'Bearer fixture-notify', cookie: 'fixture', origin }
+			})
+		);
+	for (const [outlet, branch] of [
+		['juanda', 'samarinda'],
+		['merah-delima', 'berau'],
+		['kutilang', 'balikpapan']
+	]) {
+		const response = await notify('outlet=' + outlet);
+		assert.equal(response.status, 200);
+		const data = await response.json();
+		assert.equal(data.branch, branch);
+		assert.equal(data.body, '');
+	}
+	assert.equal((await notify('outlet=juanda', 'POST', '')).status, 200);
+	assert.equal((await notify('outlet=asing')).status, 404);
+	assert.equal((await notify('outlet=juanda&outlet=kutilang')).status, 400);
+	assert.equal((await notify('outlet=juanda&branch=berau')).status, 400);
+	assert.equal((await notify('outlet=juanda', 'POST', '{}')).status, 400);
+	assert.equal((await notify('outlet=juanda', 'GET')).status, 401);
+	assert.deepEqual(called, ['samarinda', 'berau', 'balikpapan', 'samarinda']);
 });
 
 test('penyimpanan bersama hanya menerima key gambar dan arsip milik cabang', () => {

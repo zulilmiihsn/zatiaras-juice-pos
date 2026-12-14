@@ -10,6 +10,8 @@ export interface PublicApiRouteSpec {
 	readonly reason: string;
 }
 
+export const WEB_ORDER_NOTIFY_PATH = '/api/public/web-orders/notify';
+
 /**
  * Daftar kanonik endpoint `/api/*` yang memang boleh diakses tanpa `event.locals.authSession`.
  * Seluruh `/api/*` lain (atau metode lain pada path yang sama) fail-closed 401 di hook server.
@@ -39,6 +41,12 @@ export const PUBLIC_API_ROUTES: readonly PublicApiRouteSpec[] = Object.freeze([
 		pathname: '/api/public/menu',
 		methods: Object.freeze(['GET']),
 		reason: 'Menu baca-saja pesanan web dengan autentikasi Bearer WEB_ORDERS_TOKEN di handler'
+	},
+	{
+		pathname: WEB_ORDER_NOTIFY_PATH,
+		methods: Object.freeze(['POST']),
+		reason:
+			'Sinyal perubahan antrean antarserver dengan Bearer WEB_ORDERS_TOKEN, tanpa kredensial browser'
 	},
 	{
 		pathname: '/api/upload',
