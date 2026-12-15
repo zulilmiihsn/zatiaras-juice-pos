@@ -274,11 +274,19 @@
 	});
 
 	onMount(layoutSt.trackConnection);
+	// Session refreshes replace the profile object. Keep the loaded queue until its owner changes.
+	const webQueueIdentity = $derived.by(() => {
+		const role = userRole.value;
+		if (!notificationsEnabled || (!isKasirRole(role) && !isPemilikRole(role))) return null;
+		const profile = userProfile.value as { id?: string; username?: string } | null;
+		const user = profile?.id || profile?.username;
+		const branch = selectedBranch.value;
+		return user && branch ? JSON.stringify([role, branch, user]) : null;
+	});
+
 	$effect(() => {
-		if (!notificationsEnabled || (!isKasirRole(userRole.value) && !isPemilikRole(userRole.value)))
-			return;
-		const identity = securityIdentity();
-		return untrack(() => webOrders.start(identity));
+		const identity = webQueueIdentity;
+		if (identity) return untrack(() => webOrders.start(identity));
 	});
 
 	onMount(startKioskContinuity);
