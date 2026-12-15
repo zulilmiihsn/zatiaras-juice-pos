@@ -1,6 +1,90 @@
-import { expect, test, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { csrfPost, loginAsOwner, ownerUsernameForTest } from './helpers';
 import { checkoutUatOrder, cleanupTransaction } from './antreanHelpers';
+
+// Keep the real reconnect sequence intact; only print browser diagnostics on failure.
+async function observePosReconnect(page: Page) {
+	const session = await page.context().newCDPSession(page);
+	const lifecycle: object[] = [];
+	const assets = new Map<string, { path: string; frame?: string; loader: string; at: number }>();
+	const responses = new Map<string, object>();
+	const pathOf = (url: string) => new URL(url).pathname;
+
+	session.on('Page.frameNavigated', ({ frame }) => {
+		if (!frame.parentId)
+			lifecycle.push({
+				event: 'commit',
+				path: pathOf(frame.url),
+				frame: frame.id,
+				loader: frame.loaderId
+			});
+	});
+	session.on('Page.frameDetached', ({ frameId, reason }) => {
+		lifecycle.push({ event: 'detach', frame: frameId, reason });
+	});
+	session.on(
+		'Network.requestWillBeSent',
+		({ requestId, request, type, frameId, loaderId, timestamp }) => {
+			const path = pathOf(request.url);
+			const info = { path, frame: frameId, loader: loaderId, at: timestamp };
+			if (type === 'Document') lifecycle.push({ event: 'document', requestId, ...info });
+			else if (path.startsWith('/_app/immutable/')) assets.set(requestId, info);
+		}
+	);
+	session.on('Network.responseReceived', ({ requestId, response, type, timestamp }) => {
+		const info = {
+			status: response.status,
+			serviceWorker: response.fromServiceWorker,
+			workerSource: response.serviceWorkerResponseSource,
+			diskCache: response.fromDiskCache,
+			at: timestamp
+		};
+		if (type === 'Document') lifecycle.push({ event: 'document-response', requestId, ...info });
+		else if (assets.has(requestId)) {
+			responses.set(requestId, info);
+			if (response.status >= 400)
+				lifecycle.push({
+					event: 'asset-http',
+					requestId,
+					...assets.get(requestId),
+					response: info
+				});
+		}
+	});
+	session.on('Network.loadingFailed', ({ requestId, type, canceled, errorText, timestamp }) => {
+		const asset = assets.get(requestId);
+		if (type === 'Document' || asset) {
+			lifecycle.push({
+				event: type === 'Document' ? 'document-failure' : 'asset-failure',
+				requestId,
+				...asset,
+				response: responses.get(requestId) ?? null,
+				canceled,
+				errorText,
+				failedAt: timestamp
+			});
+		}
+	});
+	await session.send('Page.enable');
+	await session.send('Network.enable');
+
+	return {
+		logFailure: () => {
+			const report = { requested: assets.size, responded: responses.size, lifecycle };
+			console.error('POS_RECONNECT ' + JSON.stringify(report));
+			// Publish bounded synthetic diagnostics without requiring access to the test artifact.
+			if (process.env.GITHUB_ACTIONS === 'true') {
+				const lines = lifecycle.slice(0, 35).map((event) => JSON.stringify(event));
+				const summary = [`Module requests: ${assets.size}; responses: ${responses.size}`, ...lines]
+					.join('\n')
+					.replaceAll('%', '%25')
+					.replaceAll('\n', '%0A');
+				console.error(`::warning title=POS reconnect diagnostics::${summary}`);
+			}
+		},
+		detach: () => session.detach().catch(() => undefined)
+	};
+}
 
 test('compiled offline launch precaches cashier shells before visiting them', async ({
 	page,
@@ -427,18 +511,26 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	await context.setOffline(false);
 	await expect.poll(() => attempts.length, { timeout: 45_000 }).toBe(3);
 	await expect(page).toHaveURL(/\/$/);
-	disconnected = true;
-	await context.setOffline(true);
-	const report = await context.newPage();
-	await report.goto('/laporan');
-	await expect(report.getByText('1 transaksi perlu diperiksa di Kasir.')).toBeVisible();
-	await expect(report.getByText('Transaksi tersimpan di HP ini')).toHaveCount(0);
-	await expect(report.getByText('Perkiraan sementara · bukan laporan resmi')).toHaveCount(0);
-	await report.close();
-	disconnected = false;
-	await context.setOffline(false);
-	await page.goto('/pos');
-	await expect(page.getByText('1 transaksi perlu diperiksa')).toBeVisible();
+	const reconnectProbe = await observePosReconnect(page);
+	try {
+		disconnected = true;
+		await context.setOffline(true);
+		const report = await context.newPage();
+		await report.goto('/laporan');
+		await expect(report.getByText('1 transaksi perlu diperiksa di Kasir.')).toBeVisible();
+		await expect(report.getByText('Transaksi tersimpan di HP ini')).toHaveCount(0);
+		await expect(report.getByText('Perkiraan sementara · bukan laporan resmi')).toHaveCount(0);
+		await report.close();
+		disconnected = false;
+		await context.setOffline(false);
+		await page.goto('/pos');
+		await expect(page.getByText('1 transaksi perlu diperiksa')).toBeVisible();
+	} catch (error) {
+		reconnectProbe.logFailure();
+		throw error;
+	} finally {
+		await reconnectProbe.detach();
+	}
 	await page.getByText('Lihat alasan').click();
 	await expect(page.getByText('Uji Perlu Diperiksa · Tunai · Rp 10.000')).toBeVisible();
 	await expect(page.getByText(/Shift aktif sudah berubah/)).toBeVisible();
