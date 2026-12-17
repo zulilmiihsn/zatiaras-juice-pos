@@ -9,7 +9,7 @@ import {
 } from '$lib/server/kiosk/kioskSession';
 import { enrollVerifiedKioskDevice } from '$lib/server/kiosk/enrollCashierDevice';
 import {
-	kioskPilotEnvironment,
+	isCoordinatedBranch,
 	requiresCoordinatedCheckout
 } from '$lib/server/kiosk/kioskLoginPolicy';
 import { attemptLogin } from '$lib/server/services/authService';
@@ -33,7 +33,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 	}
 	const result = await attemptLogin(platform, body, clientIp);
 	const verified = result.verifiedKioskProfile;
-	if (result.sessionId && verified && kioskPilotEnvironment(platform?.env, verified.branch)) {
+	if (result.sessionId && verified && isCoordinatedBranch(platform?.env, verified.branch)) {
 		const key = `zatiaras_kiosk_${verified.branch}`;
 		try {
 			const token = await enrollVerifiedKioskDevice(
@@ -55,17 +55,8 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 		}
 	}
 
-	const stagingRequested =
-		platform?.env.KIOSK_STAGING_PILOT === 'balikpapan' &&
-		body !== null &&
-		typeof body === 'object' &&
-		'branch' in body &&
-		body.branch === 'balikpapan' &&
-		'stagingKiosk' in body &&
-		body.stagingKiosk === true;
 	const kioskRequested =
-		Boolean(result.sessionId) &&
-		(stagingRequested || (await requiresCoordinatedCheckout(platform, result.body.user)));
+		Boolean(result.sessionId) && (await requiresCoordinatedCheckout(platform, result.body.user));
 	if (result.headers?.['x-kiosk-login'] === 'd1-daily-limit' || kioskRequested) {
 		try {
 			const session = await openKioskSession(platform, cookies, body);

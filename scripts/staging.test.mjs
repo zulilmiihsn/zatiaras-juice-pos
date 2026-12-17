@@ -701,6 +701,7 @@ await test('branch staging gateway has no data bindings and backends are account
 			[`DB_${branch.toUpperCase()}_GROUP`]
 		);
 		assert.equal(config.vars.KIOSK_PROJECTION_BRANCHES, branch);
+		assert.equal(config.vars.KIOSK_PRODUCTION_PILOT, undefined);
 		assert.equal(
 			config.migrations.some((item) => item.tag === 'v3-native-android-push'),
 			branch === 'samarinda'
@@ -852,7 +853,6 @@ await test('production candidates remain paused and never bind active or staging
 		assert.equal(worker.vars.BRANCH_PRODUCTION_CANDIDATE, 'yes');
 		assert.equal(worker.vars.BRANCH_OPERATIONAL_READY, 'yes');
 		assert.equal(worker.vars.KIOSK_PROJECTION_BRANCHES, branch);
-		assert.equal(worker.vars.KIOSK_PRODUCTION_PILOT, branch);
 		assert.deepEqual(worker.durable_objects.bindings, [
 			{ name: 'REALTIME_HUB', class_name: 'RealtimeDurableObject' },
 			{ name: 'BRANCH_MAINTENANCE', class_name: 'BranchMaintenanceAlarm' }

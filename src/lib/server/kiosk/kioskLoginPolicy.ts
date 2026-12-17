@@ -5,16 +5,23 @@ export function includesKioskBranch(config: string | undefined, branch: BranchId
 	return config?.split(',').some((value) => value.trim() === branch) ?? false;
 }
 
-export function kioskPilotEnvironment(
+/**
+ * Every registered branch uses the production coordinator once its worker/coordinator binding
+ * is present. Backend workers are strictly pinned to their own BRANCH_ACCOUNT_IDENTITY.
+ */
+export function isCoordinatedBranch(
 	env: App.Platform['env'] | undefined,
 	branch: BranchId
-): 'staging' | 'production' | null {
-	const staging = branch === 'balikpapan' && env?.KIOSK_STAGING_PILOT === branch;
-	const production = includesKioskBranch(env?.KIOSK_PRODUCTION_PILOT, branch);
-	return staging === production ? null : staging ? 'staging' : 'production';
+): boolean {
+	if (!env) return false;
+	if (env.BRANCH_ACCOUNT_MODE === 'backend') {
+		if (env.BRANCH_ACCOUNT_IDENTITY !== branch) return false;
+		return env.BRANCH_CUTOVER_STATE !== 'paused' || env.BRANCH_OPERATIONAL_READY === 'yes';
+	}
+	return Boolean(env.REALTIME_HUB) || includesKioskBranch(env.KIOSK_PROJECTION_BRANCHES, branch);
 }
 
-/** A verified owner or cashier uses the coordinator for sales on a managed branch. */
+/** A verified owner or cashier uses the coordinator for sales on any managed branch. */
 export async function requiresCoordinatedCheckout(
 	platform: App.Platform | undefined,
 	user: unknown
@@ -33,7 +40,7 @@ export async function requiresCoordinatedCheckout(
 	} catch {
 		return false; // No authenticated branch to route.
 	}
-	if (!platform || kioskPilotEnvironment(platform.env, branch) !== 'production') return false;
+	if (!platform || !isCoordinatedBranch(platform.env, branch)) return false;
 	try {
 		return Boolean(
 			await getD1Database(platform.env, branch)

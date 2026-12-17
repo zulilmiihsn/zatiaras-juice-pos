@@ -8,22 +8,21 @@ import { readKioskOrderHandoff, seedKioskOrderHandoff } from './kioskOrderHandof
 import { initializeKioskShift } from './initializeKioskShift';
 import type { DurableObjectStorage } from '@cloudflare/workers-types';
 
-import { includesKioskBranch, kioskPilotEnvironment } from './kioskLoginPolicy';
+import { includesKioskBranch, isCoordinatedBranch } from './kioskLoginPolicy';
 
 export async function changeKioskPilot(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
-	action: 'activate' | 'rollback',
-	target: 'staging' | 'production'
+	action: 'activate' | 'rollback'
 ) {
-	if (kioskPilotEnvironment(platform?.env, branch) !== target)
-		throw new DomainError(404, 'Pilot kios tidak tersedia');
+	if (!isCoordinatedBranch(platform?.env, branch))
+		throw new DomainError(404, 'Koordinator kasir cabang tidak tersedia');
 	const hub = platform?.env.REALTIME_HUB;
 	if (!hub) throw new DomainError(503, 'Koordinator kios belum tersedia');
 	const response = await hub
 		.get(hub.idFromName(`cashier:${branch}`))
 		.fetch(
-			new Request(`https://cashier.internal/projection/${action}-${target}`, {
+			new Request(`https://cashier.internal/projection/${action}-production`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ branch })
@@ -49,8 +48,8 @@ export async function getKioskPilotStatus(
 	platform: App.Platform | undefined,
 	branch: BranchContext
 ) {
-	if (!kioskPilotEnvironment(platform?.env, branch))
-		throw new DomainError(404, 'Pilot kios tidak tersedia');
+	if (!isCoordinatedBranch(platform?.env, branch))
+		throw new DomainError(404, 'Koordinator kasir cabang tidak tersedia');
 	const hub = platform?.env.REALTIME_HUB;
 	if (!hub) throw new DomainError(503, 'Koordinator kios belum tersedia');
 	const response = await hub
@@ -81,14 +80,13 @@ export async function initializeKioskPilot(
 	env: App.Platform['env'],
 	storage: Pick<DurableObjectStorage, 'get' | 'transaction'>,
 	branch: BranchContext,
-	now: number,
-	target: 'staging' | 'production'
+	now: number
 ) {
 	if (
-		kioskPilotEnvironment(env, branch) !== target ||
+		!isCoordinatedBranch(env, branch) ||
 		!includesKioskBranch(env.KIOSK_PROJECTION_BRANCHES, branch)
 	)
-		throw new Error('Pilot dan sinkronisasi cabang belum dikonfigurasi');
+		throw new Error('Koordinator dan sinkronisasi cabang belum dikonfigurasi');
 	const db = getD1Database(env, branch);
 	if ((await storage.get('shift:active')) !== undefined) {
 		if ((await storage.get('shift:open-policy')) === 'rolled-back')

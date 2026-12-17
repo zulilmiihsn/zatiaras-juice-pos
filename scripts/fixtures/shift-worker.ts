@@ -13,11 +13,15 @@ import {
 import { recordCoordinatedSale } from '../../src/lib/server/checkout/coordinatedSale';
 import { CheckoutDomainError } from '../../src/lib/server/checkout/utils';
 import { signPosPricingToken } from '../../src/lib/server/posPricingToken';
+import { MS_PER_DAY } from '../../src/lib/constants/time';
 import {
 	acknowledgeKioskProjection,
 	peekKioskProjection
 } from '../../src/lib/server/kiosk/kioskProjectionQueue';
-import { projectKioskEvent } from '../../src/lib/server/kiosk/kioskD1Projection';
+import {
+	drainKioskProjection,
+	projectKioskEvent
+} from '../../src/lib/server/kiosk/kioskD1Projection';
 import { seedKioskOrderHandoff } from '../../src/lib/server/kiosk/kioskOrderHandoff';
 import { formatDateYmdWita } from '../../src/lib/utils/dateTime';
 import {
@@ -115,22 +119,35 @@ export class ShiftFixture {
 		) {
 			const binding = getBranchDbBinding(branch);
 			const db = await this.databaseWithQuota(binding);
+			const env = {
+				[binding]: db,
+				KIOSK_PROJECTION_BRANCHES: 'samarinda,balikpapan,berau',
+				POS_PRICE_SIGNING_KEY: await this.ctx.storage.get('fixture:price-key')
+			};
+			if (actionName === 'project-aged') {
+				const clock = Date.now;
+				Date.now = () => clock() + 4 * 24 * 60 * 60 * 1000;
+				try {
+					await drainKioskProjection(this.ctx.storage, { env }, branch);
+					return Response.json({ ok: true });
+				} catch (error) {
+					return Response.json({
+						failed: true,
+						error: error instanceof Error ? error.message : 'Unknown'
+					});
+				} finally {
+					Date.now = clock;
+				}
+			}
 			const hub = new RealtimeDurableObject(
 				this.ctx as unknown as ConstructorParameters<typeof RealtimeDurableObject>[0],
-				{
-					[binding]: db,
-					KIOSK_PROJECTION_BRANCHES: 'samarinda,balikpapan,berau',
-					KIOSK_PRODUCTION_PILOT: actionName === 'project-aged' ? '' : 'samarinda,balikpapan,berau',
-					POS_PRICE_SIGNING_KEY: await this.ctx.storage.get('fixture:price-key')
-				}
+				env
 			);
-			const clock = Date.now;
-			if (actionName === 'project-aged') Date.now = () => clock() + 4 * 24 * 60 * 60 * 1000;
 			try {
 				return await hub.fetch(
 					new Request(
 						'https://cashier.internal/projection/' +
-							(actionName === 'project' || actionName === 'project-aged'
+							(actionName === 'project'
 								? 'drain'
 								: actionName === 'initialize'
 									? 'initialize'
@@ -150,8 +167,6 @@ export class ShiftFixture {
 					failed: true,
 					error: error instanceof Error ? error.message : 'Unknown'
 				});
-			} finally {
-				Date.now = clock;
 			}
 		}
 		if (actionName === 'fixture-sale-before-ack' || actionName === 'fixture-catat-before-ack') {
@@ -183,18 +198,19 @@ export class ShiftFixture {
 			if (actionName === 'sale-token') {
 				const product = { id: 'juice', nama: 'Jus', harga: 10000, harga_jumbo: 15000 };
 				const extra = { id: 'jelly', nama: 'Jeli', harga: 2000 };
+				const ttlMs = 2 * MS_PER_DAY;
 				const extraToken = await signPosPricingToken(env, {
 					branch,
 					kind: 'catalog_add_on',
 					data: extra,
-					ttlMs: 60000,
+					ttlMs,
 					now
 				});
 				const token = await signPosPricingToken(env, {
 					branch,
 					kind: 'catalog_product',
 					data: product,
-					ttlMs: 60000,
+					ttlMs,
 					now
 				});
 				const catalog = {
@@ -204,7 +220,7 @@ export class ShiftFixture {
 					categories: [],
 					addOns: [{ ...extra, is_active: true, price_token: extraToken }],
 					fetched_at: new Date(now).toISOString(),
-					expires_at: new Date(now + 60000).toISOString(),
+					expires_at: new Date(now + ttlMs).toISOString(),
 					signing_key_id: 'current'
 				};
 				return Response.json({ token, catalog });
@@ -230,7 +246,6 @@ export class ShiftFixture {
 				this.ctx as unknown as ConstructorParameters<typeof RealtimeDurableObject>[0],
 				{
 					...this.env,
-					KIOSK_PRODUCTION_PILOT: branch,
 					POS_PRICE_SIGNING_KEY: await this.ctx.storage.get('fixture:price-key')
 				}
 			);
@@ -243,7 +258,6 @@ export class ShiftFixture {
 				{
 					...this.env,
 					...(actionName === 'ledger' ? { [binding]: await this.databaseWithQuota(binding) } : {}),
-					KIOSK_PRODUCTION_PILOT: branch,
 					POS_PRICE_SIGNING_KEY: await this.ctx.storage.get('fixture:price-key')
 				}
 			);

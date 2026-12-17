@@ -128,7 +128,6 @@ export async function assertCoordinatedBadge(db: D1Database) {
 			platform: {
 				env: {
 					DB_BERAU_GROUP: db,
-					KIOSK_PRODUCTION_PILOT: 'berau',
 					REALTIME_HUB: {
 						idFromName: (name: string) => name,
 						get: (name: string) => ({

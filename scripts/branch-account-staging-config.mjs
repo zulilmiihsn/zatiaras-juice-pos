@@ -72,7 +72,6 @@ export function buildBranchStagingConfigs({
 		config.observability = { enabled: true, logs: { enabled: true, invocation_logs: false } };
 		Object.assign(config.vars, {
 			BRANCH_ACCOUNT_IDENTITY: branch,
-			KIOSK_PRODUCTION_PILOT: branch,
 			KIOSK_PROJECTION_BRANCHES: branch
 		});
 		config.d1_databases = [

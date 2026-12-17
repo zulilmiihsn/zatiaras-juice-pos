@@ -21,7 +21,8 @@ export interface KioskSaleIntent {
 	customerName: string;
 	qrisConfirmed: boolean;
 	lines: Array<{
-		productId: string;
+		productId?: string;
+		customName?: string;
 		qty: number;
 		unitPrice: number;
 		portion: 'reguler' | 'jumbo';

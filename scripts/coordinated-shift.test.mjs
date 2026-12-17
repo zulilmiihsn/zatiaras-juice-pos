@@ -354,19 +354,27 @@ try {
 		unitPrice: 10000,
 		payment: 'qris'
 	};
-	assert.deepEqual(
-		(await post('berau', 'device/session', { branch: 'berau', token: device2.token, sid: s2.sid }))
-			.products,
-		[
-			{
-				id: 'juice',
-				nama: 'Jus',
-				harga: 10000,
-				hargaJumbo: 15000,
-				addOns: [{ id: 'jelly', nama: 'Jeli', harga: 2000 }]
-			}
-		]
-	);
+	const deviceSession = await post('berau', 'device/session', {
+		branch: 'berau',
+		token: device2.token,
+		sid: s2.sid
+	});
+	assert.deepEqual(deviceSession.products, [
+		{
+			id: 'juice',
+			nama: 'Jus',
+			harga: 10000,
+			hargaJumbo: 15000,
+			addOns: [{ id: 'jelly', nama: 'Jeli', harga: 2000 }]
+		}
+	]);
+	assert.equal(deviceSession.offlineCashGrant?.branch, 'berau');
+	assert.equal(deviceSession.offlineCashGrant?.userId, deviceSession.userId);
+	assert.equal(deviceSession.offlineCashGrant?.shiftId, sale.shiftId);
+	assert.equal(deviceSession.offlineCashGrant?.catalogExpiresAt, deviceSession.catalogExpiresAt);
+	const { issuedAt, expiresAt } = deviceSession.offlineCashGrant;
+	assert.equal(expiresAt - issuedAt, 24 * 60 * 60 * 1000);
+	assert.ok(expiresAt <= deviceSession.catalogExpiresAt);
 	assert.equal((await post('berau', 'device/sale', { ...checkout, sid: s1.sid })).ok, false);
 	assert.equal(
 		(await post('berau', 'device/sale', { ...checkout, unitPrice: 1 })).status,
@@ -376,7 +384,8 @@ try {
 		...checkout,
 		lines: [
 			{ productId: 'juice', qty: 1, unitPrice: 10000 },
-			{ productId: 'juice', qty: 1, unitPrice: 17000, portion: 'jumbo', addOnIds: ['jelly'] }
+			{ productId: 'juice', qty: 1, unitPrice: 17000, portion: 'jumbo', addOnIds: ['jelly'] },
+			{ customName: 'Es kelapa', qty: 2, unitPrice: 5000 }
 		]
 	};
 	assert.equal(
@@ -390,8 +399,8 @@ try {
 	);
 	const qris = await post('berau', 'device/sale', cartCheckout);
 	const repeatedQris = await post('berau', 'device/sale', cartCheckout);
-	assert.equal(qris.receipt.items.length, 2);
-	assert.equal(qris.receipt.total_amount, 27000);
+	assert.equal(qris.receipt.items.length, 3);
+	assert.equal(qris.receipt.total_amount, 37000);
 	assert.equal(qris.receipt.items[1].harga_dasar, 15000);
 	assert.equal(qris.receipt.items[1].tambahan[0].id, 'jelly');
 	assert.equal(repeatedQris.status, 'replayed');
@@ -407,7 +416,8 @@ try {
 		mixedOrders[0].items.map(({ nama, tambahan }) => ({ nama, tambahan })),
 		[
 			{ nama: 'Jus (Reguler)', tambahan: [] },
-			{ nama: 'Jus (Jumbo)', tambahan: [{ nama: 'Jeli' }] }
+			{ nama: 'Jus (Jumbo)', tambahan: [{ nama: 'Jeli' }] },
+			{ nama: 'Es kelapa', tambahan: [] }
 		]
 	);
 	const catalogExpiry = await post('berau', 'fixture-catalog', '2000-01-01T00:00:00.000Z');
@@ -418,7 +428,7 @@ try {
 		assert.deepEqual(recovered.receipt, qris.receipt);
 		const mismatched = await post('berau', 'device/sale', {
 			...cartCheckout,
-			lines: [{ ...cartCheckout.lines[0], unitPrice: 1 }, cartCheckout.lines[1]]
+			lines: [...cartCheckout.lines.slice(0, 2), { ...cartCheckout.lines[2], unitPrice: 1 }]
 		});
 		assert.equal(mismatched.status, 'rejected');
 		assert.equal(mismatched.receipt, undefined);
@@ -440,7 +450,7 @@ try {
 	assert.match(extraSoldOut.message, /Stok bahan/);
 	const salesSummary = {
 		cashSales: 20000,
-		nonCashSales: 27000,
+		nonCashSales: 37000,
 		saleCount: 2,
 		expectedCash: 120000
 	};

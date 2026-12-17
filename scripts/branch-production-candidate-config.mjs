@@ -97,7 +97,6 @@ export function buildBranchProductionCandidateConfigs({
 				...(prepareOperational
 					? {
 							BRANCH_OPERATIONAL_READY: 'yes',
-							KIOSK_PRODUCTION_PILOT: branch,
 							KIOSK_PROJECTION_BRANCHES: branch
 						}
 					: {}),
@@ -189,7 +188,6 @@ export function buildSingleProductionBackendConfig({
 				BRANCH_STORAGE_ORIGIN: storageOrigin,
 				BRANCH_CONNECTION_PROBE: 'yes',
 				BRANCH_OPERATIONAL_READY: 'yes',
-				KIOSK_PRODUCTION_PILOT: branch,
 				KIOSK_PROJECTION_BRANCHES: branch
 			},
 			...(branch === 'samarinda'

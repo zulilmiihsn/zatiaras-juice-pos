@@ -1,6 +1,7 @@
 import { productionRequest } from './kioskProduction';
 import { publishBranchEvent } from '../realtimePublisher';
-import { KIOSK_MAX_LINES, KIOSK_MAX_QUANTITY, KIOSK_MAX_ADD_ONS } from '$lib/utils/kioskSaleInput';
+import { KIOSK_MAX_LINES } from '$lib/utils/kioskSaleInput';
+import { MS_PER_HOUR } from '$lib/constants/time';
 import {
 	closeCoordinatedShift,
 	openCoordinatedShift,
@@ -9,7 +10,11 @@ import {
 import type { DurableObjectStorage, SqlStorage } from '@cloudflare/workers-types';
 import { branchContext, getD1Database, normalizeBranch } from '../branchResolver';
 import { isPosCatalogSnapshot } from '$lib/types/posCatalog';
-import { recordCoordinatedSale, replayCoordinatedDeviceSale } from '../checkout/coordinatedSale';
+import {
+	recordCoordinatedSale,
+	replayCoordinatedDeviceSale,
+	resolveCoordinatedDeviceLines
+} from '../checkout/coordinatedSale';
 import { CheckoutDomainError, normalizePaymentMethod } from '../checkout/utils';
 import {
 	KIOSK_CATALOG_KEY,
@@ -21,7 +26,6 @@ import {
 import { authorizeKioskShift, KIOSK_SHIFT_PIN, resetProtectedKioskShiftPin } from './kioskShiftPin';
 import { buildKioskCatalog } from './prepareKioskCatalog';
 import { initializeKioskPilot } from './activateKioskPilot';
-import { kioskPilotEnvironment } from './kioskLoginPolicy';
 import { rollbackKioskPilot } from './rollbackKioskPilot';
 import { initializeKioskShift } from './initializeKioskShift';
 import { readKioskInventorySeed } from './kioskInventory';
@@ -55,6 +59,16 @@ import {
 import { CoordinatedCashierAuth } from './coordinatedCashierAuth';
 import { RealtimeDurableObject as RealtimeHub } from '../realtimeDurableObject.js';
 
+const DEFAULT_OFFLINE_CASH_SHIFT_HOURS = 24;
+const MAX_OFFLINE_CASH_SHIFT_HOURS = 24;
+
+function resolveOfflineCashShiftHours(raw: unknown): number {
+	if (raw === undefined || raw === null || raw === '') return DEFAULT_OFFLINE_CASH_SHIFT_HOURS;
+	if (typeof raw !== 'string' || !/^\d{1,2}$/.test(raw.trim())) return 0;
+	const hours = Number(raw.trim());
+	return hours >= 1 && hours <= MAX_OFFLINE_CASH_SHIFT_HOURS ? hours : 0;
+}
+
 /** The worker's public fetch does not forward these operations; only server bindings have access. */
 export class RealtimeDurableObject extends RealtimeHub {
 	constructor(
@@ -66,10 +80,11 @@ export class RealtimeDurableObject extends RealtimeHub {
 	) {
 		super(state, env);
 	}
-	private acceptsPilot(branch: ReturnType<typeof branchContext>) {
+	private acceptsBranch(branch: ReturnType<typeof branchContext>) {
 		return (
-			kioskPilotEnvironment(this.env, branch) &&
-			(this.env.BRANCH_ACCOUNT_MODE !== 'backend' || this.env.BRANCH_ACCOUNT_IDENTITY === branch)
+			this.env.BRANCH_ACCOUNT_MODE !== 'backend' ||
+			(this.env.BRANCH_ACCOUNT_IDENTITY === branch &&
+				(this.env.BRANCH_CUTOVER_STATE !== 'paused' || this.env.BRANCH_OPERATIONAL_READY === 'yes'))
 		);
 	}
 
@@ -80,7 +95,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 	async alarm() {
 		if (this.env.BRANCH_ACCOUNT_MODE !== 'backend') return;
 		const branch = branchContext(normalizeBranch(this.env.BRANCH_ACCOUNT_IDENTITY));
-		if (!kioskPilotEnvironment(this.env, branch)) return;
+		if (!this.acceptsBranch(branch)) return;
 		const shouldDrain = await this.state.storage.transaction(reserveProjectionRetry);
 		if (!shouldDrain) return;
 		try {
@@ -106,7 +121,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 	}
 
 	private async runProjection(branch: ReturnType<typeof branchContext>) {
-		if (kioskPilotEnvironment(this.env, branch)) {
+		if (this.acceptsBranch(branch)) {
 			try {
 				await refreshKioskCatalogIfDue(this.state.storage, branch, Date.now(), () =>
 					buildKioskCatalog({ env: this.env }, branch)
@@ -190,18 +205,14 @@ export class RealtimeDurableObject extends RealtimeHub {
 		if (request.method !== 'POST') return new Response(null, { status: 405 });
 		const body = await request.json().catch(() => null);
 		if (!body || typeof body !== 'object') return new Response(null, { status: 400 });
-		const switchPath = /^\/projection\/(activate|rollback)-(staging|production)$/.exec(
-			url.pathname
-		);
+		const switchPath = /^\/projection\/(activate|rollback)-production$/.exec(url.pathname);
 		if (switchPath) {
 			const branch = branchContext(normalizeBranch(body.branch));
-			const target = switchPath[2] === 'staging' ? 'staging' : 'production';
-			if (kioskPilotEnvironment(this.env, branch) !== target)
-				return Response.json({ ok: false }, { status: 404 });
+			if (!this.acceptsBranch(branch)) return Response.json({ ok: false }, { status: 404 });
 			const result =
 				switchPath[1] === 'rollback'
 					? await rollbackKioskPilot(this.env, this.state.storage, branch)
-					: await initializeKioskPilot(this.env, this.state.storage, branch, Date.now(), target);
+					: await initializeKioskPilot(this.env, this.state.storage, branch, Date.now());
 			if (switchPath[1] === 'activate' && this.env.BRANCH_ACCOUNT_MODE === 'backend')
 				await this.state.storage.transaction((tx) =>
 					armKioskProjection(tx, Date.now() + 60 * 60000)
@@ -238,7 +249,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 			return productionRequest(this.state.storage, this.env, body);
 		if (url.pathname === '/projection/status') {
 			const branch = branchContext(normalizeBranch(body.branch));
-			if (!this.acceptsPilot(branch)) return Response.json({ ok: false }, { status: 404 });
+			if (!this.acceptsBranch(branch)) return Response.json({ ok: false }, { status: 404 });
 			const status = await this.state.storage.transaction(readKioskProjectionStatus);
 			return Response.json(status, { headers: { 'cache-control': 'no-store' } });
 		}
@@ -249,7 +260,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 		}
 		if (url.pathname === KIOSK_WEB_ORDER) {
 			const branch = branchContext(normalizeBranch(body.branch));
-			if (!this.acceptsPilot(branch)) return new Response(null, { status: 404 });
+			if (!this.acceptsBranch(branch)) return new Response(null, { status: 404 });
 			try {
 				const now = Date.now();
 				return Response.json(
@@ -273,8 +284,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 		}
 		if (url.pathname === '/device/refresh-pilot-catalog') {
 			const branch = branchContext(normalizeBranch(body.branch));
-			if (!kioskPilotEnvironment(this.env, branch))
-				return Response.json({ ok: false }, { status: 404 });
+			if (!this.acceptsBranch(branch)) return Response.json({ ok: false }, { status: 404 });
 			const catalog = await buildKioskCatalog({ env: this.env }, branch);
 			const result = await publishKioskCatalog(this.state.storage, branch, catalog, Date.now());
 			return Response.json(result, {
@@ -284,7 +294,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 		}
 		if (url.pathname === '/device/catalog') {
 			const branch = normalizeBranch(body.branch);
-			if (kioskPilotEnvironment(this.env, branch))
+			if (this.env.BRANCH_ACCOUNT_MODE === 'backend')
 				return Response.json({ ok: false }, { status: 409 });
 			const outcome = await publishKioskCatalog(
 				this.state.storage,
@@ -306,7 +316,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 			url.pathname === OWNER_KIOSK_CATALOG
 		) {
 			const branch = branchContext(normalizeBranch(body.branch));
-			if (!this.acceptsPilot(branch)) return new Response(null, { status: 404 });
+			if (!this.acceptsBranch(branch)) return new Response(null, { status: 404 });
 
 			// Branch-scoped routes supply the validated actor; no browser credentials reach the binding.
 			const input = body.input;
@@ -471,7 +481,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 		const ownerShift = /^\/owner\/shift-(status|open|close|pin-reset)$/.exec(url.pathname);
 		if (ownerShift) {
 			const branch = branchContext(normalizeBranch(body.branch));
-			if (!this.acceptsPilot(branch)) return new Response(null, { status: 404 });
+			if (!this.acceptsBranch(branch)) return new Response(null, { status: 404 });
 			if (ownerShift[1] === 'status') {
 				const details = await this.state.storage.transaction(async (tx) => ({
 					shift: await readCoordinatedShift(tx),
@@ -532,63 +542,7 @@ export class RealtimeDurableObject extends RealtimeHub {
 					}
 					const snapshot = await this.state.storage.get(KIOSK_CATALOG_KEY);
 					const products = readKioskCatalog(snapshot, branch, now);
-					let total = 0;
-					const items = selection.map((raw) => {
-						const line = raw as {
-							productId?: unknown;
-							qty?: unknown;
-							unitPrice?: unknown;
-							portion?: unknown;
-							addOnIds?: unknown;
-							gula?: unknown;
-							es?: unknown;
-							catatan?: unknown;
-						} | null;
-						const product = products?.find((p) => p.id === line?.productId);
-						if (
-							!product ||
-							typeof line?.qty !== 'number' ||
-							!Number.isInteger(line.qty) ||
-							line.qty < 1 ||
-							line.qty > KIOSK_MAX_QUANTITY
-						)
-							throw new CheckoutDomainError(409, 'Produk atau harga kios belum tersedia.');
-						const portion = line.portion ?? 'reguler';
-						const ids = line.addOnIds ?? [];
-						if (
-							(portion !== 'reguler' && portion !== 'jumbo') ||
-							!Array.isArray(ids) ||
-							ids.length > KIOSK_MAX_ADD_ONS ||
-							new Set(ids).size !== ids.length
-						)
-							throw new CheckoutDomainError(400, 'Pilihan produk tidak valid');
-						const base = portion === 'jumbo' ? product.hargaJumbo : product.harga;
-						const extras = ids.map((id) => product.addOns.find((addOn) => addOn.id === id));
-						if (base === null || extras.some((extra) => !extra))
-							throw new CheckoutDomainError(
-								409,
-								'Porsi atau tambahan tidak tersedia untuk produk ini'
-							);
-						const selected = extras.filter((extra) => extra !== undefined);
-						const price = base + selected.reduce((sum, extra) => sum + extra.harga, 0);
-						if (line.unitPrice !== price)
-							throw new CheckoutDomainError(
-								409,
-								'Harga berubah. Periksa menu dan nominal sebelum menerima pembayaran.'
-							);
-						total += price * line.qty;
-						return {
-							product_id: product.id,
-							porsi: portion,
-							add_on_ids: selected.map((extra) => extra.id),
-							add_on_price_tokens: selected.map((extra) => extra.price_token),
-							jumlah: line.qty,
-							product_price_token: product.price_token,
-							gula: line.gula,
-							es: line.es,
-							catatan: line.catatan
-						};
-					});
+					const { items, total } = resolveCoordinatedDeviceLines(selection, products);
 					const payment = normalizePaymentMethod(body.payment);
 					const cash = payment === 'non-tunai' ? total : body.cash;
 					result = {
@@ -652,25 +606,48 @@ export class RealtimeDurableObject extends RealtimeHub {
 				const identity = await auth.session(body.token, body.sid);
 				result = identity;
 				if (identity.ok) {
+					const now = Date.now();
 					const shiftStatus = await this.state.storage.transaction(readCoordinatedShift);
+					const branch = body.branch ? normalizeBranch(body.branch) : null;
 					const snapshot =
 						body.statusOnly !== true &&
-						body.branch &&
+						branch &&
 						(shiftStatus.state === 'open' || shiftStatus.state === 'closed')
 							? await this.state.storage.get(KIOSK_CATALOG_KEY)
 							: null;
-					const products = snapshot
-						? readKioskCatalog(snapshot, normalizeBranch(body.branch), Date.now())
-						: null;
+					const products = snapshot && branch ? readKioskCatalog(snapshot, branch, now) : null;
+					const catalogExpiresAt =
+						products?.length && isPosCatalogSnapshot(snapshot)
+							? Date.parse(snapshot.expires_at)
+							: null;
+					const offlineHours = resolveOfflineCashShiftHours(
+						this.env.ANDROID_OFFLINE_CASH_SHIFT_HOURS
+					);
+					const offlineCashGrant =
+						body.statusOnly === true
+							? undefined
+							: offlineHours <= 0
+								? null
+								: branch &&
+									  shiftStatus.state === 'open' &&
+									  catalogExpiresAt &&
+									  catalogExpiresAt > now
+									? {
+											branch,
+											userId: identity.userId,
+											shiftId: shiftStatus.id,
+											issuedAt: now,
+											expiresAt: Math.min(now + offlineHours * MS_PER_HOUR, catalogExpiresAt),
+											catalogExpiresAt
+										}
+									: undefined;
 					result = {
 						...identity,
 						shiftStatus,
 						pinRequired: Boolean(await this.state.storage.get(KIOSK_SHIFT_PIN)),
-						catalogExpiresAt:
-							products?.length && isPosCatalogSnapshot(snapshot)
-								? Date.parse(snapshot.expires_at)
-								: null,
-						products: products?.map(publicKioskProduct) ?? []
+						catalogExpiresAt,
+						products: products?.map(publicKioskProduct) ?? [],
+						...(offlineCashGrant !== undefined ? { offlineCashGrant } : {})
 					};
 				}
 				break;

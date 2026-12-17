@@ -107,6 +107,11 @@ pastikan tidak ada job arsip aktif dan tidak ada operator yang memulai arsip sel
 
 ### Uji penerimaan kasir sebelum promosi
 
+Di APK Kotlin, buka Kasir saat online setelah shift aktif agar perangkat menerima izin
+tunai offline. Izin berlaku hingga 24 jam sejak diterbitkan, dibatasi masa berlaku katalog,
+dan terikat ke akun, shift, serta cabang. Uji pembayaran tunai setelah lebih dari 30 menit
+offline. Periksa struk dan sinkronisasi setelah sambungan pulih.
+
 Gunakan **staging**, akun uji, dan catat SHA/ID artefak, cabang, perangkat, browser, serta
 saldo awal. Jangan membuat transaksi uji di produksi. Untuk perubahan kasir, cocokkan:
 

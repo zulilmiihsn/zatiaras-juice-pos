@@ -67,7 +67,6 @@ function backendOptions(branch, db, bridge, quota) {
 		getClientAddress: () => '127.0.0.1',
 		platform: {
 			env: {
-				KIOSK_PRODUCTION_PILOT: branch,
 				REALTIME_HUB: {
 					idFromName: (name) => name,
 					get: (name) => ({

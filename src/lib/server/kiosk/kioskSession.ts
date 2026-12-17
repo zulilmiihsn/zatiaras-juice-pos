@@ -1,9 +1,58 @@
 import { normalizeBranch, type BranchId } from '../branchResolver';
 import type { Cookies } from '@sveltejs/kit';
+import { MS_PER_HOUR } from '$lib/constants/time';
 import type { Product } from '$lib/types/product';
 import { parseSessionBranch } from '../authSessionReader';
 import { SESSION_COOKIE } from '../sessionStore';
 import { decodeKioskShift } from './kioskShiftStatus';
+
+export interface KioskOfflineCashGrant {
+	branch: BranchId;
+	userId: string;
+	shiftId: string;
+	issuedAt: number;
+	expiresAt: number;
+	catalogExpiresAt: number;
+}
+
+const MAX_OFFLINE_CASH_GRANT_MS = 24 * MS_PER_HOUR;
+
+function decodeOfflineCashGrant(
+	value: unknown,
+	branch: BranchId,
+	userId: string,
+	shiftStatus: ReturnType<typeof decodeKioskShift> | { state: 'unknown' },
+	catalogExpiresAt: number | null
+): KioskOfflineCashGrant | null | undefined {
+	if (value === undefined) return undefined;
+	if (value === null) return null;
+	if (!value || typeof value !== 'object' || shiftStatus?.state !== 'open' || !catalogExpiresAt)
+		return null;
+	const grant = value as Record<string, unknown>;
+	if (
+		grant.branch !== branch ||
+		grant.userId !== userId ||
+		grant.shiftId !== shiftStatus.id ||
+		typeof grant.issuedAt !== 'number' ||
+		!Number.isSafeInteger(grant.issuedAt) ||
+		grant.issuedAt <= 0 ||
+		typeof grant.expiresAt !== 'number' ||
+		!Number.isSafeInteger(grant.expiresAt) ||
+		grant.expiresAt <= grant.issuedAt ||
+		grant.expiresAt - grant.issuedAt > MAX_OFFLINE_CASH_GRANT_MS ||
+		grant.catalogExpiresAt !== catalogExpiresAt ||
+		grant.expiresAt > catalogExpiresAt
+	)
+		return null;
+	return {
+		branch,
+		userId,
+		shiftId: shiftStatus.id,
+		issuedAt: grant.issuedAt,
+		expiresAt: grant.expiresAt,
+		catalogExpiresAt
+	};
+}
 
 export const CASHIER_SESSION_COOKIE = 'zatiaras_pos_sid';
 
@@ -101,19 +150,29 @@ export async function readKioskSession(
 		data.expiresAt <= Date.now()
 	)
 		return null;
+	const shiftStatus = decodeKioskShift(data.shiftStatus) ?? { state: 'unknown' as const };
+	const catalogExpiresAt =
+		typeof data.catalogExpiresAt === 'number' && Number.isSafeInteger(data.catalogExpiresAt)
+			? data.catalogExpiresAt
+			: null;
+	const offlineCashGrant = decodeOfflineCashGrant(
+		data.offlineCashGrant,
+		session.branch,
+		data.userId,
+		shiftStatus,
+		catalogExpiresAt
+	);
 	return {
 		username: data.username,
 		userId: data.userId,
 		branch: session.branch,
 		expiresAt: data.expiresAt,
 		scope: 'operasional' as const,
-		shiftStatus: decodeKioskShift(data.shiftStatus) ?? { state: 'unknown' as const },
+		shiftStatus,
 		products: decodeKioskProducts(data.products),
-		catalogExpiresAt:
-			typeof data.catalogExpiresAt === 'number' && Number.isSafeInteger(data.catalogExpiresAt)
-				? data.catalogExpiresAt
-				: null,
-		pinRequired: data.pinRequired === true
+		catalogExpiresAt,
+		pinRequired: data.pinRequired === true,
+		...(offlineCashGrant !== undefined ? { offlineCashGrant } : {})
 	};
 }
 function decodeKioskProducts(value: unknown) {
@@ -199,7 +258,8 @@ export async function submitKioskSale(
 		prepared?: boolean;
 		customerName?: string;
 		lines: Array<{
-			productId: string;
+			productId?: string;
+			customName?: string;
 			qty: number;
 			unitPrice: number;
 			portion: string;

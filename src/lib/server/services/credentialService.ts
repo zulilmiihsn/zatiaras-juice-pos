@@ -11,7 +11,7 @@ import { publishBranchEvent } from '$lib/server/realtimePublisher';
 import { appendAuditLog } from '$lib/server/auditLog';
 import { consumeRateLimit } from '$lib/server/rateLimit';
 import { revokeKioskCredentialVersion } from '$lib/server/kiosk/enrollCashierDevice';
-import { kioskPilotEnvironment } from '$lib/server/kiosk/kioskLoginPolicy';
+import { isCoordinatedBranch } from '$lib/server/kiosk/kioskLoginPolicy';
 
 const SECURITY_WINDOW_MS = 15 * 60 * 1000;
 const SECURITY_MAX_ATTEMPTS = 5;
@@ -243,7 +243,7 @@ export async function changeCredentials(input: {
 			? await bcrypt.hash(cleanNewPassword, 10)
 			: user.password;
 
-		if (kioskPilotEnvironment(platform?.env, branchId)) {
+		if (isCoordinatedBranch(platform?.env, branchId)) {
 			// Do not commit a password change while the old password can still authorize offline sales.
 			await revokeKioskCredentialVersion(platform, branchId, user.id, user.credentialVersion);
 		}

@@ -18,6 +18,22 @@ export function kioskPaymentLines(
 	products: KioskPosSession['products']
 ) {
 	const lines = cart.map((item) => {
+		const isCustom =
+			item.product.tipe === 'custom' || String(item.product.id).startsWith('custom-');
+		if (isCustom) {
+			const customName = (item.product.nama || '').trim();
+			const unitPrice = roundMoney(item.product.harga);
+			if (!customName || unitPrice <= 0)
+				throw new Error('Nama atau harga item kustom tidak valid.');
+			return {
+				customName,
+				qty: item.jumlah,
+				unitPrice,
+				portion: 'reguler' as const,
+				addOnIds: [],
+				catatan: item.catatan
+			};
+		}
 		const product = products.find((row) => row.id === String(item.product.id));
 		const portion = item.porsi ?? 'reguler';
 		const base = portion === 'jumbo' ? product?.hargaJumbo : product?.harga;

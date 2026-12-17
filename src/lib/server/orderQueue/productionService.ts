@@ -1,6 +1,6 @@
 import { branchContext, getD1Database, type BranchContext } from '../branchResolver';
 import { DomainError } from '../domainError';
-import { kioskPilotEnvironment } from '../kiosk/kioskLoginPolicy';
+import { isCoordinatedBranch } from '../kiosk/kioskLoginPolicy';
 import { transitionOrderPreparation } from './useCase';
 import type { ProductionPage } from '../../utils/productionOrders';
 import type { finishProduction } from '../kiosk/kioskProduction';
@@ -14,7 +14,7 @@ async function requestProduction<T>(
 	command: Record<string, unknown>
 ): Promise<T> {
 	const hub = platform?.env.REALTIME_HUB;
-	if (!hub || !kioskPilotEnvironment(platform?.env, branch))
+	if (!hub || !isCoordinatedBranch(platform?.env, branch))
 		throw new DomainError(503, 'Koordinator belum tersedia.');
 	const response = await hub.get(hub.idFromName('cashier:' + branch)).fetch(
 		new Request('https://cashier.internal/production', {
@@ -33,7 +33,7 @@ export async function listProduction(
 	branch: BranchContext,
 	before?: string | null
 ) {
-	if (!kioskPilotEnvironment(platform?.env, branch)) return { orders: [], before: null };
+	if (!isCoordinatedBranch(platform?.env, branch)) return { orders: [], before: null };
 	const result = await requestProduction<ProductionPage>(platform, branch, {
 		action: 'list',
 		before

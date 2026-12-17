@@ -7,7 +7,6 @@ import {
 } from '../../utils/productionOrders';
 import { publishBranchEvent } from '../realtimePublisher';
 import { branchContext, normalizeBranch } from '../branchResolver';
-import { kioskPilotEnvironment } from './kioskLoginPolicy';
 import type { ProjectionTransaction } from './kioskProjectionQueue';
 
 type Entry = { kind: string; recordKey: string; prepared?: { by: string; at: string } };
@@ -39,7 +38,9 @@ export async function readProductionPage(
 			completed: event.prepared?.at ?? null,
 			// Receipt and request retain line order. Product IDs alone cannot distinguish two sizes.
 			items: sale.receipt.items.map(({ nama, jumlah, gula, es, catatan, tambahan }, index) => ({
-				nama: productionItemName(nama, sale.request.items[index]?.porsi),
+				nama: sale.request.items[index]?.nama_kustom
+					? nama
+					: productionItemName(nama, sale.request.items[index]?.porsi),
 				jumlah,
 				gula,
 				es,
@@ -79,10 +80,7 @@ export async function productionRequest(
 	body: Record<string, unknown>
 ) {
 	const branch = branchContext(normalizeBranch(body.branch));
-	if (
-		!kioskPilotEnvironment(env, branch) ||
-		(env.BRANCH_ACCOUNT_MODE === 'backend' && env.BRANCH_ACCOUNT_IDENTITY !== branch)
-	)
+	if (env.BRANCH_ACCOUNT_MODE === 'backend' && env.BRANCH_ACCOUNT_IDENTITY !== branch)
 		return new Response(null, { status: 403 });
 	const before = Number(body.before);
 	if (body.action === 'list')

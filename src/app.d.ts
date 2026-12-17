@@ -35,6 +35,8 @@ declare global {
 				DB_BERAU_GROUP?: D1Database;
 				STORAGE?: R2Bucket;
 				BRANCH_ACCOUNT_MODE?: 'gateway' | 'backend';
+				BRANCH_CUTOVER_STATE?: 'open' | 'paused';
+				BRANCH_OPERATIONAL_READY?: string;
 				LEGACY_CUTOVER_STATE?: 'open' | 'paused';
 				BRANCH_ACCOUNT_IDENTITY?: BranchId;
 				// DurableObjectNamespace dibiarkan longgar: tipe Cloudflare-nya menyeret
@@ -44,9 +46,8 @@ declare global {
 					get(id: unknown): { fetch(request: Request): Promise<Response> };
 				};
 				R2_PUBLIC_URL?: string;
-				KIOSK_STAGING_PILOT?: string;
-				KIOSK_PRODUCTION_PILOT?: string;
 				KIOSK_PROJECTION_BRANCHES?: string;
+				ANDROID_OFFLINE_CASH_SHIFT_HOURS?: string;
 				POS_PRICE_SIGNING_KEY?: string;
 				POS_PRICE_SIGNING_KEY_ID?: string;
 				POS_PRICE_SIGNING_KEY_PREVIOUS?: string;

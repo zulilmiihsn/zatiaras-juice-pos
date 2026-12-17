@@ -7,9 +7,10 @@ import { parseKioskSale } from './kioskSaleInput';
 type Products = KioskPosSession['products'];
 export function kioskItemNames(sale: KioskSaleIntent, products: Products) {
 	return sale.lines.map((line) => {
+		if (line.customName) return { name: line.customName, extras: [] };
 		const product = products.find((row) => row.id === line.productId);
 		return {
-			name: product?.nama || 'Produk ' + line.productId,
+			name: product?.nama || 'Produk ' + (line.productId ?? ''),
 			extras: line.addOnIds.map(
 				(id) => product?.addOns.find((row) => row.id === id)?.nama || 'Tambahan ' + id
 			)
@@ -44,7 +45,9 @@ export function kioskLocalCards(rows: KioskPendingSale[], products: Products = [
 		}
 		const names = entry.itemNames ?? kioskItemNames(sale, products);
 		const items: UiOrderItem[] = sale.lines.map((line, index) => ({
-			nama: productionItemName(names[index]?.name || line.productId, line.portion),
+			nama: line.customName
+				? names[index]?.name || line.customName
+				: productionItemName(names[index]?.name || line.productId || 'Produk', line.portion),
 			jumlah: line.qty,
 			gula: line.gula ?? null,
 			es: line.es ?? null,

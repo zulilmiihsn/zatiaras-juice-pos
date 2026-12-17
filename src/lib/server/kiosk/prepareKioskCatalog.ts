@@ -1,11 +1,18 @@
 import type { BranchContext } from '../branchResolver';
 import { DomainError } from '../domainError';
-import { kioskPilotEnvironment } from './kioskLoginPolicy';
 import { buildPosCatalogForBranch } from '../checkout/catalogUseCase';
 
 export async function buildKioskCatalog(platform: App.Platform | undefined, branch: BranchContext) {
-	const { version, products, addOns, fetched_at, expires_at, signing_key_id, stock_policy } =
-		await buildPosCatalogForBranch(platform, branch, 'kiosk');
+	const {
+		version,
+		products,
+		categories,
+		addOns,
+		fetched_at,
+		expires_at,
+		signing_key_id,
+		stock_policy
+	} = await buildPosCatalogForBranch(platform, branch, 'kiosk');
 	return {
 		version,
 		branch,
@@ -13,7 +20,12 @@ export async function buildKioskCatalog(platform: App.Platform | undefined, bran
 		expires_at,
 		signing_key_id,
 		stock_policy,
-		categories: [],
+		categories: categories.map(({ id, nama, deskripsi, is_active }) => ({
+			id,
+			nama,
+			deskripsi,
+			is_active
+		})),
 		addOns: addOns.map(({ id, nama, harga, is_active, price_token }) => ({
 			id,
 			nama,
@@ -22,11 +34,27 @@ export async function buildKioskCatalog(platform: App.Platform | undefined, bran
 			price_token
 		})),
 		products: products.map(
-			({ id, nama, harga, harga_jumbo, ekstra_ids, is_active, price_token }) => ({
+			({
+				id,
+				nama,
+				harga,
+				harga_jumbo,
+				kategori_id,
+				tipe,
+				gambar,
+				deskripsi,
+				ekstra_ids,
+				is_active,
+				price_token
+			}) => ({
 				id,
 				nama,
 				harga: Number(harga),
 				harga_jumbo: harga_jumbo == null ? null : Number(harga_jumbo),
+				kategori_id,
+				tipe,
+				gambar,
+				deskripsi,
 				ekstra_ids,
 				is_active,
 				price_token
@@ -42,19 +70,14 @@ export async function prepareKioskCatalog(
 	const hub = platform?.env.REALTIME_HUB;
 	if (!hub) throw new DomainError(503, 'Layanan katalog kios belum tersedia.');
 	try {
-		// The pilot must not depend on the Pages key: queued legacy sales still need it.
-		const workerSigned = kioskPilotEnvironment(platform?.env, branch) !== null;
-		const catalog = workerSigned ? undefined : await buildKioskCatalog(platform, branch);
+		// The coordinator worker signs its own catalog with its isolated POS_PRICE_SIGNING_KEY.
 		const response = await hub.get(hub.idFromName('cashier:' + branch)).fetch(
-			new Request(
-				'https://cashier.internal/device/' + (workerSigned ? 'refresh-pilot-catalog' : 'catalog'),
-				{
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ branch, catalog }),
-					signal: AbortSignal.timeout(8000)
-				}
-			)
+			new Request('https://cashier.internal/device/refresh-pilot-catalog', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ branch }),
+				signal: AbortSignal.timeout(8000)
+			})
 		);
 		if (!response.ok) throw new Error('Snapshot kios tidak terkonfirmasi');
 		const outcome = await response.json();

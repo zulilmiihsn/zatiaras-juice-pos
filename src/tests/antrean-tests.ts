@@ -800,7 +800,6 @@ try {
 	let calls = 0;
 	const pilot = {
 		env: {
-			KIOSK_PRODUCTION_PILOT: 'samarinda',
 			REALTIME_HUB: {
 				idFromName(name: string) {
 					assert.equal(name, 'cashier:samarinda');
