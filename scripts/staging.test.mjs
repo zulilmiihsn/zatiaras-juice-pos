@@ -701,6 +701,10 @@ await test('branch staging gateway has no data bindings and backends are account
 			[`DB_${branch.toUpperCase()}_GROUP`]
 		);
 		assert.equal(config.vars.KIOSK_PROJECTION_BRANCHES, branch);
+		assert.equal(
+			config.migrations.some((item) => item.tag === 'v3-native-android-push'),
+			branch === 'samarinda'
+		);
 		assert.equal(config.triggers, undefined);
 		assert.equal(config.r2_buckets, undefined);
 		assert.equal(config.vars.BRANCH_PUBLIC_ORIGIN, 'https://zatiaraspos-staging.pages.dev');
