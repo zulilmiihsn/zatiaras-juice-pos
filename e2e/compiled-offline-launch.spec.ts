@@ -2,11 +2,14 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { csrfPost, loginAsOwner, ownerUsernameForTest } from './helpers';
 import { checkoutUatOrder, cleanupTransaction } from './antreanHelpers';
 
-// Keep the real reconnect sequence intact; only print browser diagnostics on failure.
-async function observePosReconnect(page: Page) {
+// Keep the real navigation sequence intact; only print browser diagnostics on failure.
+async function observePosNavigation(page: Page, scenario = 'reconnect') {
 	const session = await page.context().newCDPSession(page);
 	const lifecycle: object[] = [];
-	const assets = new Map<string, { path: string; frame?: string; loader: string; at: number }>();
+	const assets = new Map<
+		string,
+		{ path: string; frame?: string; loader: string; at: number; initiator: string }
+	>();
 	const responses = new Map<string, object>();
 	const pathOf = (url: string) => new URL(url).pathname;
 
@@ -24,11 +27,12 @@ async function observePosReconnect(page: Page) {
 	});
 	session.on(
 		'Network.requestWillBeSent',
-		({ requestId, request, type, frameId, loaderId, timestamp }) => {
+		({ requestId, request, type, frameId, loaderId, timestamp, initiator }) => {
 			const path = pathOf(request.url);
 			const info = { path, frame: frameId, loader: loaderId, at: timestamp };
 			if (type === 'Document') lifecycle.push({ event: 'document', requestId, ...info });
-			else if (path.startsWith('/_app/immutable/')) assets.set(requestId, info);
+			else if (path.startsWith('/_app/immutable/'))
+				assets.set(requestId, { ...info, initiator: initiator.type });
 		}
 	);
 	session.on('Network.responseReceived', ({ requestId, response, type, timestamp }) => {
@@ -51,26 +55,30 @@ async function observePosReconnect(page: Page) {
 				});
 		}
 	});
-	session.on('Network.loadingFailed', ({ requestId, type, canceled, errorText, timestamp }) => {
-		const asset = assets.get(requestId);
-		if (type === 'Document' || asset) {
-			lifecycle.push({
-				event: type === 'Document' ? 'document-failure' : 'asset-failure',
-				requestId,
-				...asset,
-				response: responses.get(requestId) ?? null,
-				canceled,
-				errorText,
-				failedAt: timestamp
-			});
+	session.on(
+		'Network.loadingFailed',
+		({ requestId, type, canceled, errorText, blockedReason, timestamp }) => {
+			const asset = assets.get(requestId);
+			if (type === 'Document' || asset) {
+				lifecycle.push({
+					event: type === 'Document' ? 'document-failure' : 'asset-failure',
+					requestId,
+					...asset,
+					response: responses.get(requestId) ?? null,
+					canceled,
+					errorText,
+					blockedReason,
+					failedAt: timestamp
+				});
+			}
 		}
-	});
+	);
 	await session.send('Page.enable');
 	await session.send('Network.enable');
 
 	return {
 		logFailure: () => {
-			const report = { requested: assets.size, responded: responses.size, lifecycle };
+			const report = { scenario, requested: assets.size, responded: responses.size, lifecycle };
 			console.error('POS_RECONNECT ' + JSON.stringify(report));
 			// Publish bounded synthetic diagnostics without requiring access to the test artifact.
 			if (process.env.GITHUB_ACTIONS === 'true') {
@@ -164,9 +172,17 @@ test('compiled offline launch records cash and syncs after reopening from the ap
 	).toBeVisible();
 	await reopened.goto('/');
 	await expect(reopened).toHaveURL(/\/offline\?view=beranda$/);
-	await reopened.getByRole('link', { name: 'Buka Kasir' }).click();
-	await expect(reopened).toHaveURL(/\/pos$/);
-	await menu(reopened).click();
+	const launchProbe = await observePosNavigation(reopened, 'offline-summary-link');
+	try {
+		await reopened.getByRole('link', { name: 'Buka Kasir' }).click();
+		await expect(reopened).toHaveURL(/\/pos$/);
+		await menu(reopened).click();
+	} catch (error) {
+		launchProbe.logFailure();
+		throw error;
+	} finally {
+		await launchProbe.detach();
+	}
 	await reopened.getByRole('button', { name: 'Jumbo Rp 10.000', exact: true }).click();
 	await reopened.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
 	await reopened.getByRole('button', { name: /^Bayar Rp/ }).click();
@@ -377,11 +393,13 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 		const path = new URL(request.url()).pathname;
 		if (path.startsWith('/_app/immutable/')) failedModules.add(path);
 	});
-	const offlinePos = await reopened.goto('/pos');
-	expect(offlinePos?.fromServiceWorker()).toBe(true);
+	const launchProbe = await observePosNavigation(reopened, 'offline-cold-navigation');
 	try {
+		const offlinePos = await reopened.goto('/pos');
+		expect(offlinePos?.fromServiceWorker()).toBe(true);
 		await expect(reopened.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
 	} catch (cause) {
+		launchProbe.logFailure();
 		const evidence = await reopened.evaluate(
 			async (paths) => {
 				const cached = new Set<string>();
@@ -403,6 +421,8 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 			contentType: 'application/json'
 		});
 		throw cause;
+	} finally {
+		await launchProbe.detach();
 	}
 	await expect(
 		reopened.getByText('Tunai & QRIS disimpan di HP, lalu dikirim saat server bisa dihubungi.')
@@ -528,7 +548,7 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	await context.setOffline(false);
 	await expect.poll(() => attempts.length, { timeout: 45_000 }).toBe(3);
 	await expect(page).toHaveURL(/\/$/);
-	const reconnectProbe = await observePosReconnect(page);
+	const reconnectProbe = await observePosNavigation(page);
 	try {
 		disconnected = true;
 		await context.setOffline(true);
