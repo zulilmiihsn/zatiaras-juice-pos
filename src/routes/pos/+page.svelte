@@ -2,7 +2,6 @@
 	import { onDestroy, onMount } from 'svelte';
 	import LowStockAlertBanner from '$lib/components/shared/LowStockAlertBanner.svelte';
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
-	import ProductionPanel from '$lib/components/antrean/ProductionPanel.svelte';
 	import ProductGrid from '$lib/components/pos/ProductGrid.svelte';
 	import CustomItemModal from '$lib/components/pos/CustomItemModal.svelte';
 	import CartPreview from '$lib/components/pos/CartPreview.svelte';
@@ -76,7 +75,11 @@
 						/>
 					</div>
 
-					{#if s.kiosk}<ProductionPanel session={s.kiosk} />{/if}
+					<a
+						href="/antrean?tab=processing"
+						class="flex h-11 shrink-0 items-center rounded-full bg-white px-3 text-sm font-bold text-pink-700 shadow-sm transition-transform duration-200 active:scale-[0.98]"
+						>Antrean</a
+					>
 					<!-- Button Toggle Tampilan Grid / List -->
 					<button
 						type="button"

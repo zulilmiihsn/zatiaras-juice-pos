@@ -22,7 +22,7 @@ async function startBrowserOrigin(resolveBackend) {
 			const base = `http://localhost:${server.address().port}`;
 			const request = await getRequest({ base, request: incoming });
 			const path = new URL(request.url).pathname;
-			if (path === '/pos' || path === '/pos/bayar') {
+			if (path === '/pos' || path === '/pos/bayar' || path === '/antrean') {
 				// Pages serves these prerendered shells; the SvelteKit server manifest omits them.
 				return await setResponse(
 					outgoing,
@@ -406,18 +406,34 @@ export async function exerciseKioskBrowser({
 		const first = await readOrders(pages[0]);
 		expect(first).toHaveLength(2);
 		expect(new Set(first.map((item) => item.key)).size).toBe(2);
-		const secondPanel = pages[1].getByRole('dialog', { name: 'Pesanan untuk diracik' });
+		const openQueue = async (page) => {
+			await page.goto(origin + '/pos');
+			await page
+				.getByRole('main', { name: 'Kasir POS' })
+				.getByRole('link', { name: 'Antrean', exact: true })
+				.click();
+			await expect(page).toHaveURL(origin + '/antrean?tab=processing');
+			await expect(page.getByRole('tab', { name: 'Diproses' })).toHaveAttribute(
+				'aria-selected',
+				'true'
+			);
+		};
+		const secondQueue = pages[1].locator('main');
 		if (replayPrepared) {
 			const pending = (await readOrders(pages[1])).filter((o) => o.key === 'kiosk:' + preparedId);
 			expect(pending).toHaveLength(1);
 			expect(pending[0].completed).toEqual(expect.any(String));
 			expect(pending[0].items).toMatchObject([{ nama: 'Jus (Reguler)', jumlah: 1 }]);
-			await pages[1].goto(origin + '/pos');
-			await pages[1].getByRole('button', { name: 'Pesanan untuk diracik' }).click();
-			await expect(secondPanel.locator('article').filter({ hasText: preparedName })).toContainText(
+			await openQueue(pages[1]);
+			await pages[1].getByRole('tab', { name: 'Selesai' }).click();
+			await expect(secondQueue.locator('article')).toHaveCount(1);
+			await secondQueue
+				.getByRole('button', { name: 'Lihat detail pesanan ' + preparedName })
+				.click();
+			await expect(pages[1].getByRole('dialog', { name: 'Detail pesanan' })).toContainText(
 				'1× Jus (Reguler)'
 			);
-			await expect(secondPanel.getByText('Selesai', { exact: true })).toHaveCount(1);
+			await pages[1].getByRole('button', { name: 'Tutup detail pesanan' }).click();
 			expect(
 				await db
 					.prepare('SELECT COUNT(*) AS n FROM buku_kas WHERE cabang_id=? AND idempotency_key=?')
@@ -429,19 +445,37 @@ export async function exerciseKioskBrowser({
 		expect(unfinished).toBeDefined();
 		const finish = { idempotency_key: unfinished.key, target: 'done', expected_revision: 0 };
 		expect((await pages[0].request.patch(feedUrl, { data: finish })).status()).toBe(403);
-		await pages[0].goto(origin + '/pos');
-		await pages[0].getByRole('button', { name: 'Pesanan untuk diracik' }).click();
-		const dialog = pages[0].getByRole('dialog', { name: 'Pesanan untuk diracik' });
-		await expect(dialog.locator('article')).toHaveCount(2);
-		await dialog.getByRole('button', { name: 'Tandai selesai' }).first().click();
+		const firstPage = pages[0];
+		const feedStatuses = [];
+		const captureFeed = (response) => {
+			if (response.url() === feedUrl && response.request().method() === 'GET')
+				feedStatuses.push(response.status());
+		};
+		const firstQueue = firstPage.locator('main');
+		firstPage.on('response', captureFeed);
+		try {
+			await openQueue(firstPage);
+			await expect(firstQueue.locator('article')).toHaveCount(replayPrepared ? 1 : 2);
+		} catch (error) {
+			const message = await firstQueue.locator('p.bg-amber-50').allTextContents();
+			console.error('kiosk-browser: Antrean failed', { branch, quota, feedStatuses, message });
+			throw error;
+		} finally {
+			firstPage.off('response', captureFeed);
+		}
+		await firstQueue
+			.getByRole('button', { name: /Tandai selesai pesanan/ })
+			.first()
+			.click();
 		await expect
 			.poll(async () => (await readOrders(pages[1])).filter((o) => o.completed).length)
 			.toBe(replayPrepared ? 2 : 1);
-		await expect(dialog.getByText('Selesai', { exact: true })).toHaveCount(replayPrepared ? 2 : 1);
+		await firstPage.getByRole('tab', { name: 'Selesai' }).click();
+		await expect(firstQueue.locator('article')).toHaveCount(replayPrepared ? 2 : 1);
 		if (replayPrepared) {
 			// The kiosk-only panel must catch up on foregrounding without a second login or a timer.
 			await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-			await expect(secondPanel.getByText('Selesai', { exact: true })).toHaveCount(2);
+			await expect(secondQueue.locator('article')).toHaveCount(2);
 		}
 		await changeShift(pages[1], 'close');
 		expect(errors).toEqual([]);

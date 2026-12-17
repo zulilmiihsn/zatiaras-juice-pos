@@ -3,12 +3,12 @@ import { readKioskSales, type KioskSaleScope } from './kioskSaleOutbox';
 import { coordinatorCard, kioskLocalCards, type ProductionPage } from '$lib/utils/productionOrders';
 import type { StatusIntent, UiOrder } from '$lib/utils/orderQueueLocal';
 import { getOfflineSessionRevision } from '$lib/auth/offlineSession';
+import { KioskSessionExpired } from './kioskPosSession';
 
 export const productionEvents = [
 	'kiosk-outbox-changed',
 	'kiosk-sale-delivered',
-	'kiosk-review-changed',
-	'production-changed'
+	'kiosk-review-changed'
 ];
 export function deviceProductionUrl(scope: KioskSaleScope, before?: number | null) {
 	const params = new URLSearchParams({ production: '1', branch: scope.branch, user: scope.userId });
@@ -16,7 +16,7 @@ export function deviceProductionUrl(scope: KioskSaleScope, before?: number | nul
 	return '/api/pos/kiosk?' + params;
 }
 export function deviceProductionPage(scope: KioskSaleScope, before?: number | null) {
-	return readProduction(deviceProductionUrl(scope, before));
+	return readProduction(deviceProductionUrl(scope, before), true);
 }
 
 export function webProductionPage(branch: string, before?: number | null) {
@@ -25,12 +25,14 @@ export function webProductionPage(branch: string, before?: number | null) {
 	return readProduction('/api/antrean?' + params);
 }
 
-async function readProduction(url: string): Promise<ProductionPage> {
+async function readProduction(url: string, cashierSession = false): Promise<ProductionPage> {
 	const response = await fetch(url, {
 		credentials: 'include',
 		cache: 'no-store',
 		signal: AbortSignal.timeout(6000)
 	});
+	if (cashierSession && (response.status === 401 || response.status === 403))
+		throw new KioskSessionExpired();
 	if (!response.ok) throw new Error('Antrean koordinator belum tersedia.');
 	const payload = (await response.json()) as { ok: boolean; data: ProductionPage };
 	if (payload?.ok !== true || !Array.isArray(payload.data?.orders))

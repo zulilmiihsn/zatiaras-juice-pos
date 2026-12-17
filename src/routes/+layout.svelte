@@ -36,12 +36,14 @@
 	import { orderNotifications } from '$lib/stores/orderNotificationState.svelte';
 	import { startKioskContinuity } from '$lib/services/kioskOfflineReadiness';
 	import OfflineSummaryView from '$lib/components/shared/OfflineSummaryView.svelte';
-	import { offlineSummaryPageForPath } from '$lib/auth/offlineSession';
+	import { hasManagedCashierSession, offlineSummaryPageForPath } from '$lib/auth/offlineSession';
 
 	let { children }: { children: Snippet } = $props();
 
 	const standaloneRoutes = ['/login', '/offline', '/offline/struk', '/unauthorized'];
 	const posOwnsAuth = (path: string) => path === '/pos' || path === '/pos/bayar';
+	const pageOwnsAuth = (path: string) =>
+		posOwnsAuth(path) || (path === '/antrean' && hasManagedCashierSession());
 	const layoutSt = createLayoutState(
 		() => !standaloneRoutes.includes(page.url.pathname) && isStaffRole(userRole.value)
 	);
@@ -79,7 +81,7 @@
 		!(
 			noNavRoutes.includes(page.url.pathname) ||
 			page.url.pathname.startsWith('/pengaturan') ||
-			(posOwnsAuth(page.url.pathname) && !userRole.value)
+			((posOwnsAuth(page.url.pathname) || page.url.pathname === '/antrean') && !userRole.value)
 		)
 	);
 
@@ -295,7 +297,7 @@
 		await layoutSt.setupPwa();
 		if (
 			!standaloneRoutes.includes(page.url.pathname) &&
-			!posOwnsAuth(page.url.pathname) &&
+			!pageOwnsAuth(page.url.pathname) &&
 			!(await requireAuth())
 		)
 			return;

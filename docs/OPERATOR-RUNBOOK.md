@@ -219,11 +219,11 @@ tersedia, transaksi yang sudah diterima koordinator tetap sah dan laporan menyus
 Gunakan akun dan transaksi uji di lingkungan terisolasi.
 
 1. Putuskan koneksi HP A setelah shift dibuka. Catat satu pembayaran, buka
-   **Kasir → Racik**, lalu tandai selesai. Muat ulang dan periksa bahwa status
-   tetap selesai pada HP A. HP B belum dapat melihat transaksi itu.
+   **Kasir → Antrean → Diproses**, lalu tandai selesai. Muat ulang dan buka tab
+   **Selesai** untuk memeriksa statusnya di HP A. HP B belum dapat melihat transaksi itu.
 2. Sambungkan HP A dengan akun dan cabang semula. Saat proyeksi D1 tertunda,
    periksa daftar pada HP B di cabang yang sama. Pesanan yang sudah selesai
-   tidak boleh memerlukan peracikan ulang. Pada sesi khusus kios, pilih **Perbarui**.
+   tidak boleh memerlukan peracikan ulang. Buka tab **Selesai** di Antrean.
 3. Setelah proyeksi, cocokkan satu nomor, satu struk, satu pengurangan stok dan
    satu kartu di **Antrean → Selesai**. Periksa akun berbeda pada HP A untuk
    memastikan transaksi lokal tidak ikut terbaca. Pastikan cabang lain tidak

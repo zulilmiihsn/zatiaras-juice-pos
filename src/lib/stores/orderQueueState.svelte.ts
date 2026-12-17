@@ -9,7 +9,12 @@ import {
 	webProductionPage,
 	forgetProduction
 } from '$lib/services/productionClient';
-import { hasManagedCashierSession } from '$lib/auth/offlineSession';
+import { getOfflineSessionRevision, hasManagedCashierSession } from '$lib/auth/offlineSession';
+import {
+	KIOSK_SNAPSHOT_UPDATE,
+	type KioskSnapshotUpdate
+} from '$lib/services/kioskOfflineReadiness';
+import { KioskSessionExpired, type KioskPosSession } from '$lib/services/kioskPosSession';
 import { syncOrderStatusIntents, syncProductionIntents } from '$lib/services/orderQueueSync';
 import { syncPendingTransactions } from '$lib/services/offlineSync';
 import { getPendingTransactions } from '$lib/utils/offline';
@@ -33,8 +38,8 @@ import type {
 import { orderQueueBadge, type CountSource } from '$lib/stores/orderQueueBadgeState.svelte';
 import {
 	CONFLICT_STATUS_MESSAGE,
-	currentBranch,
-	currentUserId,
+	currentBranch as currentWebBranch,
+	currentUserId as currentWebUserId,
 	FAILED_STATUS_MESSAGE,
 	mergePages,
 	OFFLINE_STATUS_MESSAGE,
@@ -45,7 +50,7 @@ import {
 
 export { orderQueueBadge, type CountSource };
 
-export function createOrderQueueState() {
+export function createOrderQueueState(initialTab: PreparationState = 'pending') {
 	let items = $state<UiOrder[]>([]);
 	let loading = $state(false);
 	let loadError = $state('');
@@ -55,7 +60,11 @@ export function createOrderQueueState() {
 	let productionWarning = $state('');
 	let statusSyncing = $state(false);
 	let pendingStatusCount = $state(0);
-	let activeTab = $state<PreparationState>('pending');
+	let activeTab = $state<PreparationState>(initialTab);
+	let kioskOnly = $state(false);
+	let kioskSession: KioskPosSession | null = null;
+	let kioskRevision: string | null = null;
+	let kioskExpiryTimer: number | undefined;
 	let serverCounts: OrderQueueCounts | null = null;
 	let productionGen = 0;
 	let tabCounts = $state<OrderQueueCounts | null>(null);
@@ -73,6 +82,39 @@ export function createOrderQueueState() {
 	let statusRetryRequested = false;
 	let statusRetryInFlight: Promise<void> | null = null;
 	const loadedDtos = new Map<PreparationState, OrderQueueItem[]>();
+
+	function currentKioskSession() {
+		return started &&
+			kioskSession &&
+			kioskRevision &&
+			kioskRevision === getOfflineSessionRevision() &&
+			kioskSession.branch === localStorage.getItem('selectedBranch') &&
+			kioskSession.expiresAt > Date.now()
+			? kioskSession
+			: null;
+	}
+
+	const currentBranch = () =>
+		kioskOnly ? (currentKioskSession()?.branch ?? null) : currentWebBranch();
+	const currentUserId = () =>
+		kioskOnly ? (currentKioskSession()?.userId ?? null) : currentWebUserId();
+
+	function retainKioskSession(session: KioskPosSession | null) {
+		kioskSession = session;
+		window.clearTimeout(kioskExpiryTimer);
+		if (session) {
+			kioskExpiryTimer = window.setTimeout(
+				() => retainKioskSession(null),
+				Math.max(0, session.expiresAt - Date.now())
+			);
+			return;
+		}
+		forgetProduction();
+		productionBefore = null;
+		productionWarning = '';
+		statusSyncMessage = '';
+		void load(activeTab);
+	}
 
 	function viewIsCurrent(
 		gen: number,
@@ -119,7 +161,7 @@ export function createOrderQueueState() {
 			items = [];
 			return;
 		}
-		if (browser && !navigator.onLine) {
+		if (kioskOnly || (browser && !navigator.onLine)) {
 			await loadFromLocal(activeTab, loadGen, branch, userId);
 			return;
 		}
@@ -240,10 +282,13 @@ export function createOrderQueueState() {
 		branch: string,
 		userId: string
 	): Promise<void> {
-		const snapshot = await loadQueueSnapshot(branch, userId);
-		const pendingTransactions = await getPendingTransactions();
+		const snapshot = kioskOnly ? null : await loadQueueSnapshot(branch, userId);
+		const pendingTransactions = kioskOnly ? [] : await getPendingTransactions();
 		const intents = await loadStatusIntents(branch);
-		const overlay = await productionOverlay({ branch, userId }, intents);
+		const overlay = await productionOverlay(
+			{ branch, userId },
+			kioskOnly ? intents.filter((intent) => intent.card?.production) : intents
+		);
 		if (!viewIsCurrent(gen, tab, branch, userId)) return;
 		const merged = mergeQueueWithLocal(
 			snapshot?.items ?? [],
@@ -264,10 +309,11 @@ export function createOrderQueueState() {
 		pendingStatusCount = overlay.intents.filter((i) => i.userId === userId).length;
 		hasMore = false;
 		nextCursor = null;
-		void orderQueueBadge.refresh();
+		if (!kioskOnly) void orderQueueBadge.refresh();
 	}
 
 	async function load(tab: PreparationState = activeTab, append = false): Promise<void> {
+		if (!started) return;
 		const gen = ++loadGen;
 		loading = true;
 		loadError = '';
@@ -277,6 +323,7 @@ export function createOrderQueueState() {
 			items = [];
 			serverViewReady = false;
 			tabCounts = null;
+			pendingStatusCount = 0;
 			loadError = SESSION_STATUS_MESSAGE;
 			loading = false;
 			return;
@@ -296,15 +343,36 @@ export function createOrderQueueState() {
 		loadedScope = key;
 		const previousPagination = { hasMore, nextCursor };
 		try {
-			if (!browser || navigator.onLine) {
+			if (kioskOnly) {
+				if (navigator.onLine) {
+					const page = await deviceProductionPage({ branch, userId }).catch((error: unknown) => {
+						if (error instanceof KioskSessionExpired) throw error;
+						return null;
+					});
+					if (!viewIsCurrent(gen, tab, branch, userId)) return;
+					if (page) {
+						rememberProduction({ branch, userId }, page);
+						productionBefore = page.before;
+						productionWarning = '';
+					} else productionWarning = 'Pesanan koordinator belum dapat diperiksa.';
+				}
+				await loadFromLocal(tab, gen, branch, userId);
+			} else if (!browser || navigator.onLine) {
 				await loadFromServer(tab, append ? nextCursor : null, append, gen, branch, userId);
 			} else {
 				await loadFromLocal(tab, gen, branch, userId);
 			}
 		} catch (err) {
 			if (gen !== loadGen) return;
+			if (kioskOnly && err instanceof KioskSessionExpired) {
+				retainKioskSession(null);
+				return;
+			}
 			loadError = err instanceof Error ? err.message : 'Gagal memuat Antrean';
-			if (browser) {
+			if (kioskOnly) {
+				statusSyncMessage = STATUS_STORAGE_MESSAGE;
+				pendingStatusCount = -1;
+			} else if (browser) {
 				if (navigator.onLine && (hasManagedCashierSession() || productionBefore !== null)) {
 					const pending = await productionPage(branch, userId).catch(() => null);
 					if (!viewIsCurrent(gen, tab, branch, userId)) return;
@@ -349,48 +417,52 @@ export function createOrderQueueState() {
 		statusSyncMessage = '';
 		try {
 			const branch = currentBranch();
+			const userId = currentUserId();
 			if (!branch || !navigator.onLine) {
 				statusSyncMessage = branch ? OFFLINE_STATUS_MESSAGE : SESSION_STATUS_MESSAGE;
 				return;
 			}
-			await syncPendingTransactions({ activeBranch: branch });
-			if (currentBranch() !== branch) {
+			if (!kioskOnly) await syncPendingTransactions({ activeBranch: branch });
+			if (currentBranch() !== branch || currentUserId() !== userId) {
 				statusSyncMessage = SESSION_STATUS_MESSAGE;
 				return;
 			}
-			const userId = currentUserId();
 			if (userId)
 				await syncProductionIntents(
 					{ branch, userId },
 					() => currentBranch() === branch && currentUserId() === userId
 				);
-			const result = await syncOrderStatusIntents(branch);
-			const intents = (await loadStatusIntents(branch)).filter((i) => i.userId === userId);
+			if (currentBranch() !== branch || currentUserId() !== userId) return;
+			const result = kioskOnly ? null : await syncOrderStatusIntents(branch);
+			const intents = (await loadStatusIntents(branch)).filter(
+				(i) => i.userId === userId && (!kioskOnly || i.card?.production)
+			);
+			if (currentBranch() !== branch || currentUserId() !== userId) return;
 			pendingStatusCount = intents.length;
 			if (!statusSyncMessage) {
-				if (result.conflicts > 0) statusSyncMessage = CONFLICT_STATUS_MESSAGE;
-				else if (result.failed > 0 || intents.length > 0) statusSyncMessage = FAILED_STATUS_MESSAGE;
+				if (result?.conflicts) statusSyncMessage = CONFLICT_STATUS_MESSAGE;
+				else if (result?.failed || intents.length > 0) statusSyncMessage = FAILED_STATUS_MESSAGE;
 			}
 			// Skip empty recovery only after this scope has a server view; cold/cache recovery still loads.
 			if (
 				!serverViewReady ||
 				loadedScope !== scopeKey(branch, currentUserId() ?? '') ||
 				loadError !== '' ||
-				result.synced > 0 ||
-				result.conflicts > 0 ||
-				result.failed > 0 ||
+				result?.synced ||
+				result?.conflicts ||
+				result?.failed ||
 				intents.length > 0
 			) {
 				await load(activeTab);
 			}
-			await orderQueueBadge.refresh();
+			if (!kioskOnly) await orderQueueBadge.refresh();
 		} catch (error) {
 			statusSyncMessage =
 				error instanceof Error && error.message === SESSION_STATUS_MESSAGE
 					? SESSION_STATUS_MESSAGE
 					: STATUS_STORAGE_MESSAGE;
 			pendingStatusCount = -1;
-			await orderQueueBadge.refresh();
+			if (!kioskOnly) await orderQueueBadge.refresh();
 		} finally {
 			statusSyncing = false;
 		}
@@ -421,6 +493,7 @@ export function createOrderQueueState() {
 			statusSyncMessage = SESSION_STATUS_MESSAGE;
 			return;
 		}
+		if (kioskOnly && (!card.production || target !== 'done')) return;
 		syncing = { ...syncing, [card.idempotency_key]: true };
 		try {
 			await saveStatusIntent({
@@ -438,7 +511,7 @@ export function createOrderQueueState() {
 				}
 			});
 			await rebuildVisible();
-			await orderQueueBadge.refresh();
+			if (!kioskOnly) await orderQueueBadge.refresh();
 			if (!navigator.onLine) {
 				statusSyncMessage = OFFLINE_STATUS_MESSAGE;
 				return;
@@ -494,17 +567,25 @@ export function createOrderQueueState() {
 
 	function handleReload(): void {
 		void load(activeTab);
-		void orderQueueBadge.refresh();
+		if (!kioskOnly) void orderQueueBadge.refresh();
 	}
 
-	function start(): void {
+	function start(session?: KioskPosSession): void {
 		if (!browser || started) return;
 		started = true;
+		kioskOnly = Boolean(session);
+		if (session) {
+			kioskRevision = getOfflineSessionRevision();
+			retainKioskSession(session);
+		}
 		const branch = currentBranch();
 		const userId = currentUserId();
-		if (branch && userId) void clearOtherQueueSnapshots(branch, userId);
+		if (!kioskOnly && branch && userId) void clearOtherQueueSnapshots(branch, userId);
 		const reload = () => handleReload();
-		const recover = () => handleRecovery();
+		const recover = () => {
+			if (kioskOnly && !currentKioskSession()) retainKioskSession(null);
+			else handleRecovery();
+		};
 		const checkoutRecovered = () => {
 			reload();
 			recover();
@@ -516,18 +597,20 @@ export function createOrderQueueState() {
 			else if (kind === 'conflict') statusSyncMessage = CONFLICT_STATUS_MESSAGE;
 			else if (kind === 'failed') statusSyncMessage = FAILED_STATUS_MESSAGE;
 		};
-		disposers.push(
-			orderQueueBadge.mountQueue(() => void load(activeTab)),
-			realtimeManager.subscribe('kiosk_production', refreshProduction),
-			realtimeManager.subscribe('buku_kas', reload),
-			realtimeManager.subscribe('transaksi_kasir', reload)
-		);
+		if (!kioskOnly)
+			disposers.push(
+				orderQueueBadge.mountQueue(() => void load(activeTab)),
+				realtimeManager.subscribe('kiosk_production', refreshProduction),
+				realtimeManager.subscribe('buku_kas', reload),
+				realtimeManager.subscribe('transaksi_kasir', reload)
+			);
 		const onOnline = () => {
 			isOnlineState = true;
 			recover();
 		};
 		const onOffline = () => {
 			isOnlineState = false;
+			if (kioskOnly) reload();
 		};
 		isOnlineState = navigator.onLine;
 		window.addEventListener('online', onOnline);
@@ -553,13 +636,44 @@ export function createOrderQueueState() {
 		};
 		window.addEventListener('focus', onFocus);
 		disposers.push(() => window.removeEventListener('focus', onFocus));
+		if (kioskOnly) {
+			const snapshotUpdated = (event: Event) => {
+				const update = (event as CustomEvent<KioskSnapshotUpdate>).detail;
+				if (update.state === 'unavailable') return;
+				if (
+					update.state === 'live' &&
+					kioskSession &&
+					update.session.branch === kioskSession.branch &&
+					update.session.userId === kioskSession.userId &&
+					kioskRevision === getOfflineSessionRevision()
+				)
+					retainKioskSession(update.session);
+				else retainKioskSession(null);
+			};
+			const onStorage = () => {
+				if (!currentKioskSession()) retainKioskSession(null);
+			};
+			// Kiosk-only sessions do not have a web socket. Recheck on return without polling.
+			const onVisible = () => {
+				if (document.visibilityState === 'visible') onFocus();
+			};
+			window.addEventListener(KIOSK_SNAPSHOT_UPDATE, snapshotUpdated);
+			window.addEventListener('storage', onStorage);
+			document.addEventListener('visibilitychange', onVisible);
+			disposers.push(() => {
+				window.removeEventListener(KIOSK_SNAPSHOT_UPDATE, snapshotUpdated);
+				window.removeEventListener('storage', onStorage);
+				document.removeEventListener('visibilitychange', onVisible);
+			});
+		}
 		if (navigator.onLine) void retryStatusSync();
 		else void load(activeTab);
-		void orderQueueBadge.refresh();
+		if (!kioskOnly) void orderQueueBadge.refresh();
 	}
 
 	function dispose(): void {
 		loadGen++;
+		if (browser) window.clearTimeout(kioskExpiryTimer);
 		forgetProduction();
 		productionBefore = null;
 		productionWarning = '';
@@ -570,6 +684,9 @@ export function createOrderQueueState() {
 	}
 
 	return {
+		get kioskOnly() {
+			return kioskOnly;
+		},
 		get productionWarning() {
 			return productionWarning;
 		},
@@ -591,7 +708,15 @@ export function createOrderQueueState() {
 				productionBefore = page.before;
 				await rebuildVisible();
 				void orderQueueBadge.refresh();
-			} catch {
+			} catch (error) {
+				if (
+					kioskOnly &&
+					error instanceof KioskSessionExpired &&
+					viewIsCurrent(gen, tab, branch, userId)
+				) {
+					retainKioskSession(null);
+					return;
+				}
 				if (viewIsCurrent(gen, tab, branch, userId))
 					productionWarning = 'Gagal memuat pesanan koordinator. Coba lagi.';
 			} finally {
@@ -632,7 +757,7 @@ export function createOrderQueueState() {
 			return pendingStatusCount;
 		},
 		get countSource() {
-			return orderQueueBadge.countSource;
+			return kioskOnly ? (tabCounts ? 'cached' : 'unknown') : orderQueueBadge.countSource;
 		},
 		get countFailed() {
 			return orderQueueBadge.failed;
@@ -647,7 +772,9 @@ export function createOrderQueueState() {
 			return syncing;
 		},
 		get pendingCount() {
-			return orderQueueBadge.count;
+			return kioskOnly
+				? (tabCounts?.pending ?? 0) + (tabCounts?.processing ?? 0)
+				: orderQueueBadge.count;
 		},
 		get isOnline() {
 			return isOnlineState;

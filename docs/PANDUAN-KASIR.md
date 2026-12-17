@@ -67,15 +67,14 @@ resmi dan laporan. Penundaan dari koordinator ke D1 saja tidak menggeser tanggal
 
 ## Meracik pesanan kasir
 
-1. Buka **Kasir → Racik** untuk melihat penjualan di HP ini dan pesanan yang masih
-   menunggu sinkronisasi dari koordinator ke D1. Pilih **Perbarui** untuk memeriksa lagi.
-   Pesanan yang sudah masuk D1 dapat dilihat di **Antrean → Diproses** atau **Selesai**
-   jika akun memiliki akses ke Antrean.
+1. Buka **Kasir → Antrean** untuk langsung ke tab **Diproses**. Daftar memuat pesanan
+   dari HP ini, koordinator, dan database pusat sesuai akses sesi. Pilih **Muat ulang
+   Antrean** untuk memperbarui daftar.
 2. Cocokkan nama, menu, porsi, tambahan dan catatan sebelum meracik. **Di HP ini** berarti
    pesanan belum mendapat konfirmasi koordinator. Saat internet putus, sepakati
    dengan kasir lain siapa yang meracik tiap pesanan. HP yang terputus tidak bisa
    saling memperbarui status.
-3. Setelah pesanan siap, pilih **Tandai selesai**. Jika tertulis **Selesai di HP ini**,
+3. Setelah pesanan siap, pilih **Selesai**. Jika pesanan atau statusnya belum tersinkron,
    biarkan aplikasi aktif saat sinyal kembali dengan akun dan cabang semula.
    Tunggu sampai pesanan tampil di D1 sebelum membuka kembali pesanan yang selesai.
    Jika pembayaran **Perlu diperiksa**, cocokkan dengan pemilik sebelum melanjutkan.

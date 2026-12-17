@@ -23,6 +23,10 @@ registerRoute(({ url }) => /^\/api(?:\/|$)/.test(url.pathname), new NetworkOnly(
 const buildAssets = self.__WB_MANIFEST;
 precacheAndRoute(buildAssets, {
 	urlManipulation: ({ url }) => {
+		if (url.pathname === '/antrean' && url.search === '?tab=processing') {
+			url.search = '';
+			return [url];
+		}
 		if (url.pathname !== '/offline') return [];
 		url.search = '';
 		return [url];
@@ -39,7 +43,7 @@ async function hasOfflinePosShell() {
 		.filter((asset) => /(?:^|\/)_app\/immutable\/.*\.(?:js|css)$/.test(asset));
 	return (
 		assets.length > 0 &&
-		['/pos', '/pos/bayar', ...assets].every((asset) => {
+		['/pos', '/pos/bayar', '/antrean', ...assets].every((asset) => {
 			const key = getCacheKeyForURL(asset);
 			return key !== undefined && keys.has(key);
 		})

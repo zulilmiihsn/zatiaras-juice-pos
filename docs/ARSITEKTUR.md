@@ -182,9 +182,9 @@ semua HP sudah mengirim. Lihat [langkah kasir](PANDUAN-KASIR.md).
 
 ## Pesanan yang sedang diracik
 
-**Kasir → Racik** menggabungkan penjualan lokal yang valid untuk akun dan cabang aktif
-dengan penjualan kios yang belum selesai diproyeksikan dari koordinator. **Antrean**
-juga memuat data D1. Ketiganya memakai kunci `kiosk:<id>`. Penyelesaian di HP disimpan
+**Kasir → Antrean** membuka tab **Diproses**. Antrean menggabungkan pesanan lokal
+dengan jurnal koordinator untuk akun dan cabang aktif. Sesi web menambahkan data D1
+dengan kunci yang sama, `kiosk:<id>`, agar pesanan tampil sekali. Penyelesaian di HP disimpan
 di IndexedDB. Saat pertama menerima penjualan yang sudah selesai, koordinator menandai
 peristiwa proyeksi dalam transaksi penyimpanan yang sama. Pengiriman ulang status
 menangani balasan terputus dan perubahan selama sinkronisasi. Struk dan nilai transaksi

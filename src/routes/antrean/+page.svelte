@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/shared/PageHeader.svelte';
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { page } from '$app/state';
 	import { fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { createOrderQueueState } from '$lib/stores/orderQueueState.svelte';
@@ -21,9 +22,20 @@
 	import OrderItemsList from '$lib/components/antrean/OrderItemsList.svelte';
 	import WebOrdersPanel from '$lib/components/antrean/WebOrdersPanel.svelte';
 	import { webOrders } from '$lib/stores/webOrders.svelte';
+	import { getOfflineSessionRevision, hasManagedCashierSession } from '$lib/auth/offlineSession';
+	import { readKioskOfflineSession } from '$lib/auth/kioskOfflineSession';
+	import { refreshKioskSnapshot } from '$lib/services/kioskOfflineReadiness';
+	import { isKioskTransportError } from '$lib/services/kioskPosSession';
+	import { clearUserRole } from '$lib/stores/userRole.svelte';
+	import { requireAuth } from '$lib/utils/authGuard';
 
-	const s = createOrderQueueState();
-	const webCount = $derived(webOrders.current?.orders.length ?? 0);
+	const s = createOrderQueueState(
+		untrack(() => (page.url.searchParams.get('tab') === 'processing' ? 'processing' : 'pending'))
+	);
+	let checkingSession = $state(true);
+	const webCount = $derived(
+		s.kioskOnly || checkingSession ? 0 : (webOrders.current?.orders.length ?? 0)
+	);
 	const incomingCount = $derived((s.tabCounts?.pending ?? 0) + webCount);
 	const unfinishedCount = $derived(s.pendingCount + webCount);
 	let selectedKey = $state<string | null>(null);
@@ -35,13 +47,17 @@
 		s.countSource === 'unknown'
 			? 'Jumlah antrean belum diketahui'
 			: s.countSource === 'cached'
-				? `${s.pendingCount} pesanan belum selesai tersimpan di perangkat ini`
+				? s.kioskOnly
+					? `${s.pendingCount} pesanan belum selesai di daftar ini`
+					: `${s.pendingCount} pesanan belum selesai tersimpan di perangkat ini`
 				: unfinishedCount > 0
 					? `${unfinishedCount} pesanan belum selesai`
 					: 'Semua pesanan beres'
 	);
 	const headerNote = $derived(
-		s.countSource === 'cached' ? 'Data offline atau belum terkonfirmasi server' : undefined
+		s.countSource === 'cached' && !s.kioskOnly
+			? 'Data offline atau belum terkonfirmasi server'
+			: undefined
 	);
 
 	/**
@@ -62,13 +78,37 @@
 	});
 
 	onMount(() => {
-		s.start();
+		let mounted = true;
+		async function startQueue() {
+			try {
+				if (hasManagedCashierSession()) {
+					const revision = getOfflineSessionRevision();
+					const kiosk = navigator.onLine
+						? await refreshKioskSnapshot().catch((error: unknown) =>
+								isKioskTransportError(error) ? readKioskOfflineSession() : null
+							)
+						: readKioskOfflineSession();
+					if (!mounted || revision !== getOfflineSessionRevision()) return;
+					if (kiosk && !kiosk.pairedWebSession) {
+						clearUserRole();
+						s.start(kiosk);
+						return;
+					}
+					if (!kiosk && !(await requireAuth())) return;
+				}
+				if (mounted) s.start();
+			} finally {
+				if (mounted) checkingSession = false;
+			}
+		}
+		void startQueue();
 		now = new Date();
 		const clock = window.setInterval(() => (now = new Date()), 60_000);
-		return () => window.clearInterval(clock);
-	});
-	onDestroy(() => {
-		s.dispose();
+		return () => {
+			mounted = false;
+			window.clearInterval(clock);
+			s.dispose();
+		};
 	});
 
 	function formatWaktu(iso: string): string {
@@ -110,6 +150,13 @@
 
 <div class="bg-canvas flex min-h-[calc(100dvh-64px)] w-full flex-col">
 	<PageHeader title="Antrean Pesanan" subtitle={headerSubtitle} note={headerNote}>
+		{#if s.kioskOnly}
+			<a
+				href="/pos"
+				class="mb-2 inline-flex min-h-11 items-center rounded-full border border-white/40 px-4 text-sm font-bold text-white transition-transform duration-200 active:scale-[0.98]"
+				>Kembali ke Kasir</a
+			>
+		{/if}
 		<div
 			class="queue-controls relative z-10 mx-auto grid w-full max-w-5xl items-center justify-center gap-2 max-[379px]:-mx-3 max-[379px]:w-[calc(100%+1.5rem)]"
 		>
@@ -118,7 +165,7 @@
 				class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/40 bg-white/25 text-white shadow-xs backdrop-blur-xl transition-all hover:bg-white/40 active:scale-95"
 				data-preserve-search
 				onclick={() => {
-					webOrders.current?.refresh();
+					if (!s.kioskOnly && !checkingSession) webOrders.current?.refresh();
 					void s.load(s.activeTab);
 				}}
 				aria-label="Muat ulang Antrean"
@@ -150,7 +197,7 @@
 						? 'text-pink-700'
 						: 'text-white'}"
 					onclick={() => {
-						webOrders.current?.refresh();
+						if (!s.kioskOnly && !checkingSession) webOrders.current?.refresh();
 						void s.setTab('pending');
 					}}
 				>
@@ -313,7 +360,16 @@
 				</button>
 			</section>
 		{/if}
-		<WebOrdersPanel active={s.activeTab === 'pending'} onAccepted={() => s.setTab('processing')} />
+		{#if s.kioskOnly && s.activeTab === 'pending'}
+			<p class="mb-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+				Sesi kasir terbatas. Pesanan situs pelanggan tersedia setelah masuk ke sesi web.
+			</p>
+		{:else if !checkingSession && !s.kioskOnly}
+			<WebOrdersPanel
+				active={s.activeTab === 'pending'}
+				onAccepted={() => s.setTab('processing')}
+			/>
+		{/if}
 		{#if s.error}
 			<div
 				class="mb-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700"
@@ -321,7 +377,7 @@
 				{s.error}
 			</div>
 		{/if}
-		{#if s.loading && s.items.length === 0}
+		{#if (checkingSession || s.loading) && s.items.length === 0}
 			<div class="space-y-3">
 				{#each [1, 2, 3] as i (i)}
 					<div class="animate-pulse rounded-[24px] border border-white/60 bg-white/80 p-4 md:p-5">
@@ -407,7 +463,7 @@
 										<span class="rounded-full bg-amber-50 px-2 py-1 font-bold text-amber-900">
 											{card.production === 'device'
 												? 'Di HP ini · belum terkirim'
-												: 'Koordinator · menunggu D1'}
+											: 'Menunggu sinkronisasi'}
 										</span>
 									{/if}
 									{#if card.unsynced && card.production !== 'device'}

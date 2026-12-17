@@ -482,14 +482,31 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	await finalTab.setViewportSize({ width: 390, height: 844 });
 	await finalTab.goto('/pos');
 	await expect(finalTab.getByText(/1 transaksi tersimpan di HP/)).toBeVisible();
-	await finalTab.getByRole('button', { name: 'Pesanan untuk diracik' }).click();
-	const production = finalTab.getByRole('dialog', { name: 'Pesanan untuk diracik' });
+	await finalTab
+		.getByRole('main', { name: 'Kasir POS' })
+		.getByRole('link', { name: 'Antrean', exact: true })
+		.click();
+	await expect(finalTab).toHaveURL(/\/antrean\?tab=processing$/);
+	await expect(finalTab.getByRole('tab', { name: 'Diproses' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	const production = finalTab.locator('main');
 	await expect(production).toContainText('Uji Pembayaran Tunai');
 	await expect(production).toContainText('Jus Offline Uji');
 	await expect(production.locator('article')).toHaveCount(1);
-	await production.getByRole('button', { name: 'Tandai selesai' }).click();
-	await expect(production).toContainText('Selesai di HP ini');
-	await production.getByRole('button', { name: 'Tutup', exact: true }).click();
+	await production
+		.getByRole('button', { name: 'Tandai selesai pesanan Uji Pembayaran Tunai' })
+		.click();
+	await finalTab.getByRole('tab', { name: 'Selesai' }).click();
+	await expect(production.locator('article')).toHaveCount(1);
+	await expect(production).toContainText('Uji Pembayaran Tunai');
+	await expect(production).toContainText('Di HP ini · belum terkirim');
+	await finalTab.reload();
+	await finalTab.getByRole('tab', { name: 'Selesai' }).click();
+	await expect(production.locator('article')).toHaveCount(1);
+	await expect(production).toContainText('Uji Pembayaran Tunai');
+	await finalTab.goto('/pos');
 	await addDraft(finalTab);
 	await cash(finalTab, 'Uji Perlu Diperiksa');
 	await finalTab

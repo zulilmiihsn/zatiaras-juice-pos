@@ -531,8 +531,8 @@ class BayarState {
 	};
 	handleGoToAntrean = () => {
 		this.#showSuccessModal = false;
-		this.clearCartStorage();
-		goto('/antrean');
+		if (!this.#kiosk) this.clearCartStorage();
+		goto('/antrean?tab=processing');
 	};
 	setOffline = (value: boolean) => {
 		this.#isOffline = value;
