@@ -463,7 +463,7 @@
 										<span class="rounded-full bg-amber-50 px-2 py-1 font-bold text-amber-900">
 											{card.production === 'device'
 												? 'Di HP ini · belum terkirim'
-											: 'Menunggu sinkronisasi'}
+												: 'Menunggu sinkronisasi'}
 										</span>
 									{/if}
 									{#if card.unsynced && card.production !== 'device'}
