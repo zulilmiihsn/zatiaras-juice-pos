@@ -2,6 +2,7 @@ import { browser } from '$app/environment';
 import { getOfflineSessionBranch, readOfflineSessionSnapshot } from '$lib/auth/offlineSession';
 import { userProfile } from '$lib/stores/userRole.svelte';
 import type { OrderQueueItem } from '$lib/server/orderQueue/types';
+import { loadQueueSnapshot, type StatusIntent } from '$lib/utils/orderQueueLocal';
 
 export const OFFLINE_STATUS_MESSAGE =
 	'Status tersimpan di perangkat ini. Sinkronkan saat koneksi kembali.';
@@ -50,4 +51,24 @@ export function mergePages(existing: OrderQueueItem[], next: OrderQueueItem[]): 
 	const byKey = new Map(existing.map((item) => [item.idempotency_key, item]));
 	for (const item of next) byKey.set(item.idempotency_key, item);
 	return [...byKey.values()];
+}
+
+export async function includeLegacyIntentCards(
+	serverItems: OrderQueueItem[],
+	intents: StatusIntent[],
+	branch: string,
+	userId: string
+): Promise<OrderQueueItem[]> {
+	const legacyKeys = new Set(
+		intents
+			.filter((intent) => intent.userId === userId && !intent.card)
+			.map((intent) => intent.idempotency_key)
+	);
+	if (!legacyKeys.size) return serverItems;
+	const existingKeys = new Set(serverItems.map((item) => item.idempotency_key));
+	const snapshot = await loadQueueSnapshot(branch, userId);
+	const fallbackItems = (snapshot?.items ?? []).filter(
+		(item) => legacyKeys.has(item.idempotency_key) && !existingKeys.has(item.idempotency_key)
+	);
+	return [...serverItems, ...fallbackItems];
 }

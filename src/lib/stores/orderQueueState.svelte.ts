@@ -3,17 +3,12 @@ import { realtimeManager } from '$lib/realtime/realtimeManager';
 import { fetchOrderQueue } from '$lib/services/orderQueueService';
 import {
 	productionOverlay,
-	productionEvents,
 	rememberProduction,
 	deviceProductionPage,
 	webProductionPage,
 	forgetProduction
 } from '$lib/services/productionClient';
-import { getOfflineSessionRevision, hasManagedCashierSession } from '$lib/auth/offlineSession';
-import {
-	KIOSK_SNAPSHOT_UPDATE,
-	type KioskSnapshotUpdate
-} from '$lib/services/kioskOfflineReadiness';
+import { hasManagedCashierSession } from '$lib/auth/offlineSession';
 import { KioskSessionExpired, type KioskPosSession } from '$lib/services/kioskPosSession';
 import { syncOrderStatusIntents, syncProductionIntents } from '$lib/services/orderQueueSync';
 import { syncPendingTransactions } from '$lib/services/offlineSync';
@@ -27,7 +22,6 @@ import {
 	saveQueueSnapshot,
 	saveStatusIntent,
 	STATUS_STORAGE_MESSAGE,
-	type StatusIntent,
 	type UiOrder
 } from '$lib/utils/orderQueueLocal';
 import type {
@@ -36,11 +30,13 @@ import type {
 	PreparationState
 } from '$lib/server/orderQueue/types';
 import { orderQueueBadge, type CountSource } from '$lib/stores/orderQueueBadgeState.svelte';
+import { watchKioskQueueSession, watchQueueEvents } from './orderQueueLifecycle';
 import {
 	CONFLICT_STATUS_MESSAGE,
 	currentBranch as currentWebBranch,
 	currentUserId as currentWebUserId,
 	FAILED_STATUS_MESSAGE,
+	includeLegacyIntentCards,
 	mergePages,
 	OFFLINE_STATUS_MESSAGE,
 	scopeKey,
@@ -62,9 +58,7 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 	let pendingStatusCount = $state(0);
 	let activeTab = $state<PreparationState>(initialTab);
 	let kioskOnly = $state(false);
-	let kioskSession: KioskPosSession | null = null;
-	let kioskRevision: string | null = null;
-	let kioskExpiryTimer: number | undefined;
+	let kioskSession: ReturnType<typeof watchKioskQueueSession> | undefined;
 	let serverCounts: OrderQueueCounts | null = null;
 	let productionGen = 0;
 	let tabCounts = $state<OrderQueueCounts | null>(null);
@@ -75,7 +69,7 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 	let searchKeyword = $state('');
 	const filteredItems = $derived(filterQueueOrders(items, searchKeyword));
 	let disposers: Array<() => void> = [];
-	let started = false;
+	let started = $state(false);
 	let loadGen = 0;
 	let loadedScope = '';
 	let serverViewReady = false;
@@ -83,32 +77,12 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 	let statusRetryInFlight: Promise<void> | null = null;
 	const loadedDtos = new Map<PreparationState, OrderQueueItem[]>();
 
-	function currentKioskSession() {
-		return started &&
-			kioskSession &&
-			kioskRevision &&
-			kioskRevision === getOfflineSessionRevision() &&
-			kioskSession.branch === localStorage.getItem('selectedBranch') &&
-			kioskSession.expiresAt > Date.now()
-			? kioskSession
-			: null;
-	}
-
 	const currentBranch = () =>
-		kioskOnly ? (currentKioskSession()?.branch ?? null) : currentWebBranch();
+		kioskOnly ? (kioskSession?.current()?.branch ?? null) : currentWebBranch();
 	const currentUserId = () =>
-		kioskOnly ? (currentKioskSession()?.userId ?? null) : currentWebUserId();
+		kioskOnly ? (kioskSession?.current()?.userId ?? null) : currentWebUserId();
 
-	function retainKioskSession(session: KioskPosSession | null) {
-		kioskSession = session;
-		window.clearTimeout(kioskExpiryTimer);
-		if (session) {
-			kioskExpiryTimer = window.setTimeout(
-				() => retainKioskSession(null),
-				Math.max(0, session.expiresAt - Date.now())
-			);
-			return;
-		}
+	function clearKioskQueue() {
 		forgetProduction();
 		productionBefore = null;
 		productionWarning = '';
@@ -132,26 +106,6 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 
 	function loadedServerItems(): OrderQueueItem[] {
 		return loadedDtos.get(activeTab) ?? [];
-	}
-
-	async function includeLegacyIntentCards(
-		serverItems: OrderQueueItem[],
-		intents: StatusIntent[],
-		branch: string,
-		userId: string
-	): Promise<OrderQueueItem[]> {
-		const legacyKeys = new Set(
-			intents
-				.filter((intent) => intent.userId === userId && !intent.card)
-				.map((intent) => intent.idempotency_key)
-		);
-		if (!legacyKeys.size) return serverItems;
-		const existingKeys = new Set(serverItems.map((item) => item.idempotency_key));
-		const snapshot = await loadQueueSnapshot(branch, userId);
-		const fallbackItems = (snapshot?.items ?? []).filter(
-			(item) => legacyKeys.has(item.idempotency_key) && !existingKeys.has(item.idempotency_key)
-		);
-		return [...serverItems, ...fallbackItems];
 	}
 
 	async function rebuildVisible(): Promise<void> {
@@ -313,7 +267,7 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 	}
 
 	async function load(tab: PreparationState = activeTab, append = false): Promise<void> {
-		if (!started) return;
+		if (kioskOnly && !started) return;
 		const gen = ++loadGen;
 		loading = true;
 		loadError = '';
@@ -365,7 +319,7 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 		} catch (err) {
 			if (gen !== loadGen) return;
 			if (kioskOnly && err instanceof KioskSessionExpired) {
-				retainKioskSession(null);
+				kioskSession?.invalidate();
 				return;
 			}
 			loadError = err instanceof Error ? err.message : 'Gagal memuat Antrean';
@@ -561,10 +515,6 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 		}
 	}
 
-	function handleRecovery(): void {
-		void retryStatusSync();
-	}
-
 	function handleReload(): void {
 		void load(activeTab);
 		if (!kioskOnly) void orderQueueBadge.refresh();
@@ -574,22 +524,17 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 		if (!browser || started) return;
 		started = true;
 		kioskOnly = Boolean(session);
-		if (session) {
-			kioskRevision = getOfflineSessionRevision();
-			retainKioskSession(session);
-		}
+		const recover = () => {
+			if (kioskSession && !kioskSession.current()) kioskSession.invalidate();
+			else void retryStatusSync();
+		};
+		if (session)
+			kioskSession = watchKioskQueueSession(session, clearKioskQueue, () => {
+				if (navigator.onLine) recover();
+			});
 		const branch = currentBranch();
 		const userId = currentUserId();
 		if (!kioskOnly && branch && userId) void clearOtherQueueSnapshots(branch, userId);
-		const reload = () => handleReload();
-		const recover = () => {
-			if (kioskOnly && !currentKioskSession()) retainKioskSession(null);
-			else handleRecovery();
-		};
-		const checkoutRecovered = () => {
-			reload();
-			recover();
-		};
 		const onSyncMessage = (event: Event) => {
 			const kind = (event as CustomEvent<{ kind?: string }>).detail?.kind;
 			if (kind === 'session') statusSyncMessage = SESSION_STATUS_MESSAGE;
@@ -601,71 +546,22 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 			disposers.push(
 				orderQueueBadge.mountQueue(() => void load(activeTab)),
 				realtimeManager.subscribe('kiosk_production', refreshProduction),
-				realtimeManager.subscribe('buku_kas', reload),
-				realtimeManager.subscribe('transaksi_kasir', reload)
+				realtimeManager.subscribe('buku_kas', handleReload),
+				realtimeManager.subscribe('transaksi_kasir', handleReload)
 			);
-		const onOnline = () => {
-			isOnlineState = true;
-			recover();
-		};
-		const onOffline = () => {
-			isOnlineState = false;
-			if (kioskOnly) reload();
-		};
 		isOnlineState = navigator.onLine;
-		window.addEventListener('online', onOnline);
-		window.addEventListener('offline', onOffline);
-		for (const event of productionEvents) window.addEventListener(event, reload);
-		window.addEventListener('pending-synced', checkoutRecovered);
-		window.addEventListener('auth-session-refreshed', recover);
-		window.addEventListener('antrean-synced', reload);
-		window.addEventListener('antrean-conflict', reload);
-		window.addEventListener('antrean-sync-message', onSyncMessage);
-		disposers.push(() => {
-			window.removeEventListener('online', onOnline);
-			window.removeEventListener('offline', onOffline);
-			for (const event of productionEvents) window.removeEventListener(event, reload);
-			window.removeEventListener('pending-synced', checkoutRecovered);
-			window.removeEventListener('auth-session-refreshed', recover);
-			window.removeEventListener('antrean-synced', reload);
-			window.removeEventListener('antrean-conflict', reload);
-			window.removeEventListener('antrean-sync-message', onSyncMessage);
-		});
-		const onFocus = () => {
-			if (navigator.onLine) recover();
-		};
-		window.addEventListener('focus', onFocus);
-		disposers.push(() => window.removeEventListener('focus', onFocus));
-		if (kioskOnly) {
-			const snapshotUpdated = (event: Event) => {
-				const update = (event as CustomEvent<KioskSnapshotUpdate>).detail;
-				if (update.state === 'unavailable') return;
-				if (
-					update.state === 'live' &&
-					kioskSession &&
-					update.session.branch === kioskSession.branch &&
-					update.session.userId === kioskSession.userId &&
-					kioskRevision === getOfflineSessionRevision()
-				)
-					retainKioskSession(update.session);
-				else retainKioskSession(null);
-			};
-			const onStorage = () => {
-				if (!currentKioskSession()) retainKioskSession(null);
-			};
-			// Kiosk-only sessions do not have a web socket. Recheck on return without polling.
-			const onVisible = () => {
-				if (document.visibilityState === 'visible') onFocus();
-			};
-			window.addEventListener(KIOSK_SNAPSHOT_UPDATE, snapshotUpdated);
-			window.addEventListener('storage', onStorage);
-			document.addEventListener('visibilitychange', onVisible);
-			disposers.push(() => {
-				window.removeEventListener(KIOSK_SNAPSHOT_UPDATE, snapshotUpdated);
-				window.removeEventListener('storage', onStorage);
-				document.removeEventListener('visibilitychange', onVisible);
-			});
-		}
+		disposers.push(
+			watchQueueEvents(
+				handleReload,
+				recover,
+				(online) => {
+					isOnlineState = online;
+					if (online) recover();
+					else if (kioskOnly) handleReload();
+				},
+				onSyncMessage
+			)
+		);
 		if (navigator.onLine) void retryStatusSync();
 		else void load(activeTab);
 		if (!kioskOnly) void orderQueueBadge.refresh();
@@ -673,7 +569,8 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 
 	function dispose(): void {
 		loadGen++;
-		if (browser) window.clearTimeout(kioskExpiryTimer);
+		kioskSession?.dispose();
+		kioskSession = undefined;
 		forgetProduction();
 		productionBefore = null;
 		productionWarning = '';
@@ -684,6 +581,9 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 	}
 
 	return {
+		get started() {
+			return started;
+		},
 		get kioskOnly() {
 			return kioskOnly;
 		},
@@ -714,7 +614,7 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 					error instanceof KioskSessionExpired &&
 					viewIsCurrent(gen, tab, branch, userId)
 				) {
-					retainKioskSession(null);
+					kioskSession?.invalidate();
 					return;
 				}
 				if (viewIsCurrent(gen, tab, branch, userId))

@@ -34,7 +34,7 @@
 	);
 	let checkingSession = $state(true);
 	const webCount = $derived(
-		s.kioskOnly || checkingSession ? 0 : (webOrders.current?.orders.length ?? 0)
+		s.kioskOnly || !s.started ? 0 : (webOrders.current?.orders.length ?? 0)
 	);
 	const incomingCount = $derived((s.tabCounts?.pending ?? 0) + webCount);
 	const unfinishedCount = $derived(s.pendingCount + webCount);
@@ -164,8 +164,9 @@
 				type="button"
 				class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/40 bg-white/25 text-white shadow-xs backdrop-blur-xl transition-all hover:bg-white/40 active:scale-95"
 				data-preserve-search
+				disabled={!s.started}
 				onclick={() => {
-					if (!s.kioskOnly && !checkingSession) webOrders.current?.refresh();
+					if (!s.kioskOnly) webOrders.current?.refresh();
 					void s.load(s.activeTab);
 				}}
 				aria-label="Muat ulang Antrean"
@@ -190,6 +191,7 @@
 					type="button"
 					role="tab"
 					aria-label="Masuk"
+					disabled={!s.started}
 					aria-describedby={incomingCount ? 'queue-count-pending' : undefined}
 					aria-selected={s.activeTab === 'pending'}
 					class="z-10 flex h-9 min-h-0 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-xs font-bold transition-all duration-200 focus:outline-none max-[379px]:h-12 max-[379px]:flex-col max-[379px]:gap-0.5 md:h-10 md:text-sm {s.activeTab ===
@@ -197,7 +199,7 @@
 						? 'text-pink-700'
 						: 'text-white'}"
 					onclick={() => {
-						if (!s.kioskOnly && !checkingSession) webOrders.current?.refresh();
+						if (!s.kioskOnly) webOrders.current?.refresh();
 						void s.setTab('pending');
 					}}
 				>
@@ -217,6 +219,7 @@
 					type="button"
 					role="tab"
 					aria-label="Diproses"
+					disabled={!s.started}
 					aria-describedby={s.tabCounts?.processing ? 'queue-count-processing' : undefined}
 					aria-selected={s.activeTab === 'processing'}
 					class="z-10 flex h-9 min-h-0 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-xs font-bold transition-all duration-200 focus:outline-none max-[379px]:h-12 max-[379px]:flex-col max-[379px]:gap-0.5 md:h-10 md:text-sm {s.activeTab ===
@@ -242,6 +245,7 @@
 					type="button"
 					role="tab"
 					aria-label="Selesai"
+					disabled={!s.started}
 					aria-selected={s.activeTab === 'done'}
 					class="z-10 flex h-9 min-h-0 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-xs font-bold transition-all duration-200 focus:outline-none max-[379px]:h-12 max-[379px]:flex-col max-[379px]:gap-0.5 md:h-10 md:text-sm {s.activeTab ===
 					'done'
@@ -364,7 +368,7 @@
 			<p class="mb-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
 				Sesi kasir terbatas. Pesanan situs pelanggan tersedia setelah masuk ke sesi web.
 			</p>
-		{:else if !checkingSession && !s.kioskOnly}
+		{:else if s.started && !s.kioskOnly}
 			<WebOrdersPanel
 				active={s.activeTab === 'pending'}
 				onAccepted={() => s.setTab('processing')}
