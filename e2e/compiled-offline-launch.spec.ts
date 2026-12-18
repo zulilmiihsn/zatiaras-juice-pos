@@ -11,6 +11,7 @@ async function observePosNavigation(page: Page, scenario = 'reconnect') {
 		{ path: string; frame?: string; loader: string; at: number; initiator: string }
 	>();
 	const responses = new Map<string, object>();
+	let staticCacheHits = 0;
 	const pathOf = (url: string) => new URL(url).pathname;
 
 	session.on('Page.frameNavigated', ({ frame }) => {
@@ -40,12 +41,14 @@ async function observePosNavigation(page: Page, scenario = 'reconnect') {
 			status: response.status,
 			serviceWorker: response.fromServiceWorker,
 			workerSource: response.serviceWorkerResponseSource,
+			routerSource: response.serviceWorkerRouterInfo?.actualSourceType,
 			diskCache: response.fromDiskCache,
 			at: timestamp
 		};
 		if (type === 'Document') lifecycle.push({ event: 'document-response', requestId, ...info });
 		else if (assets.has(requestId)) {
 			responses.set(requestId, info);
+			if (info.routerSource === 'cache') staticCacheHits++;
 			if (response.status >= 400)
 				lifecycle.push({
 					event: 'asset-http',
@@ -77,6 +80,9 @@ async function observePosNavigation(page: Page, scenario = 'reconnect') {
 	await session.send('Network.enable');
 
 	return {
+		get staticCacheHits() {
+			return staticCacheHits;
+		},
 		logFailure: () => {
 			const report = { scenario, requested: assets.size, responded: responses.size, lifecycle };
 			console.error('POS_RECONNECT ' + JSON.stringify(report));
@@ -398,6 +404,10 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 		const offlinePos = await reopened.goto('/pos');
 		expect(offlinePos?.fromServiceWorker()).toBe(true);
 		await expect(reopened.getByRole('main', { name: 'Kasir POS' })).toBeVisible();
+		expect(
+			launchProbe.staticCacheHits,
+			'Chromium serves offline Kasir assets via its cache route'
+		).toBeGreaterThan(0);
 	} catch (cause) {
 		launchProbe.logFailure();
 		const evidence = await reopened.evaluate(

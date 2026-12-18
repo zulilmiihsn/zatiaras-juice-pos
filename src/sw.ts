@@ -18,6 +18,15 @@ import {
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<PrecacheEntry | string> };
 
+type ImmutableAssetRoute = {
+	condition: {
+		urlPattern: { baseURL: string; pathname: string; search: string };
+		requestMethod: 'GET';
+		requestDestination: 'script' | 'style';
+	};
+	source: { cacheName: string };
+};
+
 // Private API responses never enter runtime caches, even when the URL looks like an image.
 registerRoute(({ url }) => /^\/api(?:\/|$)/.test(url.pathname), new NetworkOnly());
 const buildAssets = self.__WB_MANIFEST;
@@ -33,6 +42,28 @@ precacheAndRoute(buildAssets, {
 	}
 });
 cleanupOutdatedCaches();
+
+// Hashed modules and styles use their original URL as the Workbox precache key.
+// Let browsers with static routing read them without dispatching a fetch event.
+self.addEventListener('install', (event) => {
+	const install = event as ExtendableEvent & {
+		addRoutes?: (routes: ImmutableAssetRoute[]) => Promise<void>;
+	};
+	if (!install.addRoutes) return;
+	const destinations = ['script', 'style'] as const;
+	install.waitUntil(
+		install.addRoutes(
+			destinations.map((requestDestination) => ({
+				condition: {
+					urlPattern: { baseURL: self.location.origin, pathname: '/_app/immutable/*', search: '' },
+					requestMethod: 'GET',
+					requestDestination
+				},
+				source: { cacheName: cacheNames.precache }
+			}))
+		)
+	);
+});
 
 async function hasOfflinePosShell() {
 	if (!(await caches.has(cacheNames.precache))) return false;
