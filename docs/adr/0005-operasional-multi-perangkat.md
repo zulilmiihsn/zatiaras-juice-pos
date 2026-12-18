@@ -69,7 +69,7 @@ Kontrol pilot produksi hanya tersedia bagi pemilik cabang yang tercantum di `KIO
 
 ## Operasi setelah pilot
 
-Koordinator tersedia untuk cabang dengan binding operasional yang sesuai. Penanda peralihan D1 tetap menentukan kapan kasir memakai koordinator. Sebelum menyiapkan cabang, pastikan shift lama tutup, antrean perangkat kosong, dan stok cocok. Pada **Pengaturan → Status dan Sinkron Kasir**, pemilik dapat menyiapkan cabang atau memperbarui katalog yang ditandatangani Worker.
+Koordinator tersedia untuk cabang dengan binding operasional yang sesuai. Penanda peralihan D1 tetap menentukan kapan kasir memakai koordinator. Sebelum menyiapkan cabang, pastikan shift lama tutup, antrean perangkat kosong, dan stok cocok. Pada **Pengaturan → Status dan Sinkron Kasir**, pemilik dapat memeriksa status atau menyiapkan cabang. Worker memperbarui katalog kasir secara otomatis setelah perubahan katalog berhasil diproyeksikan atau saat jadwal penyegaran tiba.
 
 Katalog koordinator memuat kategori, foto, tipe, dan deskripsi produk. Kasir juga dapat menambahkan item melalui **Kustom**. Koordinator menyimpan nama dan harga item kustom di struk dan jurnal tanpa mencadangkan stok katalog untuk item tersebut.
 

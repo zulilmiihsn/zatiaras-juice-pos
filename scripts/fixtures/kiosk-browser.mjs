@@ -168,7 +168,7 @@ export async function exerciseKioskBrowser({
 			await expect(page.getByText('Kasir sedang dijeda.')).toBeVisible();
 			await expect(activate).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Daftarkan HP ini' })).toHaveCount(0);
-			await expect(catalog).toBeVisible();
+			await expect(catalog).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Kembali ke kasir lama' })).toHaveCount(0);
 			const csrf = await page.request.get(origin + '/api/csrf');
 			expect(csrf.ok()).toBe(true);

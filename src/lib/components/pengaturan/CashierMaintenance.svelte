@@ -3,7 +3,6 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
-	import BookOpen from '@lucide/svelte/icons/book-open';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 
@@ -13,7 +12,7 @@
 		kioskBranch ? kioskBranch.charAt(0).toUpperCase() + kioskBranch.slice(1) : ''
 	);
 	let status = $state<Status | null>(null);
-	let busy = $state<'status' | 'activate' | 'catalog' | null>(null);
+	let busy = $state<'status' | 'activate' | null>(null);
 	let confirmed = $state(false);
 	let notice = $state<{ kind: 'success' | 'error'; text: string } | null>(null);
 	const shiftLabel = $derived(
@@ -115,25 +114,6 @@
 			busy = null;
 		}
 	}
-
-	async function prepareCatalog() {
-		if (busy) return;
-		busy = 'catalog';
-		notice = null;
-		try {
-			const res = await fetchWithCsrfRetry('/api/perangkat-kasir', { method: 'PUT' });
-			notice = res.ok
-				? { kind: 'success', text: 'Daftar menu kasir sudah diperbarui.' }
-				: { kind: 'error', text: 'Gagal memperbarui menu. Cek koneksi lalu coba lagi.' };
-		} catch {
-			notice = {
-				kind: 'error',
-				text: 'Gagal memperbarui menu. Cek koneksi lalu coba lagi.'
-			};
-		} finally {
-			busy = null;
-		}
-	}
 </script>
 
 <div class="flex flex-col gap-4">
@@ -164,8 +144,8 @@
 					</div>
 					<p class="mt-1 text-xs leading-relaxed text-slate-500 md:text-sm">
 						{kioskPilot
-							? 'Cek kondisi toko dan kirim pembaruan menu ke HP kasir.'
-							: 'Kirim daftar menu dan harga terbaru ke HP kasir.'}
+							? 'Periksa status toko dan jumlah transaksi yang menunggu sinkronisasi.'
+							: 'Koordinator kasir belum tersedia untuk cabang ini.'}
 					</p>
 				</div>
 			</div>
@@ -214,8 +194,8 @@
 			</div>
 		{/if}
 
-		<div class="flex flex-wrap items-center gap-2.5 border-t border-pink-100/70 pt-4">
-			{#if kioskPilot}
+		{#if kioskPilot}
+			<div class="flex flex-wrap items-center gap-2.5 border-t border-pink-100/70 pt-4">
 				<button
 					type="button"
 					class="btn-brand-secondary min-h-11 gap-2 px-4 text-sm"
@@ -225,20 +205,8 @@
 					<RefreshCw class="size-4 {busy === 'status' ? 'animate-spin' : ''}" aria-hidden="true" />
 					<span>Periksa status</span>
 				</button>
-			{/if}
-			<button
-				type="button"
-				class="{canActivate
-					? 'btn-brand-secondary'
-					: 'btn-brand-primary'} min-h-11 gap-2 px-4 text-sm"
-				disabled={busy !== null}
-				aria-busy={busy === 'catalog'}
-				onclick={prepareCatalog}
-			>
-				<BookOpen class="size-4" aria-hidden="true" />
-				<span>{busy === 'catalog' ? 'Memperbarui…' : 'Perbarui katalog kasir'}</span>
-			</button>
-		</div>
+			</div>
+		{/if}
 
 		{#if notice}
 			<p

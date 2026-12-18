@@ -49,8 +49,8 @@ test('cashier status is accessible via dedicated card in owner settings', async 
 	await expect(card).toBeVisible();
 	await card.click();
 	await expect(page).toHaveURL(/\/pengaturan\/pemilik\/kasir$/, { timeout: 30_000 });
-	const catalog = page.getByRole('button', { name: 'Perbarui katalog kasir' });
-	await expect(catalog).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Kasir Cabang' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Perbarui katalog kasir' })).toHaveCount(0);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
 		true
 	);
