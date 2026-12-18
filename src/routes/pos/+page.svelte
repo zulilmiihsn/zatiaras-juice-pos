@@ -75,6 +75,11 @@
 						/>
 					</div>
 
+					<a
+						href="/antrean?tab=processing"
+						class="flex h-11 shrink-0 items-center rounded-full bg-white px-3 text-sm font-bold text-pink-700 shadow-sm transition-transform duration-200 active:scale-[0.98]"
+						>Antrean</a
+					>
 					<!-- Button Toggle Tampilan Grid / List -->
 					<button
 						type="button"
@@ -108,7 +113,7 @@
 							class="pos-skeleton-pulse h-[44px] min-w-[96px] shrink-0 rounded-full bg-white/80"
 						></div>
 					{/each}
-				{:else if (s.categories ?? []).length === 0 && !s.kiosk}
+				{:else if (s.categories ?? []).length === 0}
 					<!-- Button Custom Item di samping 'Semua' jika tidak ada kategori -->
 					<button
 						class="flex min-h-[44px] min-w-[48px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-gradient-to-r from-pink-500 to-rose-400 px-4 py-2.5 text-white shadow-sm shadow-pink-500/15 transition-colors duration-150"
@@ -129,16 +134,14 @@
 							onclick={() => s.handleSelectCategory(c.id)}>{c.nama}</button
 						>
 					{/each}
-					{#if !s.kiosk}
-						<button
-							class="flex min-h-[44px] min-w-[105px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-500 to-rose-400 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-pink-500/15 transition-colors duration-150"
-							type="button"
-							onclick={s.handleShowCustomItemModal}
-						>
-							<Plus class="h-4.5 w-4.5 stroke-[2.5]" />
-							<span>Kustom</span>
-						</button>
-					{/if}
+					<button
+						class="flex min-h-[44px] min-w-[105px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-500 to-rose-400 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-pink-500/15 transition-colors duration-150"
+						type="button"
+						onclick={s.handleShowCustomItemModal}
+					>
+						<Plus class="h-4.5 w-4.5 stroke-[2.5]" />
+						<span>Kustom</span>
+					</button>
 				{/if}
 			</div>
 		</div>
@@ -201,7 +204,7 @@
 					{:else}
 						<Clock3 class="size-4 text-pink-600" aria-hidden="true" />
 					{/if}
-					<span>{s.kioskOffline ? 'Tanpa koneksi' : 'Status kasir'}</span>
+					<span>{s.kioskOffline ? 'Mode lokal' : 'Status kasir'}</span>
 					{#if statusCount > 1}
 						<span
 							class="flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-black text-white {statusNeedsAttention
@@ -228,9 +231,9 @@
 							floating
 							icon={WifiOff}
 							tone={s.canQueueKiosk ? 'neutral' : 'attention'}
-							title="Tanpa koneksi"
+							title="Mode lokal"
 							description={s.canQueueKiosk
-								? 'Tunai & QRIS disimpan di HP, lalu dikirim saat online.'
+								? 'Tunai & QRIS disimpan di HP, lalu dikirim saat server bisa dihubungi.'
 								: 'Sambungkan internet untuk menyiapkan pembayaran.'}
 							onDismiss={() => (statusMinimized = true)}
 						/>
@@ -240,7 +243,7 @@
 							floating
 							icon={Clock3}
 							title={`${s.kioskQueue.pending} transaksi tersimpan di HP`}
-							description="Otomatis terkirim saat online. Belum masuk laporan."
+							description="Otomatis terkirim saat server bisa dihubungi. Belum masuk laporan."
 							onDismiss={!s.kioskOffline ? () => (statusMinimized = true) : undefined}
 						/>
 					{/if}

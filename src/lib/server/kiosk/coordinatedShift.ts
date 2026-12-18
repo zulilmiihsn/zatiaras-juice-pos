@@ -19,6 +19,8 @@ interface SaleTotals {
 	cashSales: number;
 	nonCashSales: number;
 	saleCount: number;
+	manualCashIn?: number;
+	manualCashOut?: number;
 }
 
 async function readSaleTotals(tx: Pick<ShiftTransaction, 'get'>, id: string): Promise<SaleTotals> {
@@ -31,9 +33,31 @@ async function readSaleTotals(tx: Pick<ShiftTransaction, 'get'>, id: string): Pr
 	);
 }
 
+function expectedDrawerCash(shift: OpenShift, totals: SaleTotals) {
+	const income = shift.openingCash + totals.cashSales + (totals.manualCashIn ?? 0);
+	const expense = totals.manualCashOut ?? 0;
+	return Number.isSafeInteger(income) && Number.isSafeInteger(expense) ? income - expense : NaN;
+}
+
 async function summarizeSales(tx: Pick<ShiftTransaction, 'get'>, shift: OpenShift) {
 	const totals = await readSaleTotals(tx, shift.id);
-	return { ...totals, expectedCash: shift.openingCash + totals.cashSales };
+	return { ...totals, expectedCash: expectedDrawerCash(shift, totals) };
+}
+
+/** Separate from sales: Catat changes the physical drawer, never turnover or order counts. */
+export async function addCoordinatedCashMovement(
+	tx: ShiftTransaction,
+	shift: OpenShift,
+	direction: 'in' | 'out',
+	amount: number
+) {
+	if (!Number.isSafeInteger(amount) || amount < 0) return false;
+	const totals = await readSaleTotals(tx, shift.id);
+	const field = direction === 'in' ? 'manualCashIn' : 'manualCashOut';
+	const updated = { ...totals, [field]: (totals[field] ?? 0) + amount };
+	if (!Number.isSafeInteger(expectedDrawerCash(shift, updated))) return false;
+	await tx.put('shift:totals:' + shift.id, updated);
+	return true;
 }
 
 /** Called in the same storage transaction as the idempotent sale write. */
@@ -51,7 +75,7 @@ export async function addCoordinatedSaleTotals(
 		![
 			totals.saleCount,
 			totals.cashSales + totals.nonCashSales,
-			shift.openingCash + totals.cashSales
+			expectedDrawerCash(shift, totals)
 		].every(Number.isSafeInteger)
 	)
 		return false;

@@ -19,7 +19,7 @@ import {
 	nextPendingSyncAt,
 	selectSyncablePendings
 } from '$lib/utils/offlineQueue';
-import { dbPost } from '$lib/services/dataApiClient';
+import { DataApiError, dbPost } from '$lib/services/dataApiClient';
 import { parseApiError } from '$lib/utils/errorHandling';
 import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 import { getOfflineSessionBranch, readOfflineSessionSnapshot } from '$lib/auth/offlineSession';
@@ -57,7 +57,7 @@ async function assertSyncResponse(response: Response, label: string): Promise<vo
 	);
 }
 
-async function replayPendingTransaction(payload: Record<string, unknown>): Promise<void> {
+async function replayPendingTransaction(payload: Record<string, unknown>): Promise<boolean> {
 	if (payload.type === 'pos_transaction' && payload.request) {
 		const origin = await prepareCheckoutNotificationOrigin();
 		const request = payload.request as Record<string, unknown>;
@@ -70,10 +70,16 @@ async function replayPendingTransaction(payload: Record<string, unknown>): Promi
 			body: JSON.stringify(hasOrigin ? request : { ...request, ...origin })
 		});
 		await assertSyncResponse(response, 'Sinkronisasi transaksi POS gagal');
-		return;
+		return false;
 	}
 
-	await dbPost('buku_kas', 'insert', payload);
+	const branch =
+		typeof payload.queued_catat_user_id === 'string' && typeof payload.branch === 'string'
+			? payload.branch
+			: undefined;
+	const result = await dbPost('buku_kas', 'insert', payload, undefined, branch);
+	if (!result.ok) throw new PendingSyncError('Catatan belum dikonfirmasi.', 503);
+	return result.pending_sync === true;
 }
 
 function schedulePendingSync(delayMs: number): void {
@@ -88,11 +94,18 @@ function schedulePendingSync(delayMs: number): void {
 	);
 }
 
+function belongsToCurrentCashier(row: Record<string, unknown>) {
+	return (
+		typeof row.queued_catat_user_id !== 'string' ||
+		readOfflineSessionSnapshot()?.user.id === row.queued_catat_user_id
+	);
+}
+
 function scheduleNextPendingSync(
 	items: Awaited<ReturnType<typeof getPendingTransactions>>,
 	branch: string
 ): void {
-	const next = nextPendingSyncAt(items, branch);
+	const next = nextPendingSyncAt(items.filter(belongsToCurrentCashier), branch);
 	if (next !== null) schedulePendingSync(next - Date.now());
 }
 
@@ -110,7 +123,7 @@ async function runPendingTransactionSync(
 	if (sessionBranch !== activeBranch) return;
 
 	const items = await getPendingTransactions();
-	const pendings = selectSyncablePendings(items, {
+	const pendings = selectSyncablePendings(items.filter(belongsToCurrentCashier), {
 		activeBranch,
 		force,
 		queueIds
@@ -121,6 +134,7 @@ async function runPendingTransactionSync(
 	}
 	let synced = 0;
 	let failed = 0;
+	let pendingSync = false;
 
 	window.dispatchEvent(new CustomEvent('pending-sync-start'));
 	for (const trx of pendings) {
@@ -130,17 +144,22 @@ async function runPendingTransactionSync(
 		await markPendingTransactionSyncing(queueId);
 		if (
 			!navigator.onLine ||
-			getOfflineSessionBranch(readOfflineSessionSnapshot()) !== activeBranch
+			getOfflineSessionBranch(readOfflineSessionSnapshot()) !== activeBranch ||
+			!belongsToCurrentCashier(trx)
 		) {
 			await resetPendingTransactionToPending(queueId);
 			break;
 		}
 		try {
-			await replayPendingTransaction(payload);
+			const deferred = await replayPendingTransaction(payload);
+			pendingSync ||= deferred;
 			await removePendingTransaction(queueId);
 			synced++;
 		} catch (error) {
-			const status = error instanceof PendingSyncError ? error.status : undefined;
+			const status =
+				error instanceof PendingSyncError || error instanceof DataApiError
+					? error.status
+					: undefined;
 			const failureKind = classifySyncFailure(status);
 			const retryAfterMs =
 				error instanceof PendingSyncError && error.retryAfterMs
@@ -157,7 +176,8 @@ async function runPendingTransactionSync(
 	}
 
 	window.dispatchEvent(new CustomEvent('pending-sync-result', { detail: { synced, failed } }));
-	if (synced > 0) window.dispatchEvent(new CustomEvent('pending-synced'));
+	if (synced > 0)
+		window.dispatchEvent(new CustomEvent('pending-synced', { detail: { pendingSync } }));
 	scheduleNextPendingSync(await getPendingTransactions(), activeBranch);
 }
 

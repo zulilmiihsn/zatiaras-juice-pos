@@ -1,6 +1,7 @@
 import { isOwnerRole } from '$lib/utils/roles';
 import { page } from '$app/state';
 import { userRole } from '$lib/stores/userRole.svelte';
+import { readOfflineSessionSnapshot } from '$lib/auth/offlineSession';
 import { productService } from '$lib/services/productService';
 import { dashboardService } from '$lib/services/dashboardService';
 import { syncPendingTransactions } from '$lib/services/offlineSync';
@@ -10,7 +11,7 @@ import {
 	retryFailedPendingTransactions,
 	retryPendingTransaction
 } from '$lib/utils/offline';
-import type { PendingTransaction } from '$lib/utils/offlineQueue';
+import { pendingForOperator, type PendingTransaction } from '$lib/utils/offlineQueue';
 import type { Workbox } from 'workbox-window';
 import { showToast } from '$lib/stores/toastState.svelte';
 import { createPwaUpdater, startPwaUpdateChecks, type PwaUpdateState } from '$lib/utils/pwaUpdater';
@@ -37,7 +38,9 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 	const pwaControlling = () => pwaUpdater.controlled();
 
 	async function updatePending() {
-		const pending = await getPendingTransactions();
+		const rows = await getPendingTransactions();
+		const user = readOfflineSessionSnapshot()?.user;
+		const pending = pendingForOperator(rows, user);
 		pendingTransactions = pending;
 		pendingCount = pending.length;
 		pendingFailedCount = pending.filter((item) => item.status === 'failed').length;
@@ -68,7 +71,13 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 	}
 
 	async function removeOnePendingTransaction(queueId: string) {
-		await removePendingTransaction(queueId);
+		const reviewed = pendingTransactions.find((row) => row.queue_id === queueId);
+		if (!reviewed || !isOwnerRole(userRole.value)) return;
+		try {
+			await removePendingTransaction(queueId, reviewed);
+		} catch {
+			showToast('Antrean belum dihapus. Periksa ulang catatan dan akun pemilik.', 'error');
+		}
 		await updatePending();
 	}
 
@@ -179,8 +188,14 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 		const onStorage = () => {
 			updatePending();
 		};
-		const onPendingSynced = () => {
-			showToast('Transaksi offline berhasil dikirim ke server!', 'success');
+		const onPendingSynced = (event: Event) => {
+			const queued = event instanceof CustomEvent && event.detail?.pendingSync;
+			showToast(
+				queued
+					? 'Catatan diterima kios. Menunggu sinkronisasi ke laporan.'
+					: 'Transaksi offline berhasil dikirim ke server!',
+				'success'
+			);
 			updatePending();
 		};
 		const onPendingSyncStart = () => {
@@ -192,6 +207,8 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 		};
 		window.addEventListener('online', onOnline);
 		window.addEventListener('storage', onStorage);
+		window.addEventListener('auth-session-refreshed', onStorage);
+		window.addEventListener('selected-branch-changed', onStorage);
 		window.addEventListener('pending-synced', onPendingSynced);
 		window.addEventListener('pending-sync-start', onPendingSyncStart);
 		window.addEventListener('pending-sync-result', onPendingSyncResult);
@@ -199,6 +216,8 @@ export function createLayoutState(canPrefetchPrivateData: () => boolean) {
 		windowListenerDisposers.push(
 			() => window.removeEventListener('online', onOnline),
 			() => window.removeEventListener('storage', onStorage),
+			() => window.removeEventListener('auth-session-refreshed', onStorage),
+			() => window.removeEventListener('selected-branch-changed', onStorage),
 			() => window.removeEventListener('pending-synced', onPendingSynced),
 			() => window.removeEventListener('pending-sync-start', onPendingSyncStart),
 			() => window.removeEventListener('pending-sync-result', onPendingSyncResult),

@@ -27,6 +27,8 @@ export interface KioskShiftControl {
 				salesSummary: {
 					cashSales: number;
 					nonCashSales: number;
+					manualCashIn?: number;
+					manualCashOut?: number;
 					expectedCash: number;
 					saleCount: number;
 				};

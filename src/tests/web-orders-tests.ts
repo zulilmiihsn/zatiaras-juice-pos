@@ -359,6 +359,95 @@ try {
 		(e: unknown) => e instanceof WebOrderError && e.status === 409
 	);
 
+	// Dana QRIS dicocokkan manual sebelum Terima; perubahan harga tidak membatalkan dana.
+	{
+		const id = 'ZT-QRX237';
+		const key = webKey(id);
+		const received = 25_037;
+		await db
+			.prepare(
+				`INSERT INTO produk (id, cabang_id, nama, harga, stok, lacak_stok, lacak_bahan, is_active)
+				 VALUES ('p-paid', 'samarinda', 'Jus QRIS', 10000, 3, 1, 0, 1),
+				        ('p-side', 'samarinda', 'Es QRIS', 15000, 3, 1, 0, 1)`
+			)
+			.run();
+		const menu = await loadPublicMenu(platform, 'juanda');
+		const items = ['p-paid', 'p-side'].map((posProductId) => {
+			const item = menu.items.find((product) => product.id === posProductId);
+			assert.ok(item);
+			return { menuItemId: item.id, posProductId, qty: 1, unitPrice: item.price };
+		});
+		assert.deepEqual(
+			items.map(({ unitPrice }) => unitPrice),
+			[10_000, 15_000]
+		);
+		const paid = fakeWeb([
+			webOrder(id, {
+				total: 25_000,
+				uniqueCode: 37,
+				payTotal: received,
+				items
+			})
+		]);
+		const deps = { fetchImpl: paid.fetchImpl };
+		const accept = () => acceptWebOrder(platform, samarinda, session, id, deps);
+		const setPrices = (juice: number, side: number) =>
+			db
+				.prepare(
+					`UPDATE produk SET harga = CASE id WHEN 'p-paid' THEN ? ELSE ? END
+					 WHERE cabang_id = 'samarinda' AND id IN ('p-paid', 'p-side')`
+				)
+				.bind(juice, side)
+				.run();
+		const sales = () =>
+			db
+				.prepare(
+					"SELECT nominal, nomor_harian FROM buku_kas WHERE cabang_id = 'samarinda' AND idempotency_key = ?"
+				)
+				.bind(key)
+				.all<{ nominal: number; nomor_harian: number }>();
+		const stock = () =>
+			db
+				.prepare(
+					`SELECT stok FROM produk WHERE cabang_id = 'samarinda' AND id IN ('p-paid', 'p-side')
+					 ORDER BY id`
+				)
+				.raw();
+
+		const pending = await listWebOrdersForBranch(platform, samarinda, deps);
+		assert.equal(pending.orders[0].payTotal, received);
+		// Kedua perubahan harga bisa saling menutupi walau total masih sama.
+		for (const side of [15_000, 12_000]) {
+			await setPrices(13_000, side);
+			await assert.rejects(
+				accept(),
+				(error: unknown) => error instanceof WebOrderError && error.status === 409
+			);
+		}
+		const waiting = await listWebOrdersForBranch(platform, samarinda, deps);
+		assert.deepEqual(
+			waiting.orders.map(({ id, total, payTotal }) => [id, total, payTotal]),
+			[[id, 25_000, received]]
+		);
+		assert.deepEqual(paid.calls, []);
+		assert.equal((await sales()).results.length, 0);
+		assert.deepEqual(await stock(), [[3], [3]]);
+
+		// Setelah rekonsiliasi, hanya harga menu masuk omzet. Retry tidak membaca harga baru.
+		await setPrices(10_000, 15_000);
+		const recorded = await accept();
+		assert.equal(recorded.idempotent, false);
+		assert.equal(paid.orders.get(id)?.state, 'PREPARING');
+		await setPrices(13_000, 15_000);
+		assert.equal((await accept()).idempotent, true);
+		assert.deepEqual(
+			(await sales()).results.map((sale) => ({ ...sale })),
+			[{ nominal: 25_000, nomor_harian: recorded.nomor_harian }]
+		);
+		assert.deepEqual(await stock(), [[2], [2]]);
+		assert.equal(paid.orders.get(id)?.payTotal, received);
+	}
+
 	// Nama menu ganda di POS = ambigu = ditolak.
 	await db
 		.prepare(

@@ -1,8 +1,14 @@
 import { roundMoney } from '$lib/utils/money';
 import type { CartItem } from '$lib/types/cart';
-import { parseKioskSale, parseKioskSaleLines } from '$lib/utils/kioskSaleInput';
+import { parseKioskSale } from '$lib/utils/kioskSaleInput';
+import { kioskPaymentLines } from '$lib/utils/kioskPaymentLines';
 import { hasScopedCart, matchesStoredCart, storedCartRevision } from '$lib/stores/posCart.svelte';
-import { kioskPosCartKey, type KioskPosSession } from './kioskPosSession';
+import {
+	KIOSK_PAYMENT_UNCERTAIN,
+	isKioskTemporaryStatus,
+	kioskPosCartKey,
+	type KioskPosSession
+} from './kioskPosSession';
 import {
 	deliverKioskSale,
 	queueKioskSale,
@@ -16,26 +22,6 @@ type PendingPayment = KioskSaleIntent & {
 	cartRevision?: string;
 	review?: string;
 };
-
-function cartLines(cart: CartItem[]) {
-	return cart.map((item) => ({
-		productId: String(item.product.id),
-		qty: item.jumlah,
-		unitPrice: roundMoney(
-			(item.porsi === 'jumbo' ? (item.product.harga_jumbo ?? 0) : item.product.harga) +
-				item.addOns.reduce((sum, extra) => sum + extra.harga, 0)
-		),
-		portion: item.porsi ?? 'reguler',
-		addOnIds: item.addOns.map((extra) => String(extra.id)),
-		gula: item.gula,
-		es: item.es,
-		catatan: item.catatan
-	}));
-}
-
-export function kioskPaymentLines(cart: CartItem[]) {
-	return parseKioskSaleLines(cartLines(cart));
-}
 
 function pendingKey(session: KioskSaleScope) {
 	return 'pos_kiosk_pending:' + JSON.stringify([session.branch, session.userId]);
@@ -85,7 +71,7 @@ function createPaymentIntent(session: KioskPosSession, draft: NewPayment): Pendi
 		cash: roundMoney(draft.cash),
 		customerName: draft.customerName.trim(),
 		qrisConfirmed: payment === 'qris',
-		lines: kioskPaymentLines(cart),
+		lines: kioskPaymentLines(cart, session.products),
 		cartRevision,
 		...(offline ? { queuedAt: Date.now() } : {})
 	};
@@ -158,7 +144,7 @@ async function submitPaymentIntent(
 	if (review) return handOffForReview(review);
 	if (queuedAt !== undefined) {
 		try {
-			await queueKioskSale(session, sale, queuedAt);
+			await queueKioskSale(session, sale, queuedAt, session.products);
 		} catch (cause) {
 			throw new Error('Pembayaran belum tersimpan di HP. Coba simpan pembayaran yang sama.', {
 				cause
@@ -170,9 +156,12 @@ async function submitPaymentIntent(
 	}
 
 	const result = await deliverKioskSale(session, sale).catch(() => {
+		window.dispatchEvent(new Event(KIOSK_PAYMENT_UNCERTAIN));
 		throw new Error('Status pembayaran belum terkonfirmasi. Ulangi pembayaran yang sama.');
 	});
 	if (!result.ok) {
+		if (isKioskTemporaryStatus(result.status))
+			window.dispatchEvent(new Event(KIOSK_PAYMENT_UNCERTAIN));
 		// An unrelated 409 or lost reply cannot retire an uncertain payment.
 		if (action === 'retry' && result.coordinatorRejected) {
 			const reason =
@@ -187,6 +176,7 @@ async function submitPaymentIntent(
 	}
 
 	complete();
+	window.dispatchEvent(new Event('kiosk-sale-delivered'));
 	return {
 		queued: false,
 		legacyDraft,

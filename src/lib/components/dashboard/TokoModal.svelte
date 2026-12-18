@@ -8,6 +8,8 @@
 		bukaToko,
 		tutupToko,
 		getSesiSummary,
+		readCashierShiftControl,
+		readOwnerShiftControl,
 		changeOwnerShift,
 		changeCashierShift,
 		resetOwnerShiftPin,
@@ -23,6 +25,8 @@
 		hasManagedCashierSession,
 		readOfflineSessionSnapshot
 	} from '$lib/auth/offlineSession';
+	import { getPendingTransactions } from '$lib/utils/offline';
+	import { hasPendingCatat } from '$lib/utils/offlineQueue';
 	import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 	import { kioskPosCartKey } from '$lib/services/kioskPosSession';
 	import { hasScopedCart } from '$lib/stores/posCart.svelte';
@@ -234,6 +238,42 @@
 		}
 	}
 
+	async function verifyClose(id: string) {
+		const branch = selectedBranch.value;
+		const epoch = selectedBranch.contextEpoch;
+		const revision = getOfflineSessionRevision();
+		const assertCurrent = () => {
+			if (epoch !== selectedBranch.contextEpoch || revision !== getOfflineSessionRevision())
+				throw new Error('Sesi atau cabang berubah. Muat ulang status toko.');
+		};
+		if (kioskControl) {
+			const cashier = kioskControl.cashierIdentity;
+			const latest = await (cashier ? readCashierShiftControl() : readOwnerShiftControl());
+			assertCurrent();
+			if (
+				latest?.source !== 'kiosk' ||
+				latest.shift.state !== 'open' ||
+				latest.shift.id !== id ||
+				latest.cashierIdentity?.userId !== cashier?.userId
+			)
+				throw new Error('Shift tidak dapat dikonfirmasi. Muat ulang status toko.');
+			const summary = coordinatedCashSummary(latest.shift);
+			if (
+				summary.pemasukanTunai !== ringkasanTutup.pemasukanTunai ||
+				summary.pengeluaranTunai !== ringkasanTutup.pengeluaranTunai ||
+				summary.totalPenjualan !== ringkasanTutup.totalPenjualan ||
+				summary.uangKasir !== ringkasanTutup.uangKasir
+			) {
+				ringkasanTutup = summary;
+				throw new Error('Ringkasan berubah. Cocokkan ulang uang di laci sebelum menutup toko.');
+			}
+		}
+		const pending = await getPendingTransactions();
+		assertCurrent();
+		if (hasPendingCatat(pending, branch, id))
+			throw new Error('Masih ada Catat di HP ini. Sinkronkan atau tinjau bersama pemilik dahulu.');
+	}
+
 	async function handleTutupToko() {
 		if (saving) return;
 		pinErrorToko = '';
@@ -248,6 +288,7 @@
 		}
 		saving = true;
 		try {
+			await verifyClose(id);
 			if (kioskControl) await changeManagedShift('close', id);
 			else {
 				const waktuTutup = witaToUtcISO(getTodayWita(), getNowWita().split('T')[1] || '22:00:00');
@@ -422,7 +463,7 @@
 			</div>
 			<h2 class="text-xl font-bold tracking-tight text-slate-900">Tutup Sesi Toko</h2>
 			<p class="mt-1 text-xs font-medium text-slate-500">
-				Cek dan pastikan ringkasan uang kasir sebelum menutup sesi.
+				Cocokkan uang di laci dan pastikan antrean di semua HP sudah kosong.
 			</p>
 		</div>
 
@@ -432,7 +473,7 @@
 				<span class="font-bold text-slate-900">Rp {formatRupiah(ringkasanTutup.modalAwal)}</span>
 			</div>
 			<div class="flex items-center justify-between rounded-xl bg-slate-50 p-3">
-				<span>Total Penjualan</span>
+				<span>{kioskControl ? 'Total Penjualan' : 'Total Pemasukan'}</span>
 				<span class="font-bold text-slate-900"
 					>Rp {formatRupiah(ringkasanTutup.totalPenjualan)}</span
 				>
@@ -443,7 +484,7 @@
 				<span>Pemasukan Tunai</span>
 				<span class="font-bold">Rp {formatRupiah(ringkasanTutup.pemasukanTunai)}</span>
 			</div>
-			{#if !kioskControl}
+			{#if !kioskControl || ringkasanTutup.pengeluaranTunai > 0}
 				<div class="flex items-center justify-between rounded-xl bg-rose-50/70 p-3 text-rose-800">
 					<span>Pengeluaran Tunai</span>
 					<span class="font-bold">Rp {formatRupiah(ringkasanTutup.pengeluaranTunai)}</span>
@@ -461,7 +502,7 @@
 				</span>
 				<span class="mt-1 text-[11px] text-slate-400"
 					>{kioskControl
-						? 'Modal awal + penjualan tunai kios. Mutasi kas manual belum termasuk.'
+						? 'Modal awal + penjualan tunai + kas masuk Catat − kas keluar Catat yang sudah diterima kios.'
 						: 'Pastikan uang fisik di laci kasir sesuai'}</span
 				>
 			</div>

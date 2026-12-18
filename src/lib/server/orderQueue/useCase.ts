@@ -1,10 +1,12 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { getD1Database, type BranchContext } from '$lib/server/branchResolver';
+import type { ProductionPage } from '../../utils/productionOrders';
 import { scheduleBestEffort, syncWebOrderProgress } from '$lib/server/webOrders/useCase';
 import { auditDataChange, publish } from '$lib/server/dataApiHelpers';
 import { DomainError } from '$lib/server/domainError';
 import {
 	countPendingOrders as countPending,
+	countPendingWithProduction,
 	countPendingOrdersBefore as countPendingBefore,
 	countOrdersByState,
 	decodeCursor,
@@ -140,6 +142,32 @@ export async function listOrderQueue(
 
 export async function countPendingOrders(db: D1Database, branch: BranchContext): Promise<number> {
 	return countPending(db, branch);
+}
+
+export async function countProductionBadge(
+	db: D1Database,
+	branch: BranchContext,
+	page: ProductionPage
+) {
+	// A partial journal cannot prove an exact total. Never walk older pages from the navbar.
+	const { orders, before } = page;
+	if (
+		before !== null ||
+		orders.length > 50 ||
+		orders.some(
+			(order) =>
+				typeof order?.key !== 'string' ||
+				!order.key.startsWith('kiosk:') ||
+				(order.completed !== null &&
+					(typeof order.completed !== 'string' || !Number.isFinite(Date.parse(order.completed))))
+		) ||
+		new Set(orders.map((order) => order.key)).size !== orders.length
+	)
+		throw new OrderQueueError(503, 'Jumlah Antrean belum dapat dipastikan.');
+	const pending_count = orders.length
+		? await countPendingWithProduction(db, branch, orders)
+		: await countPending(db, branch);
+	return { pending_count, production_pending: orders.length > 0 };
 }
 
 export async function countPendingOrdersBefore(

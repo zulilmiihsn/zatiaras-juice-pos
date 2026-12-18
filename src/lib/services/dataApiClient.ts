@@ -16,6 +16,7 @@ type DataMutationResult<T extends DataRecord = DataRecord> = {
 	ok: boolean;
 	data?: T[];
 	duplicate?: boolean;
+	pending_sync?: boolean;
 };
 
 const PAGE_SIZE = 200;
@@ -24,9 +25,18 @@ function currentBranch(): string {
 	return selectedBranch.value || 'default';
 }
 
+export class DataApiError extends Error {
+	constructor(
+		message: string,
+		readonly status: number
+	) {
+		super(message);
+	}
+}
+
 async function parseError(response: Response, operation: string): Promise<Error> {
 	const detail = await parseApiError(response, `HTTP ${response.status}`);
-	return new Error(`${operation} gagal: ${detail}`);
+	return new DataApiError(`${operation} gagal: ${detail}`, response.status);
 }
 
 function isDataRecord(value: unknown): value is DataRecord {
@@ -68,10 +78,13 @@ function parseMutation<T extends DataRecord>(
 	if (value.duplicate !== undefined && typeof value.duplicate !== 'boolean') {
 		throw new Error(`${operation} gagal: status duplikat tidak valid`);
 	}
+	if (value.pending_sync !== undefined && typeof value.pending_sync !== 'boolean')
+		throw new Error(`${operation} gagal: status sinkronisasi tidak valid`);
 	return {
 		ok: value.ok,
 		data,
-		duplicate: value.duplicate as boolean | undefined
+		duplicate: value.duplicate as boolean | undefined,
+		...(value.pending_sync === undefined ? {} : { pending_sync: value.pending_sync })
 	};
 }
 
@@ -128,7 +141,8 @@ export type PaginatedReadResource = 'buku_kas' | 'transaksi_kasir' | 'riwayat_pe
 export async function dbGet<T extends DataRecord = DataRecord>(
 	table: ReadResource,
 	params: Record<string, string> = {},
-	branch?: string
+	branch?: string,
+	observe?: (response: Response) => void
 ): Promise<T[]> {
 	const url = READ_ROUTES[table];
 	if (!url) throw new Error(`[dataApiClient] dbGet: unknown table "${table}"`);
@@ -138,6 +152,7 @@ export async function dbGet<T extends DataRecord = DataRecord>(
 	// Tanpa no-store, browser boleh menyajikan respons GET heuristik basi
 	// (terbukti E2E: fulfill/respons lama menimpa fetch cabang baru).
 	const response = await fetch(`${url}?${qs}`, { cache: 'no-store' });
+	observe?.(response);
 	if (!response.ok) throw await parseError(response, `GET ${table}`);
 	return parseRows<T>(await response.json(), `GET ${table}`);
 }
@@ -151,12 +166,14 @@ export const dbGetStrict = dbGet;
 export async function dbGetPage<T extends DataRecord = DataRecord>(
 	table: PaginatedReadResource,
 	params: Record<string, string> = {},
-	cursor?: string | null
+	cursor?: string | null,
+	branch?: string,
+	observe?: (response: Response) => void
 ): Promise<DataPage<T>> {
 	const url = READ_ROUTES[table];
 	if (!url) throw new Error(`[dataApiClient] dbGetPage: unknown table "${table}"`);
 	const query = new URLSearchParams({
-		branch: currentBranch(),
+		branch: branch ?? currentBranch(),
 		...params,
 		pagination: 'cursor',
 		limit: params.limit || String(PAGE_SIZE)
@@ -164,6 +181,7 @@ export async function dbGetPage<T extends DataRecord = DataRecord>(
 	if (cursor) query.set('cursor', cursor);
 
 	const response = await fetch(`${url}?${query.toString()}`, { cache: 'no-store' });
+	observe?.(response);
 	if (!response.ok) throw await parseError(response, `GET ${table} page`);
 	return parsePage<T>(await response.json(), `GET ${table} page`);
 }
@@ -182,7 +200,8 @@ export async function dbPost<T extends DataRecord = DataRecord>(
 	table: WriteResource,
 	action: 'insert' | 'update' | 'delete',
 	payload: DataRecord | DataRecord[],
-	where?: Record<string, string>
+	where?: Record<string, string>,
+	branch?: string
 ): Promise<DataMutationResult<T>> {
 	const url = WRITE_ROUTES[table];
 	if (!url) throw new Error(`[dataApiClient] dbPost: unknown table "${table}"`);
@@ -191,12 +210,19 @@ export async function dbPost<T extends DataRecord = DataRecord>(
 		const response = await fetchWithCsrfRetry(url, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ payload, branch: currentBranch() })
+			body: JSON.stringify({ payload, branch: branch ?? currentBranch() })
 		});
 		if (!response.ok) throw await parseError(response, `POST ${table}/insert`);
-		await cacheOrchestrator.invalidateCacheOnChange(table);
+		const result = parseMutation<T>(await response.json(), `POST ${table}/insert`);
+		if (!result.ok) return result;
+		// Cache failure must not turn a confirmed write into another queued transaction.
+		try {
+			await cacheOrchestrator.invalidateCacheOnChange(table);
+		} catch (cause) {
+			if (table !== 'buku_kas') throw cause;
+		}
 		if (table === 'bahan' || table === 'bahan_mutasi') refreshBus.emit('stok');
-		return parseMutation<T>(await response.json(), `POST ${table}/insert`);
+		return result;
 	}
 
 	if (action === 'update') {

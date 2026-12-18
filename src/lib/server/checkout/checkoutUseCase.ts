@@ -78,7 +78,13 @@ interface CheckoutInput {
 	session: CheckoutSession;
 	platform: App.Platform | undefined;
 	rawBody: unknown;
-	kioskProjection?: { orderNumber: number; orderDate: string; inventoryMode?: StockPolicyMode };
+	kioskProjection?: {
+		orderNumber: number;
+		orderDate: string;
+		inventoryMode?: StockPolicyMode;
+		expectedAmount: number;
+		expectedQty: number;
+	};
 }
 
 function fail(
@@ -202,6 +208,14 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 		mode,
 		Boolean(input.kioskProjection)
 	);
+
+	// Menolak setelah batch berhasil akan meninggalkan omzet dan mutasi stok di D1.
+	const projection = input.kioskProjection;
+	if (
+		projection &&
+		(quote.total_amount !== projection.expectedAmount || quote.total_qty !== projection.expectedQty)
+	)
+		fail(409, 'Total transaksi pusat tidak cocok');
 
 	const rawItems = quote.items.map((item) => item.source);
 	const itemCountError = checkoutItemCountError(rawItems);

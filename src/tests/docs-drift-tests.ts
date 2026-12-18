@@ -45,10 +45,17 @@ function checkPnpmTokens(source: string, text: string) {
 	}
 }
 
-const DOCS = ['README.md', 'DEVELOPER-GUIDE.md', 'AGENTS.md', 'docs/OPERATOR-RUNBOOK.md'];
+const DOCS = [
+	'README.md',
+	'DEVELOPER-GUIDE.md',
+	'AGENTS.md',
+	...readdirSync(join(ROOT, 'docs'), { recursive: true, encoding: 'utf8' })
+		.filter((file) => file.endsWith('.md'))
+		.map((file) => join('docs', file))
+];
 for (const doc of DOCS) {
 	const text = readFileSync(join(ROOT, doc), 'utf8');
-	checkPnpmTokens(doc, text);
+	if (!doc.startsWith(join('docs', 'archive'))) checkPnpmTokens(doc, text);
 	// Tautan relatif antar dokumen wajib menunjuk file/folder yang ada.
 	for (const m of text.matchAll(/\]\((?!https?:|#|mailto:)([^)#\s]+)/g)) {
 		const target = join(ROOT, dirname(doc), m[1]);

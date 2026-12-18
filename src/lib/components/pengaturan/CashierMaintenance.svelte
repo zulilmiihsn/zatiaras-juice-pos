@@ -5,13 +5,9 @@
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
-	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 
-	let {
-		kioskPilot = null,
-		kioskBranch
-	}: { kioskPilot?: 'staging' | 'production' | null; kioskBranch: string } = $props();
+	let { kioskPilot = false, kioskBranch }: { kioskPilot?: boolean; kioskBranch: string } = $props();
 	type Status = { shift: 'uninitialized' | 'open' | 'closed'; pending: number; paused: boolean };
 	const branchLabel = $derived(
 		kioskBranch ? kioskBranch.charAt(0).toUpperCase() + kioskBranch.slice(1) : ''
@@ -87,7 +83,7 @@
 			const res = await fetchWithCsrfRetry('/api/perangkat-kasir', {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ confirm: `${kioskBranch}-${kioskPilot}` })
+				body: JSON.stringify({ confirm: `${kioskBranch}-production` })
 			});
 			const result = await res.json().catch(() => null);
 			if (!res.ok || result?.success !== true)
@@ -242,15 +238,6 @@
 				<BookOpen class="size-4" aria-hidden="true" />
 				<span>{busy === 'catalog' ? 'Memperbarui…' : 'Perbarui katalog kasir'}</span>
 			</button>
-			{#if kioskPilot === 'staging'}
-				<a
-					href="/login?kiosk=staging"
-					class="btn-brand-ghost inline-flex min-h-11 items-center gap-1.5 px-3 text-sm font-bold text-pink-700"
-				>
-					<span>Login uji Balikpapan</span>
-					<ExternalLink class="size-4" aria-hidden="true" />
-				</a>
-			{/if}
 		</div>
 
 		{#if notice}

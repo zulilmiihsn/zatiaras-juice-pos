@@ -132,6 +132,7 @@ export async function reserveKioskInventory(
 	}
 	for (const item of items) {
 		const id = item.product_id;
+		if (!id && item.nama_kustom) continue;
 		if (!id) throw new CheckoutDomainError(409, 'Produk belum tersedia di stok kios');
 		const product = products.get(id) ?? (await tx.get<ProductStock>('inventory:product:' + id));
 		if (!product) throw new CheckoutDomainError(409, 'Produk belum tersedia di stok kios');

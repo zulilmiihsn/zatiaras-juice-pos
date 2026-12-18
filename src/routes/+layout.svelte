@@ -36,12 +36,14 @@
 	import { orderNotifications } from '$lib/stores/orderNotificationState.svelte';
 	import { startKioskContinuity } from '$lib/services/kioskOfflineReadiness';
 	import OfflineSummaryView from '$lib/components/shared/OfflineSummaryView.svelte';
-	import { offlineSummaryPageForPath } from '$lib/auth/offlineSession';
+	import { hasManagedCashierSession, offlineSummaryPageForPath } from '$lib/auth/offlineSession';
 
 	let { children }: { children: Snippet } = $props();
 
-	const standaloneRoutes = ['/login', '/offline', '/unauthorized'];
+	const standaloneRoutes = ['/login', '/offline', '/offline/struk', '/unauthorized'];
 	const posOwnsAuth = (path: string) => path === '/pos' || path === '/pos/bayar';
+	const pageOwnsAuth = (path: string) =>
+		posOwnsAuth(path) || (path === '/antrean' && hasManagedCashierSession());
 	const layoutSt = createLayoutState(
 		() => !standaloneRoutes.includes(page.url.pathname) && isStaffRole(userRole.value)
 	);
@@ -74,12 +76,12 @@
 
 	// Turunan, bukan state yang disinkronkan lewat $effect: render SSR sudah benar sejak awal,
 	// jadi halaman tanpa nav tidak sempat tampil bergeser selebar sidebar sebelum hidrasi.
-	const noNavRoutes = ['/login', '/unauthorized', '/pos/bayar', '/offline'];
+	const noNavRoutes = [...standaloneRoutes, '/pos/bayar'];
 	const showNav = $derived(
 		!(
 			noNavRoutes.includes(page.url.pathname) ||
 			page.url.pathname.startsWith('/pengaturan') ||
-			(posOwnsAuth(page.url.pathname) && !userRole.value)
+			((posOwnsAuth(page.url.pathname) || page.url.pathname === '/antrean') && !userRole.value)
 		)
 	);
 
@@ -178,7 +180,7 @@
 		if (request && (request.identity !== identity || request.path !== path)) {
 			untrack(() => finishPinRequest(false));
 		}
-		if (identity && !['/login', '/offline', '/unauthorized'].includes(path)) {
+		if (identity && !standaloneRoutes.includes(path)) {
 			untrack(() => void refreshPinAccess());
 		}
 	});
@@ -266,8 +268,7 @@
 	});
 
 	const notificationsEnabled = $derived(
-		isStaffRole(userRole.value) &&
-			!['/login', '/offline', '/unauthorized'].includes(page.url.pathname)
+		isStaffRole(userRole.value) && !standaloneRoutes.includes(page.url.pathname)
 	);
 	$effect(() => {
 		if (!browser || !notificationsEnabled) return;
@@ -296,7 +297,7 @@
 		await layoutSt.setupPwa();
 		if (
 			!standaloneRoutes.includes(page.url.pathname) &&
-			!posOwnsAuth(page.url.pathname) &&
+			!pageOwnsAuth(page.url.pathname) &&
 			!(await requireAuth())
 		)
 			return;

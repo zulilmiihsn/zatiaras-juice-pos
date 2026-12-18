@@ -827,6 +827,9 @@ async function compiledLedgerHttpTests({ wireResponse, WorkerRequest, databases,
 	await test('compiled native ledger HTTP: cashier/PIN live unlock, expired/corrupt unlock and PATCH role fence', async () => {
 		const db = databases.DB_SAMARINDA_GROUP,
 			actor = actors.samarinda;
+		const shiftId = 'owned-ledger-active-shift';
+		const shiftOpenedAt = '2026-07-01T11:00:00.000Z';
+		const shiftRow = (id) => row(id, { id_sesi_toko: shiftId });
 		const settings = await db
 			.prepare(
 				"SELECT id,pin_hash,halaman_terkunci FROM pengaturan WHERE cabang_id='samarinda' AND kunci IS NULL LIMIT 1"
@@ -845,10 +848,26 @@ async function compiledLedgerHttpTests({ wireResponse, WorkerRequest, databases,
 					)
 					.bind(settingId)
 					.run();
-			const allowed = await request('samarinda', 'POST', '/api/buku-kas', {
-				payload: row('owned-http-cashier')
+			const beforeShift = await snapshot();
+			const unscoped = await request('samarinda', 'POST', '/api/buku-kas', {
+				payload: row('owned-http-no-shift')
 			});
-			assert.equal(allowed.status, 200);
+			assert.equal(unscoped.status, 409, unscoped.body);
+			assert.equal(
+				JSON.parse(unscoped.body).message,
+				'Kasir hanya dapat mencatat pada shift aktif.'
+			);
+			assert.deepEqual(await snapshot(), beforeShift);
+			await db
+				.prepare(
+					"INSERT INTO sesi_toko(id,cabang_id,waktu_buka,kas_awal,is_active) VALUES(?,'samarinda',?,0,1)"
+				)
+				.bind(shiftId, shiftOpenedAt)
+				.run();
+			const allowed = await request('samarinda', 'POST', '/api/buku-kas', {
+				payload: shiftRow('owned-http-cashier')
+			});
+			assert.equal(allowed.status, 200, allowed.body);
 			await db
 				.prepare(
 					"UPDATE pengaturan SET pin_hash='unusable-fixture-pin-hash',halaman_terkunci='[\"catat\"]' WHERE id=? AND cabang_id='samarinda'"
@@ -857,7 +876,7 @@ async function compiledLedgerHttpTests({ wireResponse, WorkerRequest, databases,
 				.run();
 			let before = await snapshot();
 			const locked = await request('samarinda', 'POST', '/api/buku-kas', {
-				payload: row('owned-http-locked')
+				payload: shiftRow('owned-http-locked')
 			});
 			assert.equal(locked.status, 403);
 			assert.equal(JSON.parse(locked.body).message, 'PIN_REQUIRED');
@@ -880,7 +899,7 @@ async function compiledLedgerHttpTests({ wireResponse, WorkerRequest, databases,
 			assert.equal(
 				(
 					await request('samarinda', 'POST', '/api/buku-kas', {
-						payload: row('owned-http-unlocked')
+						payload: shiftRow('owned-http-unlocked')
 					})
 				).status,
 				200
@@ -893,7 +912,7 @@ async function compiledLedgerHttpTests({ wireResponse, WorkerRequest, databases,
 			assert.equal(
 				(
 					await request('samarinda', 'POST', '/api/buku-kas', {
-						payload: row('owned-http-expired-unlock')
+						payload: shiftRow('owned-http-expired-unlock')
 					})
 				).status,
 				403
@@ -907,7 +926,7 @@ async function compiledLedgerHttpTests({ wireResponse, WorkerRequest, databases,
 			assert.equal(
 				(
 					await request('samarinda', 'POST', '/api/buku-kas', {
-						payload: row('owned-http-corrupt-unlock')
+						payload: shiftRow('owned-http-corrupt-unlock')
 					})
 				).status,
 				403
@@ -926,6 +945,12 @@ async function compiledLedgerHttpTests({ wireResponse, WorkerRequest, databases,
 					.prepare("DELETE FROM pengaturan WHERE id=? AND cabang_id='samarinda'")
 					.bind(settingId)
 					.run();
+			await db
+				.prepare(
+					"UPDATE sesi_toko SET is_active=0,waktu_tutup=? WHERE id=? AND cabang_id='samarinda'"
+				)
+				.bind('2026-07-01T13:00:00.000Z', shiftId)
+				.run();
 			await repair('samarinda');
 		}
 	});
@@ -1272,7 +1297,14 @@ async function compiledTests() {
 		if (browserMode) {
 			const password = await seedCompiledBrowser(databases.DB_SAMARINDA_GROUP);
 			try {
-				await runCompiledBrowser({ address, password, startupStarted, certificate });
+				await runCompiledBrowser({
+					address,
+					password,
+					startupStarted,
+					certificate,
+					kioskOnly: process.argv.includes('--kiosk-resilience'),
+					offlineRecordsOnly: process.argv.includes('--offline-records')
+				});
 			} catch (error) {
 				retainOwnedState = error.retainOwnedState === true;
 				throw error;

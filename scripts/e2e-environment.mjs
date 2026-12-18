@@ -3,10 +3,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-// The same identities seed the disposable database and distribute UI logins without relaxing limits.
+// Long suites share one runner IP. Seed enough disposable owners to avoid
+// concentrating unrelated UI logins on one account without relaxing auth limits.
 export const E2E_OWNER_USERNAMES = Object.freeze([
 	'pemilik',
-	...Array.from({ length: 7 }, (_, index) => `pemilik-e2e-${index + 1}`)
+	...Array.from({ length: 31 }, (_, index) => `pemilik-e2e-${index + 1}`)
 ]);
 
 /**
@@ -37,7 +38,8 @@ export function resolveE2eSelections(argv, options = {}) {
 			.map((file) => `e2e/${file.replaceAll('\\', '/')}`);
 	const specFiles = discoveredSpecs.filter((file) => !COMPILED_ONLY_E2E_SPECS.includes(file));
 	const prefix = 'node scripts/run-playwright-local.mjs ';
-	const selections = ['a', 'b', 'c'].map((cohort) => {
+	// Browser-specific AI checks should not inherit auth pressure from the large POS cohort.
+	const selections = ['a', 'b', 'c', 'ai-browser'].map((cohort) => {
 		const command = scripts[`test:e2e:ci-${cohort}`];
 		if (typeof command !== 'string' || !command.startsWith(prefix)) {
 			throw new Error(`E2E coverage: canonical CI cohort ${cohort} missing/invalid`);

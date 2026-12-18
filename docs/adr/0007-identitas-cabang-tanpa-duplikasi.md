@@ -1,4 +1,14 @@
-# Identitas cabang pada tabel staging restore
+# ADR 0007 · Identitas cabang pada baris pemulihan arsip
+
+[Indeks keputusan](../README.md) · [Runbook §2.5](../OPERATOR-RUNBOOK.md)
+
+## Status implementasi
+
+Perubahan ada di [migrasi 0051](../../drizzle/0051_archive_restore_row_branch.sql).
+Istilah staging di sini menunjuk baris sementara untuk pemulihan arsip, terlepas
+dari lingkungan deployment. Pastikan versi tabel dan CLI sesuai. Perintah apply pada
+[CLI arsip](../../scripts/restore-archive.mjs) mendukung Workerd lokal dan menolak
+apply remote. Pemulihan backup D1 produksi memerlukan prosedur tersendiri.
 
 ## Keputusan
 

@@ -158,8 +158,9 @@ Bagian ini WAJIB dibaca sebelum mengubah kode. Tujuannya: fitur baru tidak
 merusak kontrak uang/data/cabang, arsitektur tetap modular monolith, dan
 setiap perubahan meninggalkan bukti verifikasi.
 
-Dokumen pendamping: `README.md` (ringkasan), `DEVELOPER-GUIDE.md` (arsitektur, alur,
-konvensi), `docs/adr/` (keputusan), `docs/OPERATOR-RUNBOOK.md` (operasi produksi).
+Mulai dari [indeks](docs/README.md), [arsitektur](docs/ARSITEKTUR.md),
+[panduan pengembang](DEVELOPER-GUIDE.md), dan [runbook](docs/OPERATOR-RUNBOOK.md).
+Panduan kasir ada di [docs/PANDUAN-KASIR.md](docs/PANDUAN-KASIR.md).
 
 ## 1. Perintah proyek (selalu pakai prefix `rtk`)
 
@@ -169,7 +170,9 @@ rtk pnpm lint             # prettier + eslint
 rtk pnpm test:unit        # seluruh suite unit, semua harus lulus
 rtk pnpm test:operations  # backup + safety + isolasi + release-gate
 rtk pnpm build            # build produksi
-rtk pnpm deploy:check     # validasi config Cloudflare
+rtk pnpm deploy:check     # validasi statis konfigurasi Wrangler lama
+rtk pnpm test:docs-drift  # dokumen utama, skrip dan workflow
+rtk pnpm test:branch-account-compiled # setelah build, tiga backend lokal
 rtk pnpm test:e2e:all     # seluruh tes browser terisolasi
 rtk git diff --check      # tanpa whitespace error
 ```
@@ -220,9 +223,16 @@ UI -> store/service -> route HTTP (auth + parse + respons)
 | Akses        | `src/lib/server/pageAccess.ts`                                                                                                     | kunci PIN halaman kasir, juga untuk endpoint data                     |
 | Kesehatan    | `src/lib/server/dataHealth.ts`                                                                                                     | detector orphan/stok negatif                                          |
 | UI/State     | `src/lib/stores/toastState.svelte.ts`, `src/lib/services/sessionService.ts`, `RiwayatPageView.svelte`, `BahanFormDialog.svelte`    | root toast, sesi bersama, Riwayat & dialog bahan terpadu              |
-| Offline      | `src/lib/services/offlineSync.ts`, `src/lib/utils/offlineQueue.ts`                                                                 | replay idempoten                                                      |
+| Offline      | `src/lib/services/offlineSync.ts`, `src/lib/utils/offlineQueue.ts`                                                                 | replay checkout langsung                                              |
 | Uang         | `src/lib/utils/money.ts` (reexport `currency.ts`), `checkout/utils.ts`                                                             | `normalizeMoney`, `roundMoney`                                        |
 | Skema DB     | `src/lib/database/schema.ts` + `src/lib/database/schema/`                                                                          | skema Drizzle per domain + migrasi `drizzle/`                         |
+
+Pada deployment lintas akun, mulai dari `staging/branch-account-pages.mjs` dan
+`staging/branch-account-worker.mjs`. Di `src/lib/server/`, periksa `branchIngress.ts`,
+`branchStorageGateway.ts`, `kiosk/kioskProjectionQueue.ts` dan `checkout/coordinatedSale.ts`.
+Di `src/lib/services/`, antrean kios memakai `kioskPosPayment.ts`, `kioskSaleOutbox.ts`
+dan `kioskOfflineReadiness.ts`. Bedakan antrean HP, jurnal koordinator, dan batch D1
+saat menelusuri retry, pergantian hari WITA, atau transaksi yang belum muncul di laporan.
 
 Kosakata kanonik add-on: DB/API memakai `tambahan` (`produk.ekstra_ids` dipertahankan untuk
 kompatibilitas skema), TypeScript POS memakai `addOn`, UI memakai `Tambahan`/`Ekstra` (hindari
@@ -295,3 +305,7 @@ kompatibilitas skema), TypeScript POS memakai `addOn`, UI memakai `Tambahan`/`Ek
 - [ ] Dokumentasi/runbook diperbarui bila perilaku/contract berubah.
 - [ ] Commit atomik; CI remote pada SHA yang sama hijau.
 - [ ] Batas bukti ditulis jujur (lokal vs workerd vs CI vs smoke operator).
+
+## 9. Integrasi web di staging
+
+- Terapkan kriteria integrasi dan verifikasi yang sama untuk Samarinda, Berau, dan Balikpapan. Pilih cabang dan outlet secara eksplisit untuk setiap skenario uji staging. Logika integrasi bersama tidak boleh memakai cabang default sebagai fallback.

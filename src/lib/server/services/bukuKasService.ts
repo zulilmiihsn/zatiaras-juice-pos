@@ -13,6 +13,9 @@ import {
 } from '$lib/server/ledgerValidation';
 import { newMutationToken, batchClaimChanges } from '$lib/server/ledgerCas';
 import { DomainError } from '$lib/server/domainError';
+import { CATAT_FINGERPRINT, commitShiftCatat, prepareCatat } from '$lib/server/catatLedger';
+import { submitKioskCatat } from '$lib/server/kiosk/kioskCatat';
+import { hasKioskFence } from '$lib/server/kiosk/kioskFence';
 import { rentangHariWitaUtc } from '$lib/utils/dateTime';
 
 export type Database = ReturnType<typeof getDb>;
@@ -144,17 +147,15 @@ async function getBukuKasQuery(
 		)
 		.limit(cursorPagination ? limit + 1 : limit);
 }
-
-/**
- * Menyisipkan baris buku_kas dengan verifikasi ledger policy dan deduplikasi id.
- */
+/** Menyisipkan baris buku_kas dengan verifikasi ledger dan deduplikasi ID. */
 export async function insertBukuKasRows(
 	db: Database,
 	rawDb: D1Database,
-	branch: string,
+	branch: BranchContext,
 	session: SessionUser,
 	platform: App.Platform | undefined,
-	rows: Array<Record<string, unknown>>
+	rows: Array<Record<string, unknown>>,
+	queuedCatat = false
 ) {
 	if (containsPosLedger(rows)) throw new DomainError(409, POS_LEDGER_ROUTE_MESSAGE);
 	for (const row of rows) {
@@ -167,11 +168,30 @@ export async function insertBukuKasRows(
 	if (new Set(validRows.map((row) => row.id)).size !== validRows.length)
 		throw new DomainError(409, 'ID catatan kas tidak boleh berulang dalam satu pengiriman.');
 
-	// Let the unique index arbitrate simultaneous retries; other constraints still reject the batch.
+	// The first online attempt and an offline retry must share the same write authority.
+	const shiftBound = validRows.some((row) => row.sumber === 'catat' && row.id_sesi_toko != null);
+	if (
+		session?.role === 'kasir' &&
+		validRows.some((row) => row.sumber === 'catat' && row.id_sesi_toko == null)
+	)
+		throw new DomainError(409, 'Kasir hanya dapat mencatat pada shift aktif.');
+	if (queuedCatat || shiftBound) {
+		if (validRows.length !== 1 || !session)
+			throw new DomainError(400, 'Kirim satu catatan shift per permintaan.');
+		const command = prepareCatat(branch, session, validRows[0]);
+		const result = (await hasKioskFence(rawDb, branch))
+			? await submitKioskCatat(platform, branch, command)
+			: await commitShiftCatat(rawDb, platform, branch, command, false);
+		return { ...result, data: validRows };
+	}
+
 	const inserted = await db
 		.insert(bukuKas)
 		.values(
-			(validRows as (typeof bukuKas.$inferInsert)[]).map((row) => ({ ...row, cabang_id: branch }))
+			(validRows as (typeof bukuKas.$inferInsert)[]).map((row) => ({
+				...row,
+				cabang_id: branch
+			}))
 		)
 		.onConflictDoNothing({ target: [bukuKas.cabang_id, bukuKas.id] })
 		.returning({ id: bukuKas.id, transaction_id: bukuKas.transaction_id });
@@ -189,6 +209,27 @@ export async function insertBukuKasRows(
 	return { ok: true, data: validRows };
 }
 
+type ShiftReference = { id_sesi_toko?: string; request_fingerprint?: string };
+
+async function guardShiftCorrection(
+	db: D1Database,
+	branch: string,
+	row: ShiftReference,
+	deleting: boolean
+) {
+	if (!row.id_sesi_toko || !row.request_fingerprint?.startsWith(CATAT_FINGERPRINT)) return;
+	// Don't erase the replay key during an open shift or change the coordinator's drawer in D1.
+	const active = await db
+		.prepare('SELECT kiosk_managed FROM sesi_toko WHERE cabang_id = ? AND id = ? AND is_active = 1')
+		.bind(branch, row.id_sesi_toko)
+		.first<{ kiosk_managed: number }>();
+	if (active && (deleting || active.kiosk_managed))
+		throw new DomainError(
+			409,
+			'Catatan shift aktif. Buat catatan pembalik atau koreksi setelah tutup toko.'
+		);
+}
+
 /**
  * Memperbarui baris buku_kas secara atomik, termasuk penyesuaian ringkasan harian jika transaksi POS.
  */
@@ -203,20 +244,22 @@ export async function updateBukuKasRow(
 ) {
 	const existing = (await rawDb
 		.prepare(
-			'SELECT id, sumber, tipe, jenis, transaction_id, nominal, waktu, metode_bayar, revision FROM buku_kas WHERE cabang_id = ? AND id = ? LIMIT 1'
+			'SELECT id, sumber, tipe, jenis, transaction_id, nominal, waktu, metode_bayar, revision, id_sesi_toko, request_fingerprint FROM buku_kas WHERE cabang_id = ? AND id = ? LIMIT 1'
 		)
 		.bind(branch, String(id))
-		.first()) as {
-		id: string;
-		sumber?: string;
-		tipe?: string;
-		jenis?: string;
-		transaction_id?: string;
-		nominal?: number;
-		waktu?: string;
-		metode_bayar?: string;
-		revision?: number | null;
-	} | null;
+		.first()) as
+		| ({
+				id: string;
+				sumber?: string;
+				tipe?: string;
+				jenis?: string;
+				transaction_id?: string;
+				nominal?: number;
+				waktu?: string;
+				metode_bayar?: string;
+				revision?: number | null;
+		  } & ShiftReference)
+		| null;
 	if (!existing) throw new DomainError(404, 'Entri buku kas tidak ditemukan');
 
 	const isPos = String(existing.sumber || '').toLowerCase() === 'pos';
@@ -371,6 +414,7 @@ export async function updateBukuKasRow(
 		return { ok: true };
 	}
 
+	await guardShiftCorrection(rawDb, branch, existing, false);
 	const expectedRevision = validateExpectedLedgerRevision(payload.revision);
 	const manualPayload = validateManualLedgerPatch(
 		sanitizeUpdatePayload(payload as Partial<typeof bukuKas.$inferInsert>) as Record<
@@ -416,11 +460,14 @@ export async function deleteBukuKasRow(
 	id: string
 ) {
 	const existing = (await rawDb
-		.prepare('SELECT id, sumber FROM buku_kas WHERE cabang_id = ? AND id = ? LIMIT 1')
+		.prepare(
+			'SELECT id, sumber, id_sesi_toko, request_fingerprint FROM buku_kas WHERE cabang_id = ? AND id = ? LIMIT 1'
+		)
 		.bind(branch, String(id))
-		.first()) as { id: string; sumber?: string } | null;
+		.first()) as ({ id: string; sumber?: string } & ShiftReference) | null;
 	if (!existing) throw new DomainError(404, 'Entri buku kas tidak ditemukan');
 	if (containsPosLedger([existing])) throw new DomainError(409, POS_LEDGER_ROUTE_MESSAGE);
+	await guardShiftCorrection(rawDb, branch, existing, true);
 
 	await db.delete(bukuKas).where(and(eq(bukuKas.cabang_id, branch), eq(bukuKas.id, String(id))));
 	await publish(platform, branch, 'buku_kas', 'delete', { id });
@@ -441,12 +488,15 @@ export async function deleteBukuKasByTransaction(
 ) {
 	const existing = ((
 		await rawDb
-			.prepare('SELECT id, sumber FROM buku_kas WHERE cabang_id = ? AND transaction_id = ?')
+			.prepare(
+				'SELECT id, sumber, id_sesi_toko, request_fingerprint FROM buku_kas WHERE cabang_id = ? AND transaction_id = ?'
+			)
 			.bind(branch, transactionId)
 			.all()
-	).results || []) as Array<{ id: string; sumber?: string }>;
+	).results || []) as Array<{ id: string; sumber?: string } & ShiftReference>;
 	if (existing.length === 0) throw new DomainError(404, 'Entri buku kas tidak ditemukan');
 	if (containsPosLedger(existing)) throw new DomainError(409, POS_LEDGER_ROUTE_MESSAGE);
+	for (const row of existing) await guardShiftCorrection(rawDb, branch, row, true);
 
 	await db
 		.delete(bukuKas)
@@ -529,7 +579,8 @@ export function insertBukuKasRowsForBranch(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
 	session: SessionUser,
-	rows: Array<Record<string, unknown>>
+	rows: Array<Record<string, unknown>>,
+	queuedCatat = false
 ) {
 	return insertBukuKasRows(
 		getDb(platform, branch),
@@ -537,7 +588,8 @@ export function insertBukuKasRowsForBranch(
 		branch,
 		session,
 		platform,
-		rows
+		rows,
+		queuedCatat
 	);
 }
 

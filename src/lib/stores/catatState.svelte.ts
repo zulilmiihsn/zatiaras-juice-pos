@@ -11,12 +11,17 @@ import { getNowWita, getTodayWita, witaToUtcISO, witaToUtcRange } from '$lib/uti
 import { formatRupiah } from '$lib/utils/currency';
 import { userRole } from '$lib/stores/userRole.svelte';
 import { hydrateSessionRole } from '$lib/services/sessionService';
-import { addPendingTransaction } from '$lib/utils/offline';
-import { transactionService } from '$lib/services/transactionService';
+import { addPendingTransaction, getPendingTransactions } from '$lib/utils/offline';
+import { DataApiError, dbGet, dbPost } from '$lib/services/dataApiClient';
+import {
+	captureOfflineRecords,
+	readOfflineRecords,
+	readRecordsScope
+} from '$lib/services/offlineRecords';
+import { resolveCatatShift, sameCatatScope } from '$lib/services/catatShift';
+import { pendingNeedsAttention } from '$lib/utils/offlineQueue';
 import { cacheOrchestrator } from '$lib/utils/cacheOrchestrator';
 import { showToast } from '$lib/stores/toastState.svelte';
-import { getSesiAktif } from '$lib/services/sesiTokoService';
-import type { TokoSession } from '$lib/types';
 import type { NotifModalType } from '$lib/types';
 
 interface CatatRecentTransaction {
@@ -26,6 +31,7 @@ interface CatatRecentTransaction {
 	waktu: string;
 	metode_bayar?: string;
 	nominal?: number;
+	localStatus?: 'pending' | 'review';
 	[key: string]: unknown;
 }
 
@@ -45,10 +51,10 @@ export function createCatatState() {
 	let notifModalMsg = $state('');
 	let notifModalType = $state<NotifModalType>('warning');
 	const currentUserRole = $derived(userRole.value || '');
-	let sesiAktif = $state<TokoSession | null>(null);
 	let recentTransactions = $state<CatatRecentTransaction[]>([]);
 	let isLoadingRecent = $state(false);
 	let recentError = $state('');
+	let serviceDown = $state(false);
 	let isSubmitting = $state(false);
 	// Intent gagal terakhir: submit ulang isi SAMA sesudah gagal memakai ID sama
 	// (dedup id server cegah ganda saat status ambigu). Sukses membersihkan;
@@ -86,27 +92,81 @@ export function createCatatState() {
 		return getNowWita().slice(11, 16);
 	}
 
-	async function cekSesiTokoAktif() {
-		sesiAktif = await getSesiAktif();
-	}
-
-	async function loadRecentTransactions() {
-		// Lima terbaru HARI WITA (batas UTC + terbaru dulu),
-		// bukan lima tertua global. Gagal query = state error, bukan kosong valid.
+	async function loadRecentTransactions(localOnly = false) {
+		const today = getTodayWita();
+		const { startUtc, endUtc } = witaToUtcRange(today);
+		const scope = readRecordsScope();
+		const current = () => sameCatatScope(scope, readRecordsScope());
+		const cached = () =>
+			(readOfflineRecords<CatatRecentTransaction>('catat')?.rows ?? []).filter(
+				(row) => row.waktu >= startUtc && row.waktu <= endUtc
+			);
+		let rows: CatatRecentTransaction[] = [];
 		try {
 			isLoadingRecent = true;
 			recentError = '';
-			const { startUtc, endUtc } = witaToUtcRange(getTodayWita());
-			const rows = await transactionService.getRows('buku_kas', {
-				sumber: 'catat',
-				start: startUtc,
-				end: endUtc,
-				direction: 'desc',
-				limit: '5'
-			});
-			recentTransactions = Array.isArray(rows) ? (rows as unknown as CatatRecentTransaction[]) : [];
-		} catch {
+			if (navigator.onLine && !localOnly) {
+				const capture = captureOfflineRecords<CatatRecentTransaction>('catat', scope);
+				rows = await dbGet<CatatRecentTransaction>(
+					'buku_kas',
+					{
+						sumber: 'catat',
+						start: startUtc,
+						end: endUtc,
+						direction: 'desc',
+						limit: '5'
+					},
+					scope?.branch,
+					capture.observe
+				);
+				capture.store(rows);
+				serviceDown = false;
+			} else {
+				rows = cached();
+			}
+		} catch (err) {
 			recentError = 'Gagal memuat aktivitas terbaru. Coba muat ulang.';
+			if (
+				err instanceof TypeError ||
+				(err instanceof DataApiError && (err.status === 429 || err.status >= 500))
+			) {
+				serviceDown = true;
+				rows = cached();
+			} else {
+				serviceDown = false;
+			}
+		}
+		try {
+			const pending: CatatRecentTransaction[] = scope
+				? (await getPendingTransactions()).flatMap((row) => {
+						if (
+							row.branch !== scope.branch ||
+							row.queued_catat_user_id !== scope.userId ||
+							row.sumber !== 'catat' ||
+							typeof row.waktu !== 'string' ||
+							row.waktu < startUtc ||
+							row.waktu > endUtc ||
+							typeof row.id !== 'string' ||
+							rows.some((entry) => entry.id === row.id)
+						)
+							return [];
+						return [
+							{
+								id: row.id,
+								waktu: row.waktu,
+								tipe: row.tipe === 'out' ? 'out' : 'in',
+								deskripsi: typeof row.deskripsi === 'string' ? row.deskripsi : undefined,
+								metode_bayar: typeof row.metode_bayar === 'string' ? row.metode_bayar : undefined,
+								nominal: typeof row.nominal === 'number' ? row.nominal : undefined,
+								localStatus: pendingNeedsAttention(row) ? 'review' : 'pending'
+							}
+						];
+					})
+				: [];
+			if (current())
+				recentTransactions = [...pending, ...rows].sort((a, b) => b.waktu.localeCompare(a.waktu));
+		} catch {
+			if (current()) recentTransactions = rows;
 		} finally {
 			isLoadingRecent = false;
 		}
@@ -119,7 +179,10 @@ export function createCatatState() {
 		date = getLocalDateString();
 		time = getLocalTimeString();
 		jenis = mode === 'pemasukan' ? 'pendapatan_usaha' : 'beban_usaha';
-		await Promise.all([cekSesiTokoAktif(), loadRecentTransactions()]);
+		await Promise.all([
+			resolveCatatShift(readRecordsScope(), isKasirRole(currentUserRole)),
+			loadRecentTransactions()
+		]);
 	}
 
 	function closeNotifModal() {
@@ -134,13 +197,21 @@ export function createCatatState() {
 		metode_bayar: string;
 		jenis: string;
 	}): Promise<
-		| { status: 'saved'; id: string }
+		| { status: 'saved'; id: string; pendingSync: boolean }
 		| { status: 'queued'; id: string }
 		| { status: 'blocked'; reason: string }
 		| { status: 'failed'; reason: string }
 	> {
-		await cekSesiTokoAktif();
-		const id_sesi_toko = sesiAktif?.id || null;
+		const scope = readRecordsScope();
+		const shift = await resolveCatatShift(scope, isKasirRole(currentUserRole));
+		if (!shift || !sameCatatScope(scope, readRecordsScope())) {
+			notifModalMsg = 'Status shift belum terkonfirmasi. Sambungkan internet dan buka ulang Catat.';
+			notifModalType = 'error';
+			showNotifModal = true;
+			return { status: 'blocked', reason: 'shift_belum_pasti' };
+		}
+		const { id: id_sesi_toko } = shift;
+		const useLocal = serviceDown || shift.localOnly;
 		if (!id_sesi_toko && isKasirRole(currentUserRole)) {
 			notifModalMsg = 'Kasir tidak boleh melakukan transaksi saat toko tutup!';
 			notifModalType = 'error';
@@ -155,6 +226,8 @@ export function createCatatState() {
 		}
 		const utcTime = witaToUtcISO(form.transaction_date, form.transaction_time || '00:00');
 		const intentFp = JSON.stringify({
+			branch: scope?.branch,
+			userId: scope?.userId,
 			mode,
 			nominal: form.nominal,
 			deskripsi: form.deskripsi,
@@ -177,27 +250,55 @@ export function createCatatState() {
 			waktu: utcTime,
 			jenis: form.jenis
 		};
-		if (navigator.onLine) {
+		const queue = async () => {
+			const active = readRecordsScope();
+			if (
+				!scope ||
+				!sameCatatScope(active, scope) ||
+				!id_sesi_toko ||
+				!readOfflineRecords('catat')
+			) {
+				notifModalMsg =
+					'Sambungkan internet dan buka Catat saat shift aktif sebelum mencatat offline.';
+				notifModalType = 'error';
+				showNotifModal = true;
+				lastFailed = { fp: intentFp, id: intentId };
+				return { status: 'blocked', reason: 'belum_siap' } as const;
+			}
 			try {
-				await transactionService.insertRows('buku_kas', trx);
+				await addPendingTransaction({ ...trx, queued_catat_user_id: scope.userId }, scope.branch);
+			} catch {
+				notifModalMsg = 'Penyimpanan HP gagal. Catatan belum tersimpan; coba lagi.';
+				notifModalType = 'error';
+				showNotifModal = true;
+				lastFailed = { fp: intentFp, id: intentId };
+				return { status: 'failed', reason: 'queue_gagal' } as const;
+			}
+			notifModalMsg = 'Tersimpan di HP. Belum masuk laporan.';
+			notifModalType = 'success';
+			showNotifModal = true;
+			lastFailed = null;
+			return { status: 'queued', id: trx.id } as const;
+		};
+		if (!useLocal) {
+			let pendingSync: boolean;
+			try {
+				const result = await dbPost(
+					'buku_kas',
+					'insert',
+					{ ...trx, expected_catat_user_id: scope?.userId },
+					undefined,
+					scope?.branch
+				);
+				if (!result.ok) throw new Error('Catatan belum dikonfirmasi.');
+				pendingSync = result.pending_sync === true;
 			} catch (err) {
-				if (err instanceof TypeError || !navigator.onLine) {
-					try {
-						await addPendingTransaction(trx);
-					} catch {
-						notifModalMsg =
-							'Gagal menyimpan antrean offline (penyimpanan lokal penuh/gagal). Transaksi BELUM tersimpan; coba lagi.';
-						notifModalType = 'error';
-						showNotifModal = true;
-						lastFailed = { fp: intentFp, id: intentId };
-						return { status: 'failed', reason: 'queue_gagal' };
-					}
-					notifModalMsg = 'Koneksi terputus. Transaksi antre dan akan dikirim saat online.';
-					notifModalType = 'success';
-					showNotifModal = true;
-					lastFailed = null;
-					return { status: 'queued', id: trx.id };
-				}
+				if (
+					err instanceof TypeError ||
+					(!(err instanceof DataApiError) && !navigator.onLine) ||
+					(err instanceof DataApiError && (err.status === 429 || err.status >= 500))
+				)
+					return queue();
 				notifModalMsg =
 					'Gagal menyimpan transaksi ke database: ' +
 					(err instanceof Error ? err.message : 'Unknown error');
@@ -214,24 +315,9 @@ export function createCatatState() {
 				// Cache invalidation is best-effort after the transaction has committed.
 			}
 			lastFailed = null;
-			return { status: 'saved', id: trx.id };
-		} else {
-			try {
-				await addPendingTransaction(trx);
-			} catch {
-				notifModalMsg =
-					'Gagal menyimpan antrean offline (penyimpanan lokal penuh/gagal). Transaksi BELUM tersimpan; coba lagi.';
-				notifModalType = 'error';
-				showNotifModal = true;
-				lastFailed = { fp: intentFp, id: intentId };
-				return { status: 'failed', reason: 'queue_gagal' };
-			}
-			notifModalMsg = 'Transaksi antre offline dan akan otomatis sync saat online.';
-			notifModalType = 'success';
-			showNotifModal = true;
-			lastFailed = null;
-			return { status: 'queued', id: trx.id };
+			return { status: 'saved', id: trx.id, pendingSync };
 		}
+		return queue();
 	}
 
 	function handleNominalInput(e: Event) {
@@ -321,7 +407,9 @@ export function createCatatState() {
 				showToast(
 					result.status === 'queued'
 						? 'Transaksi antre, menunggu sinkronisasi.'
-						: 'Transaksi berhasil dicatat!',
+						: result.pendingSync
+							? 'Catatan diterima kios. Menunggu sinkronisasi ke laporan.'
+							: 'Transaksi berhasil dicatat!',
 					'success',
 					1800
 				);
@@ -372,6 +460,9 @@ export function createCatatState() {
 	}
 
 	return {
+		get serviceDown() {
+			return serviceDown;
+		},
 		get mode() {
 			return mode;
 		},

@@ -16,6 +16,16 @@ import {
 	type KioskPosSession
 } from './kioskPosSession';
 import { probeKioskOutbox, syncKioskSales } from './kioskSaleOutbox';
+import { syncProductionIntents } from './orderQueueSync';
+
+export const KIOSK_SNAPSHOT_UPDATE = 'kiosk-snapshot-update';
+
+export type KioskSnapshotUpdate =
+	{ state: 'live'; session: KioskPosSession } | { state: 'unavailable' } | { state: 'invalid' };
+
+function notifySnapshot(detail: KioskSnapshotUpdate) {
+	window.dispatchEvent(new CustomEvent(KIOSK_SNAPSHOT_UPDATE, { detail }));
+}
 
 export async function verifyKioskOfflineShell(): Promise<boolean> {
 	try {
@@ -81,19 +91,27 @@ export function refreshKioskSnapshot(): Promise<KioskPosSession | null> {
 		try {
 			const live = await fetchKioskPos();
 			if (!sameContext()) return null;
-			if (live && key && matchesBrowser(live)) {
+			if (live && key) {
+				if (!matchesBrowser(live)) throw new KioskSessionExpired();
 				markManagedCashierSession();
 				rememberKioskOfflineSession(live);
 				latest = { identity: key, at: Date.now(), session: live };
+				notifySnapshot({ state: 'live', session: live });
 			} else if (key) {
 				latest = undefined;
 				clearKioskOfflineSession();
+				notifySnapshot({ state: 'invalid' });
 			}
 			return live;
 		} catch (error) {
-			if (sameContext() && key && !isKioskTransportError(error)) {
+			if (sameContext() && key) {
 				latest = undefined;
-				if (error instanceof KioskSessionExpired) clearKioskOfflineSession();
+				if (isKioskTransportError(error)) {
+					notifySnapshot({ state: 'unavailable' });
+				} else {
+					clearKioskOfflineSession();
+					notifySnapshot({ state: 'invalid' });
+				}
 			}
 			throw error;
 		}
@@ -138,6 +156,7 @@ export function startKioskContinuity() {
 				current() && active.session.expiresAt > Date.now() && matchesBrowser(active.session);
 			if (!stillCurrent()) return;
 			await syncKioskSales(active.session, stillCurrent);
+			if (stillCurrent()) await syncProductionIntents(active.session, stillCurrent);
 		} catch {
 			// Leave the local queue untouched on session, network or storage failure.
 		} finally {

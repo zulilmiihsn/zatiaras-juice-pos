@@ -3,6 +3,7 @@ import { smartCache } from './cache';
 import { catalogStore } from './idbStores';
 import { bestEffortCache } from './cachePersistence';
 import { clearOfflineSummaries } from '$lib/services/offlineSummary';
+import { clearOfflineRecords } from '$lib/services/offlineRecords';
 
 const LEGACY_PRIVATE_PREFIXES = ['pos_kas_7hari_', 'avg_transaksi_', 'jam_ramai_mingguan_'];
 
@@ -11,6 +12,7 @@ export async function clearCachedSessionData(): Promise<void> {
 	// clear menaikkan epoch sebelum await sehingga respons sesi lama tidak boleh commit lagi.
 	const cleared = smartCache.clear();
 	clearOfflineSummaries();
+	clearOfflineRecords();
 	await Promise.all([
 		bestEffortCache(() => cleared),
 		bestEffortCache(() => clear(catalogStore)),

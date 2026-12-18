@@ -72,7 +72,6 @@ export function buildBranchStagingConfigs({
 		config.observability = { enabled: true, logs: { enabled: true, invocation_logs: false } };
 		Object.assign(config.vars, {
 			BRANCH_ACCOUNT_IDENTITY: branch,
-			KIOSK_PRODUCTION_PILOT: branch,
 			KIOSK_PROJECTION_BRANCHES: branch
 		});
 		config.d1_databases = [
@@ -92,6 +91,17 @@ export function buildBranchStagingConfigs({
 			{ tag: 'v1', new_sqlite_classes: ['RealtimeDurableObject'] },
 			{ tag: 'v2', new_sqlite_classes: ['BranchMaintenanceAlarm'] }
 		];
+		if (branch === 'samarinda' && config.name === 'zpos-samarinda-staging') {
+			// Retain the already-provisioned staging SQLite DO namespace so Wrangler deploys cleanly.
+			config.migrations.push({
+				tag: 'v3-native-android-push',
+				new_sqlite_classes: ['StageAndroidPushRegistry']
+			});
+			config.durable_objects.bindings.push({
+				name: 'NATIVE_ANDROID_PUSH',
+				class_name: 'StageAndroidPushRegistry'
+			});
+		}
 		backendConfigs[branch] = config;
 	}
 	const pages = {

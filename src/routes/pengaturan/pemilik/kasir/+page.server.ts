@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { requireSessionBranch } from '$lib/server/apiAuth';
 import { requirePageSession } from '$lib/server/pageAuth';
-import { kioskPilotEnvironment } from '$lib/server/kiosk/kioskLoginPolicy';
+import { isCoordinatedBranch } from '$lib/server/kiosk/kioskLoginPolicy';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, platform }) => {
@@ -10,6 +10,6 @@ export const load: PageServerLoad = ({ locals, platform }) => {
 	const branch = requireSessionBranch(locals);
 	return {
 		kioskBranch: branch,
-		kioskPilot: kioskPilotEnvironment(platform?.env, branch)
+		kioskPilot: isCoordinatedBranch(platform?.env, branch)
 	};
 };

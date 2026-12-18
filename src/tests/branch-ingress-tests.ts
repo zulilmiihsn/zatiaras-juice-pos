@@ -662,7 +662,6 @@ await test('probe rilis live memerlukan fence cabang dan status koordinator akti
 	let managed = 1;
 	let status = { shift: 'open', paused: false, pending: 2 };
 	const env = {
-		KIOSK_PRODUCTION_PILOT: 'samarinda',
 		KIOSK_PROJECTION_BRANCHES: 'samarinda',
 		DB_SAMARINDA_GROUP: {
 			prepare(sql: string) {

@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import OfflineSummaryView from '$lib/components/shared/OfflineSummaryView.svelte';
+	import RiwayatPageView from '$lib/components/riwayat/RiwayatPageView.svelte';
 
 	// The prerendered shell has no query string; read it only after hydration.
 	let mounted = $state(false);
@@ -13,6 +14,8 @@
 
 {#if view === 'beranda' || view === 'laporan'}
 	{#key view}<OfflineSummaryView {view} />{/key}
+{:else if view === 'struk'}
+	<RiwayatPageView mode="umum" offline />
 {:else}
 	<main
 		class="flex min-h-dvh items-center justify-center bg-[#faf8f6] px-5 text-center text-[#241f21]"
@@ -25,6 +28,12 @@
 			</p>
 			<a class="block font-semibold text-pink-700 underline" href="/pos" data-sveltekit-reload
 				>Buka kasir</a
+			>
+			<a class="block font-semibold text-pink-700 underline" href="/catat" data-sveltekit-reload
+				>Buka Catat</a
+			>
+			<a class="block font-semibold text-pink-700 underline" href="/offline/struk"
+				>Riwayat struk offline</a
 			>
 			<a
 				data-sveltekit-reload

@@ -1,6 +1,20 @@
 export const KIOSK_MAX_LINES = 20;
 export const KIOSK_MAX_QUANTITY = 99;
 export const KIOSK_MAX_ADD_ONS = 10;
+export const KIOSK_MAX_CUSTOM_NAME = 80;
+export const KIOSK_MAX_CUSTOM_PRICE = 100_000_000;
+
+export interface KioskSaleLineInput {
+	productId?: string;
+	customName?: string;
+	qty: number;
+	unitPrice: number;
+	portion: 'reguler' | 'jumbo';
+	addOnIds: string[];
+	gula?: string;
+	es?: string;
+	catatan?: string;
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -8,6 +22,13 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 const isId = (value: unknown): value is string =>
 	typeof value === 'string' && value.length > 0 && value.length <= 128;
+const hasControlChars = (value: string) => {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code < 0x20 || code === 0x7f) return true;
+	}
+	return false;
+};
 const invalid = () => new Error('Periksa data pembayaran.');
 
 function optionalText(value: unknown, max: number) {
@@ -16,14 +37,25 @@ function optionalText(value: unknown, max: number) {
 	return value.trim() || undefined;
 }
 
-export function parseKioskSaleLines(lines: unknown) {
+function parseCustomName(value: unknown): string | undefined {
+	if (value == null) return undefined;
+	if (typeof value !== 'string' || hasControlChars(value)) throw invalid();
+	const trimmed = value.trim();
+	if (!trimmed || trimmed.length > KIOSK_MAX_CUSTOM_NAME) throw invalid();
+	return trimmed;
+}
+
+export function parseKioskSaleLines(lines: unknown): KioskSaleLineInput[] {
 	if (!Array.isArray(lines) || !lines.length || lines.length > KIOSK_MAX_LINES)
 		throw new Error(`Pesanan harus berisi 1 sampai ${KIOSK_MAX_LINES} baris.`);
 	return lines.map((row: unknown) => {
 		if (!isObject(row)) throw invalid();
-		const { productId, qty, unitPrice, portion, addOnIds } = row;
+		const { productId, customName, qty, unitPrice, portion, addOnIds } = row;
+		const parsedCustom = parseCustomName(customName);
+		const hasProduct = productId != null && productId !== '';
+		const hasCustom = parsedCustom !== undefined;
 		if (
-			!isId(productId) ||
+			hasProduct === hasCustom ||
 			typeof qty !== 'number' ||
 			!Number.isInteger(qty) ||
 			qty < 1 ||
@@ -38,8 +70,14 @@ export function parseKioskSaleLines(lines: unknown) {
 			!addOnIds.every(isId)
 		)
 			throw invalid();
+		if (hasCustom) {
+			if (portion !== 'reguler' || addOnIds.length > 0 || unitPrice > KIOSK_MAX_CUSTOM_PRICE)
+				throw invalid();
+		} else if (!isId(productId)) {
+			throw invalid();
+		}
 		return {
-			productId,
+			...(hasCustom ? { customName: parsedCustom } : { productId: productId as string }),
 			qty,
 			unitPrice,
 			portion: portion as 'reguler' | 'jumbo',
@@ -70,7 +108,7 @@ export function parseKioskSale(body: unknown) {
 	return {
 		id,
 		shiftId,
-		payment,
+		payment: payment as 'tunai' | 'qris',
 		cash,
 		customerName: optionalText(body.customerName, 50),
 		lines: parseKioskSaleLines(lines)

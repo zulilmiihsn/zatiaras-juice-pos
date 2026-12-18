@@ -1,16 +1,35 @@
-# ADR 0004: Notifikasi Antrean Durable dan Web Push Per Perangkat
+# ADR 0004 · Notifikasi Antrean per perangkat
 
-Status: diterima pada source; bukan persetujuan atau catatan deployment production.
+[Indeks keputusan](../README.md) · [Runbook §8](../OPERATOR-RUNBOOK.md)
 
-## Konteks
+## Status pada backend lintas akun
+
+- [Registry perangkat](../../src/lib/server/orderNotifications/repository.ts)
+  memakai D1 milik cabang saat `BRANCH_ACCOUNT_MODE=backend`. Feed dan status
+  dilihat tetap diproses sesuai konteks sesi.
+- [Konfigurasi Web Push](../../src/lib/server/orderNotifications/webPush.ts)
+  menonaktifkan Web Push di mode ini. Registry lokal satu akun belum dapat
+  mencabut langganan pada akun lain ketika pengguna berpindah cabang.
+  Alur notifikasi aktif di aplikasi tetap terpisah dari pengiriman push.
+- [Pemroses terjadwal](../../src/lib/server/realtimeWorker.js) melewati relay push
+  dan alert pemilik pada backend cabang. Pemasangan VAPID tidak mengubah keputusan itu.
+- Event `order_created` mengikuti batch D1. Struk kios dapat diterima lebih dahulu.
+  Kegagalan proyeksi menunda event dan tidak menghapus penjualan dari jurnal.
+
+## Konteks keputusan awal
 
 Event WebSocket umum adalah invalidasi best-effort dan dapat digabung per tabel. Jumlah pending dapat tetap sama ketika satu pesanan selesai dan satu masuk. Keduanya tidak menjadi log kedatangan yang lengkap; aplikasi tertutup juga tidak memiliki listener WebSocket/audio aktif.
 
 Perangkat berarti browser profile/storage origin, bukan hardware atau akun. Dua perangkat dengan akun yang sama tetap berbeda penerima. Membuka Antrean menghentikan alarm profil itu saja; checkout asal tidak memanggil dirinya sendiri.
 
-## Keputusan
+## Rancangan awal dan mekanisme satu akun
 
-- Simpan satu event `order_created` per `(cabang_id, idempotency_key)` dalam batch D1 checkout baru. Gagal batch berarti tidak ada penjualan/event; retry idempotent tidak membuat event kedua. Metadata asal di luar fingerprint finansial dan receipt.
+Bagian ini merekam registry global dan pengiriman push pada mode lama. Baca
+batasan mode lintas akun di atas sebelum menggunakan detail verifikasi di bawah.
+
+- Simpan satu event `order_created` per `(cabang_id, idempotency_key)` dalam
+  batch D1 checkout baru. Jika batch gagal, penjualan dan event belum tertulis
+  di D1. Retry idempoten tidak membuat event kedua.
 - Registry identitas/subscription menjadi control-plane global di `DB_SAMARINDA_GROUP` (binding `DB` pada harness). Token acak terpisah dari UUID di-hash; UPSERT dengan proof token menjaga ownership. Satu row aktif per identitas dan satu endpoint aktif per identitas mencegah asosiasi lintas akun/cabang/perangkat. Event/delivery tetap branch-scoped pada shard bisnis.
 - HTTP registry/ACK membatasi stream body 16 KiB. JSON rusak atau pembacaan body terputus menjadi HTTP 400 sebelum mutasi DB, bukan exception HTTP 500. Auth/role/cabang diperiksa sebelum parsing; response dan error memakai no-store.
 - Realtime membangunkan feed cursor berhalaman. Mount, online, focus, session refresh, dan pesan SW memulihkan backlog. Push dapat tiba out-of-order dan tidak memajukan cursor feed kontigu. Initial/rebind baseline menahan banjir histori.
@@ -22,7 +41,7 @@ Perangkat berarti browser profile/storage origin, bukan hardware atau akun. Dua 
 - Readiness push memerlukan handshake version 1 dengan worker aktif, bukan sekadar Push API/subscription tersedia. Worker GenerateSW lama tidak mengaku siap; aktivasi ditahan sampai pengguna menerima update dan memuat ulang, tanpa auto-skipWaiting.
 - Push genuine mempunyai jalur `showNotification` user-visible generik, bukan silent push untuk menjaga worker hidup. Duplicate/foreground memperbarui tag tanpa renotify dan meminta silent; sound OFF tanpa vibrate. Klik membuka `/antrean` melalui auth/PIN normal. Pending delivery/event tidak dipangkas otomatis, agar pekerjaan belum diproses tidak hilang diam-diam.
 
-## Konsekuensi dan batas
+## Konsekuensi dan batas pengiriman saat push tersedia
 
 Durable capture menambah satu statement pada checkout. Migrasi 0037 wajib schema-first pada tiga shard; ketiadaan schema menolak checkout dengan petunjuk migrasi, bukan kehilangan event diam-diam. Realtime umum tetap best-effort menurut ADR 0002.
 
@@ -30,7 +49,7 @@ Registrasi awal/reset/rebind dapat melepas native subscription lama jika ownersh
 
 Aplikasi tertutup/HP terkunci bergantung Push API, permission, instalasi Home Screen iOS/iPadOS yang mendukung, jaringan, browser, Focus/DND, dan kebijakan daya OS. Tidak ada jaminan suara custom atau alarm berulang di latar, atau jaminan membangunkan operator. Provider 201 bukan bukti handset menampilkan atau operator mendengar.
 
-## Verifikasi dan gate rilis
+## Verifikasi implementasi awal
 
 Suite `antrean-notification-tests.ts` mencakup crypto/config, auth/role/tenant/ownership, checkout batch/rollback/idempotency, baseline/feed, origin proof termasuk registry outage, rebind/revoke, lease/concurrency, failure/retry, dan ACK-crash. Jalankan pada SQLite dan D1/workerd dengan `--d1`. Browser memakai `e2e/antrean-notifications.spec.ts`; gate umum di AGENTS tetap berlaku.
 

@@ -9,6 +9,9 @@ import { transactionService } from '$lib/services/transactionService';
 import { decodeLedgerRevision } from '$lib/utils/ledgerRevision';
 import type { BukuKasRecord, HistoryItem } from '$lib/types/laporan';
 import type { DataPage, DataRecord } from '$lib/services/dataApiClient';
+import { dbGetPage } from '$lib/services/dataApiClient';
+import { captureOfflineRecords, readOfflineRecords, readRecordsScope } from './offlineRecords';
+import { decodeReceiptSnapshot } from '$lib/utils/receiptSnapshot';
 
 /** Preset rentang Riwayat. Default 'hari-ini' = perilaku lama. */
 export type RentangRiwayat = 'hari-ini' | '7-hari';
@@ -80,7 +83,52 @@ export async function fetchRiwayatPesananPage(
 	limit = 50
 ): Promise<RiwayatPage> {
 	const params = { ...historyParams(filter, limit), rentang: filter.rentang ?? 'hari-ini' };
-	return toRiwayatPage(await transactionService.getRowsPage('riwayat_pesanan', params, cursor));
+	const scope = readRecordsScope();
+	const fullFirstPage =
+		!cursor &&
+		!filter.searchKeyword?.trim() &&
+		(!filter.filterPayment || filter.filterPayment === 'all');
+	const capture = captureOfflineRecords<HistoryItem>('struk', scope);
+	const page = toRiwayatPage(
+		await dbGetPage('riwayat_pesanan', params, cursor, scope?.branch, capture.observe)
+	);
+	if (fullFirstPage) {
+		const complete = page.items.flatMap((row) => {
+			try {
+				const snapshot = decodeReceiptSnapshot(row.receipt_snapshot);
+				return row.sumber === 'pos' && snapshot
+					? [{ ...row, receipt_snapshot: JSON.stringify(snapshot) }]
+					: [];
+			} catch {
+				// An incomplete/old receipt stays online-only; never rebuild it from the catalog.
+				return [];
+			}
+		});
+		capture.store(complete.slice(0, 50));
+	}
+	return page;
+}
+
+export function readOfflineReceiptPage(filter: RiwayatFilter = {}) {
+	const saved = readOfflineRecords<HistoryItem>('struk');
+	const { startUtc, endUtc } = rentangRiwayatUtc(filter.rentang);
+	const keyword = filter.searchKeyword?.trim().toLowerCase() ?? '';
+	const items = (saved?.rows ?? []).filter((row) => {
+		const localPayment = row.metode_bayar === 'tunai' ? 'tunai' : 'qris';
+		const at = Date.parse(row.waktu);
+		return (
+			at >= Date.parse(startUtc) &&
+			at <= Date.parse(endUtc) &&
+			(!filter.filterPayment ||
+				filter.filterPayment === 'all' ||
+				filter.filterPayment === localPayment) &&
+			(!keyword ||
+				[row.nama, row.nama_pelanggan, String(row.nomor_harian ?? '')].some((value) =>
+					value?.toLowerCase().includes(keyword)
+				))
+		);
+	});
+	return { items, nextCursor: null, hasMore: false, savedAt: saved?.savedAt ?? null };
 }
 
 /**

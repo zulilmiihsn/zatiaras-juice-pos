@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildLaporanAggregate } from '../lib/server/reportQueries.js';
+import { buildLaporanAggregate, loadCanonicalPeriodRows } from '../lib/server/reportQueries.js';
 import { GET as reportAggregateGet } from '../routes/api/reports/aggregate/+server';
 import { createTestD1 } from './helpers/testD1';
 
@@ -26,6 +26,51 @@ const base = [
 	{ match: /ringkasan_kas_arsip_harian/, first: { total: 0 } },
 	{ match: /pengaturan/, first: null }
 ];
+
+// Hari WITA mulai pukul 16.00 UTC hari sebelumnya. Jangan gandakan POS atau campur cabang.
+{
+	const { db, close } = await createTestD1();
+	try {
+		const rows = [
+			['sebelum', 'samarinda', '2026-11-30T15:59:59.999Z', 'catat'],
+			['awal', 'samarinda', '2026-11-30T16:00:00.000Z', 'catat'],
+			['akhir', 'samarinda', '2026-12-01T15:59:59.999Z', 'catat'],
+			['sesudah', 'samarinda', '2026-12-01T16:00:00.000Z', 'catat'],
+			['lain', 'berau', '2026-12-01T01:00:00.000Z', 'catat'],
+			['kasir', 'samarinda', '2026-12-01T02:00:00.000Z', 'pos']
+		];
+		await db.batch(
+			rows.map(([id, branch, time, source]) =>
+				db
+					.prepare(
+						`INSERT INTO buku_kas
+							(id, cabang_id, waktu, sumber, tipe, jenis, nominal, metode_bayar, transaction_id,
+							 stock_policy_mode, stock_policy_revision)
+							VALUES (?, ?, ?, ?, 'in', 'pendapatan_usaha', 12345, 'tunai', ?, ?, ?)`
+					)
+					.bind(
+						id,
+						branch,
+						time,
+						source,
+						'trx-' + id,
+						source === 'pos' ? 'tracked' : null,
+						source === 'pos' ? 0 : null
+					)
+			)
+		);
+		const day = '2026-12-01';
+		const facts = await loadCanonicalPeriodRows(db, 'samarinda', day, day);
+		assert.deepEqual(
+			facts.manualRows.map((row) => row.id),
+			['akhir', 'awal']
+		);
+		const report = await buildLaporanAggregate(db, 'samarinda', day, day);
+		assert.equal(report.taxContext?.omzetUsaha, 24690);
+	} finally {
+		await close();
+	}
+}
 
 // Mandatory archived cash query failure through the actual handler must not become an empty report.
 {

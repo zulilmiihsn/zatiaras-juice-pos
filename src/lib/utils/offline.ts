@@ -4,6 +4,8 @@ import {
 	normalizePendingTransaction,
 	getPendingDedupeKey,
 	isNormalizedPendingTransaction,
+	retryableByOperator,
+	samePendingCatat,
 	type PendingFailureKind,
 	type PendingTransaction
 } from './offlineQueue';
@@ -44,7 +46,10 @@ export async function addPendingTransaction(
 				normalizePendingTransaction(item)
 			);
 			const dedupeKey = getPendingDedupeKey(pending);
-			if (dedupeKey && queue.some((item) => getPendingDedupeKey(item) === dedupeKey)) {
+			const prior = dedupeKey && queue.find((item) => getPendingDedupeKey(item) === dedupeKey);
+			if (prior) {
+				if (pending.sumber === 'catat' && !samePendingCatat(prior, pending))
+					throw new Error('ID Catat sudah dipakai untuk isi lain. Periksa antrean.');
 				return queue;
 			}
 			if (queue.length >= MAX_PENDING_TRANSACTIONS) {
@@ -64,18 +69,46 @@ export async function getPendingTransactions(): Promise<PendingTransaction[]> {
 	const existing = await idbGet<unknown[]>(PENDING_KEY, pendingTransactionStore);
 	if (!Array.isArray(existing) || existing.length === 0) return [];
 
-	const normalized = existing.map((item) => normalizePendingTransaction(item));
+	let normalized = existing.map((item) => normalizePendingTransaction(item));
 	if (existing.some((item) => !isNormalizedPendingTransaction(item))) {
-		await idbUpdate(PENDING_KEY, () => normalized, pendingTransactionStore);
+		// A new row may have been added between get() and migration. Never restore the old array.
+		await idbUpdate(
+			PENDING_KEY,
+			(current: unknown[] | undefined) => {
+				normalized = (Array.isArray(current) ? current : []).map((row) =>
+					normalizePendingTransaction(row)
+				);
+				return normalized;
+			},
+			pendingTransactionStore
+		);
 	}
 	return normalized;
 }
 
-export async function removePendingTransaction(queueId: string): Promise<void> {
+export async function removePendingTransaction(
+	queueId: string,
+	reviewed?: PendingTransaction
+): Promise<void> {
 	await idbUpdate(
 		PENDING_KEY,
 		(existing: PendingTransaction[] | undefined) =>
-			(Array.isArray(existing) ? existing : []).filter((item) => item.queue_id !== queueId),
+			(Array.isArray(existing) ? existing : []).filter((item) => {
+				if (item.queue_id !== queueId) return true;
+				if (reviewed && item.sumber === 'catat') {
+					const user = readOfflineSessionSnapshot()?.user;
+					if (
+						user?.role !== 'pemilik' ||
+						user.branch !== item.branch ||
+						item.status !== 'failed' ||
+						item.failure_kind !== 'conflict' ||
+						item.updated_at !== reviewed.updated_at ||
+						!samePendingCatat(item, reviewed)
+					)
+						throw new Error('Status Catat berubah. Periksa ulang antrean.');
+				}
+				return false;
+			}),
 		pendingTransactionStore
 	);
 	notifyPendingChanged();
@@ -168,6 +201,11 @@ export async function retryFailedPendingTransactions(
 				}
 				const item = normalizePendingTransaction(value, { now });
 				if (
+					item.sumber === 'catat' &&
+					!retryableByOperator(item, readOfflineSessionSnapshot()?.user)
+				)
+					return item;
+				if (
 					item.status !== 'failed' ||
 					item.branch.toLowerCase() !== branch ||
 					(failureKinds && (!item.failure_kind || !failureKinds.includes(item.failure_kind)))
@@ -200,6 +238,11 @@ export async function retryPendingTransaction(queueId: string): Promise<void> {
 					return value;
 				}
 				const item = normalizePendingTransaction(value, { now });
+				if (
+					item.sumber === 'catat' &&
+					!retryableByOperator(item, readOfflineSessionSnapshot()?.user)
+				)
+					return item;
 				if (item.queue_id !== queueId || item.status !== 'failed') return item;
 				return {
 					...item,

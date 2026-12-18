@@ -28,11 +28,7 @@ export async function checkPausedBranchConnection(env: Record<string, unknown>, 
 		await object?.body?.cancel();
 		const headers = new Headers({ 'cache-control': 'no-store' });
 		if (env.BRANCH_OPERATIONAL_READY === 'yes') {
-			if (
-				env.KIOSK_PRODUCTION_PILOT !== branch ||
-				env.KIOSK_PROJECTION_BRANCHES !== branch ||
-				!env.BRANCH_MAINTENANCE
-			)
+			if (env.KIOSK_PROJECTION_BRANCHES !== branch || !env.BRANCH_MAINTENANCE)
 				throw new Error('Binding operasional calon cabang tidak lengkap');
 			const context = branchContext(branch);
 			const platform = { env: env as App.Platform['env'] };
@@ -63,8 +59,7 @@ export async function checkPausedBranchConnection(env: Record<string, unknown>, 
 export async function checkLiveBranchConnection(env: Record<string, unknown>, branch: BranchId) {
 	const headers = new Headers({ 'cache-control': 'no-store' });
 	try {
-		if (env.KIOSK_PRODUCTION_PILOT !== branch || env.KIOSK_PROJECTION_BRANCHES !== branch)
-			throw Error('Jalur operasional belum siap');
+		if (env.KIOSK_PROJECTION_BRANCHES !== branch) throw Error('Jalur operasional belum siap');
 		const fence = await getD1Database(env, branch)
 			.prepare('SELECT cabang_id FROM kiosk_shift_cutover WHERE cabang_id = ?')
 			.bind(branch)
@@ -104,12 +99,7 @@ export async function activatePausedBranch(
 	const readiness = await checkPausedBranchConnection(env, branch);
 	if (readiness.status !== 204) return readiness;
 	try {
-		await changeKioskPilot(
-			{ env: env as App.Platform['env'] },
-			branchContext(branch),
-			'activate',
-			'production'
-		);
+		await changeKioskPilot({ env: env as App.Platform['env'] }, branchContext(branch), 'activate');
 		const result = await checkPausedBranchConnection(env, branch);
 		if (result.status !== 204 || result.headers.get('x-zpos-coordinator-shift') !== 'closed')
 			throw new Error('Aktivasi belum terkonfirmasi');

@@ -9,7 +9,8 @@ export async function acceptKioskSale(
 	cookies: Pick<Cookies, 'get'>,
 	session: NonNullable<ReturnType<typeof parseKioskSession>>,
 	body: unknown,
-	expectedUserId: string
+	expectedUserId: string,
+	prepared = false
 ) {
 	let sale: ReturnType<typeof parseKioskSale>;
 	try {
@@ -24,7 +25,11 @@ export async function acceptKioskSale(
 		);
 	let result: Awaited<ReturnType<typeof submitKioskSale>>;
 	try {
-		result = await submitKioskSale(platform, cookies, session, { ...sale, expectedUserId });
+		result = await submitKioskSale(platform, cookies, session, {
+			...sale,
+			expectedUserId,
+			prepared
+		});
 	} catch {
 		// The sale may have committed before the response was lost.
 		throw unconfirmed();

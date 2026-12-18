@@ -50,16 +50,11 @@ export const auth = {
 	}
 };
 
-export async function loginWithUsername(
-	username: string,
-	password: string,
-	branch: string,
-	stagingKiosk = false
-) {
+export async function loginWithUsername(username: string, password: string, branch: string) {
 	const res = await fetchWithCsrfRetry('/api/veriflogin', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ username, password, branch, ...(stagingKiosk ? { stagingKiosk } : {}) })
+		body: JSON.stringify({ username, password, branch })
 	});
 	const result = await res.json().catch(() => ({}));
 	if (!res.ok || !result.success) {

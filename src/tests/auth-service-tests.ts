@@ -111,14 +111,13 @@ test('kasir mendaftarkan akunnya sendiri; verifier tidak masuk respons browser',
 	}
 });
 
-test('aktivasi pilot menolak selain pemilik Balikpapan staging dan memerlukan konfirmasi', async () => {
+test('aktivasi koordinator cabang menolak selain pemilik dan memerlukan konfirmasi', async () => {
 	const { PATCH } = await import('../routes/api/perangkat-kasir/+server');
 	const { isCsrfProtectedRequest } = await import('../lib/server/csrfPolicy');
 	assert.equal(isCsrfProtectedRequest('/api/perangkat-kasir', 'PATCH'), true);
 	const activate = (
 		role: string,
 		branch: string,
-		flag?: string,
 		confirm?: string,
 		fetch?: (request: Request) => Promise<Response>
 	) =>
@@ -126,12 +125,11 @@ test('aktivasi pilot menolak selain pemilik Balikpapan staging dan memerlukan ko
 			locals: { authSession: { role, branch } },
 			platform: {
 				env: {
-					KIOSK_STAGING_PILOT: flag,
 					REALTIME_HUB: fetch
 						? {
 								idFromName: (name: string) => name,
 								get: (name: string) => {
-									assert.equal(name, 'cashier:balikpapan');
+									assert.equal(name, `cashier:${branch}`);
 									return { fetch };
 								}
 							}
@@ -143,57 +141,48 @@ test('aktivasi pilot menolak selain pemilik Balikpapan staging dan memerlukan ko
 				body: JSON.stringify({ confirm })
 			})
 		} as never);
+	const okFetch = async () => Response.json({ ok: true, status: 'initialized' });
 	await assert.rejects(
-		async () => activate('kasir', 'balikpapan', 'balikpapan', 'balikpapan-staging'),
+		async () => activate('kasir', 'balikpapan', 'balikpapan-production', okFetch),
 		{ status: 403 }
 	);
+	await assert.rejects(async () => activate('pemilik', 'berau', 'balikpapan-production', okFetch), {
+		status: 404
+	});
 	await assert.rejects(
-		async () => activate('pemilik', 'berau', 'balikpapan', 'balikpapan-staging'),
+		async () => activate('pemilik', 'balikpapan', 'balikpapan-production', undefined),
 		{ status: 404 }
 	);
-	await assert.rejects(
-		async () => activate('pemilik', 'balikpapan', undefined, 'balikpapan-staging'),
-		{ status: 404 }
-	);
-	await assert.rejects(async () => activate('pemilik', 'balikpapan', 'balikpapan'), {
+	await assert.rejects(async () => activate('pemilik', 'balikpapan', undefined, okFetch), {
 		status: 400
 	});
-	const confirmation = 'rollback-balikpapan-staging';
-	await assert.rejects(async () => activate('kasir', 'balikpapan', 'balikpapan', confirmation), {
+	await assert.rejects(
+		async () => activate('pemilik', 'balikpapan', 'balikpapan-staging', okFetch),
+		{ status: 400 }
+	);
+	const confirmation = 'rollback-balikpapan-production';
+	await assert.rejects(async () => activate('kasir', 'balikpapan', confirmation, okFetch), {
 		status: 403
 	});
-	await assert.rejects(async () => activate('pemilik', 'berau', 'balikpapan', confirmation), {
+	await assert.rejects(async () => activate('pemilik', 'berau', confirmation, okFetch), {
 		status: 404
 	});
 	await assert.rejects(
 		async () =>
-			activate('pemilik', 'balikpapan', 'balikpapan', confirmation, async () =>
-				Response.json({ ok: true })
-			),
+			activate('pemilik', 'balikpapan', confirmation, async () => Response.json({ ok: true })),
 		{ status: 409 }
 	);
-	const result = await activate(
-		'pemilik',
-		'balikpapan',
-		'balikpapan',
-		confirmation,
-		async (request) => {
-			assert.equal(request.url, 'https://cashier.internal/projection/rollback-staging');
-			assert.deepEqual(await request.json(), { branch: 'balikpapan' });
-			return Response.json({ ok: true, status: 'rolled-back' });
-		}
-	);
+	const result = await activate('pemilik', 'balikpapan', confirmation, async (request) => {
+		assert.equal(request.url, 'https://cashier.internal/projection/rollback-production');
+		assert.deepEqual(await request.json(), { branch: 'balikpapan' });
+		return Response.json({ ok: true, status: 'rolled-back' });
+	});
 	assert.deepEqual(await result.json(), { success: true });
-	await assert.rejects(
-		async () => activate('pemilik', 'balikpapan', 'balikpapan', 'balikpapan-production'),
-		{ status: 404 }
-	);
 	for (const branch of ['samarinda', 'balikpapan', 'berau']) {
 		const production = await PATCH({
 			locals: { authSession: { role: 'pemilik', branch } },
 			platform: {
 				env: {
-					KIOSK_PRODUCTION_PILOT: 'samarinda, balikpapan, berau',
 					REALTIME_HUB: {
 						idFromName: (name: string) => name,
 						get: (name: string) => ({
@@ -224,13 +213,31 @@ test('kasir dan pemilik memakai jalur checkout cabang hanya setelah peralihan', 
 	const { db, close } = await createTestD1();
 	try {
 		const user = { role: 'kasir', branch: 'balikpapan' };
-		const platform = { env: { DB_BALIKPAPAN_GROUP: db, KIOSK_PRODUCTION_PILOT: 'balikpapan' } };
+		const platform = {
+			env: {
+				DB_BALIKPAPAN_GROUP: db,
+				BRANCH_ACCOUNT_MODE: 'backend' as const,
+				BRANCH_ACCOUNT_IDENTITY: 'balikpapan' as const
+			}
+		};
 		assert.equal(await requiresCoordinatedCheckout(platform, user), false);
 		await db.prepare("INSERT INTO kiosk_shift_cutover(cabang_id) VALUES ('balikpapan')").run();
 		assert.equal(await requiresCoordinatedCheckout(platform, user), true);
 		assert.equal(await requiresCoordinatedCheckout(platform, { ...user, role: 'pemilik' }), true);
 		assert.equal(await requiresCoordinatedCheckout(platform, { ...user, role: 'admin' }), false);
 		assert.equal(await requiresCoordinatedCheckout(platform, { ...user, branch: 'berau' }), false);
+		assert.equal(
+			await requiresCoordinatedCheckout(
+				{
+					env: {
+						...platform.env,
+						BRANCH_CUTOVER_STATE: 'paused'
+					}
+				},
+				user
+			),
+			false
+		);
 		assert.equal(
 			await requiresCoordinatedCheckout({ env: { DB_BALIKPAPAN_GROUP: db } }, user),
 			false
@@ -253,19 +260,29 @@ test('kasir dan pemilik memakai jalur checkout cabang hanya setelah peralihan', 
 	}
 });
 
-test('hanya pemilik menyiapkan katalog harga untuk cabangnya', async () => {
+test('hanya pemilik menyiapkan katalog harga untuk cabangnya beserta kategori dan foto', async () => {
 	const { PUT } = await import('../routes/api/perangkat-kasir/+server');
 	const { isCsrfProtectedRequest } = await import('../lib/server/csrfPolicy');
 	const { verifyPosPricingToken } = await import('../lib/server/posPricingToken');
+	const { buildKioskCatalog } = await import('../lib/server/kiosk/prepareKioskCatalog');
+	const { publicKioskProduct, readKioskCatalog } = await import('../lib/server/kiosk/kioskCatalog');
+	const { branchContext } = await import('../lib/server/branchResolver');
 	assert.equal(isCsrfProtectedRequest('/api/perangkat-kasir', 'PUT'), true);
 	const { db, close } = await createTestD1();
 	try {
+		const catId = crypto.randomUUID();
 		const id = crypto.randomUUID();
 		await db
 			.prepare(
-				`INSERT INTO produk(id,cabang_id,nama,harga,stok,is_active) VALUES (?,'samarinda','Jus Uji',10000,5,1)`
+				`INSERT INTO kategori(id,cabang_id,nama,is_active) VALUES (?,'samarinda','Aneka Jus',1)`
 			)
-			.bind(id)
+			.bind(catId)
+			.run();
+		await db
+			.prepare(
+				`INSERT INTO produk(id,cabang_id,nama,harga,stok,kategori_id,tipe,gambar,deskripsi,is_active) VALUES (?,'samarinda','Jus Uji',10000,5,?,'minuman','produk/samarinda/jus.webp','Segar',1)`
+			)
+			.bind(id, catId)
 			.run();
 		const env = {
 			DB_SAMARINDA_GROUP: db,
@@ -275,10 +292,26 @@ test('hanya pemilik menyiapkan katalog harga untuk cabangnya', async () => {
 				get: (name: unknown) => ({
 					fetch: async (req: Request) => {
 						assert.equal(name, 'cashier:samarinda');
-						const { branch, catalog } = await req.json();
+						assert.equal(req.url, 'https://cashier.internal/device/refresh-pilot-catalog');
+						const { branch } = await req.json();
 						assert.equal(branch, 'samarinda');
+						const catalog = await buildKioskCatalog({ env }, branchContext('samarinda'));
 						assert.equal(catalog.branch, branch);
+						assert.equal(catalog.categories.length, 1);
+						assert.equal(catalog.categories[0].nama, 'Aneka Jus');
 						const product = catalog.products.find((item: { id: string }) => item.id === id);
+						assert.ok(product);
+						assert.equal(product.kategori_id, catId);
+						assert.equal(product.gambar, 'produk/samarinda/jus.webp');
+						assert.equal(product.deskripsi, 'Segar');
+						assert.equal(product.tipe, 'minuman');
+						const parsed = readKioskCatalog(catalog, 'samarinda', Date.now());
+						assert.ok(parsed?.length);
+						const pub = publicKioskProduct(parsed[0]);
+						assert.deepEqual(pub.category, { id: catId, nama: 'Aneka Jus' });
+						assert.equal(pub.gambar, 'produk/samarinda/jus.webp');
+						assert.equal(pub.deskripsi, 'Segar');
+						assert.equal(pub.tipe, 'minuman');
 						const token = await verifyPosPricingToken<{ id: string; harga: number }>(
 							env,
 							product.price_token,
@@ -298,6 +331,191 @@ test('hanya pemilik menyiapkan katalog harga untuk cabangnya', async () => {
 	} finally {
 		await close();
 	}
+});
+
+test('penjualan koordinator menerima item kustom valid dan menolak payload campuran', async () => {
+	const { parseKioskSale } = await import('../lib/utils/kioskSaleInput');
+	const { kioskPaymentLines } = await import('../lib/utils/kioskPaymentLines');
+	const { kioskItemNames, kioskLocalCards } = await import('../lib/utils/productionOrders');
+	const { resolveCoordinatedDeviceLines } = await import('../lib/server/checkout/coordinatedSale');
+	const lines = kioskPaymentLines(
+		[
+			{
+				product: { id: 'custom-1', nama: 'Jus Mangga Spesial', harga: 18000, tipe: 'custom' },
+				addOns: [],
+				gula: '',
+				es: '',
+				jumlah: 2,
+				catatan: 'Tanpa gula'
+			}
+		],
+		[]
+	);
+	assert.deepEqual(lines, [
+		{
+			customName: 'Jus Mangga Spesial',
+			qty: 2,
+			unitPrice: 18000,
+			portion: 'reguler',
+			addOnIds: [],
+			gula: undefined,
+			es: undefined,
+			catatan: 'Tanpa gula'
+		}
+	]);
+	const sale = parseKioskSale({
+		id: 'sale-custom-01',
+		shiftId: 'shift-1',
+		payment: 'tunai',
+		cash: 40000,
+		customerName: 'Budi',
+		lines
+	});
+	const resolved = resolveCoordinatedDeviceLines(sale.lines, []);
+	assert.equal(resolved.total, 36000);
+	assert.equal(resolved.items[0].product_id, null);
+	assert.equal(resolved.items[0].nama_kustom, 'Jus Mangga Spesial');
+	assert.equal(resolved.items[0].custom_price, 18000);
+	const intent = {
+		...sale,
+		customerName: 'Budi',
+		qrisConfirmed: false
+	};
+	assert.deepEqual(kioskItemNames(intent, []), [{ name: 'Jus Mangga Spesial', extras: [] }]);
+	const cards = kioskLocalCards([
+		{ sale: intent, queuedAt: Date.now(), attempts: 0, retryAt: 0, review: null }
+	]);
+	assert.equal(cards.length, 1);
+	assert.equal(cards[0].items[0].nama, 'Jus Mangga Spesial');
+	assert.throws(() =>
+		parseKioskSale({
+			...sale,
+			lines: [
+				{
+					productId: 'prod-1',
+					customName: 'Bypass',
+					qty: 1,
+					unitPrice: 1000,
+					portion: 'reguler',
+					addOnIds: []
+				}
+			]
+		})
+	);
+	assert.throws(() =>
+		parseKioskSale({
+			...sale,
+			lines: [
+				{
+					customName: 'Bad Jumbo',
+					qty: 1,
+					unitPrice: 10000,
+					portion: 'jumbo',
+					addOnIds: []
+				}
+			]
+		})
+	);
+	assert.throws(() =>
+		resolveCoordinatedDeviceLines(
+			[
+				{
+					productId: 'prod-1',
+					customName: 'Bypass',
+					qty: 1,
+					unitPrice: 1000,
+					portion: 'reguler',
+					addOnIds: []
+				}
+			],
+			[]
+		)
+	);
+});
+
+test('sesi kios meneruskan offlineCashGrant 24 jam valid dan menolak grant tidak cocok', async () => {
+	const { readKioskSession } = await import('../lib/server/kiosk/kioskSession');
+	const now = Date.now();
+	const hour = 60 * 60 * 1000;
+	const catalogExpiresAt = now + 48 * hour;
+	const token = crypto.randomUUID();
+	const sid = crypto.randomUUID();
+	const cookies = {
+		get: (key: string) => (key === 'zatiaras_kiosk_samarinda' ? token : undefined)
+	};
+	const readWith = (offlineCashGrant: unknown) =>
+		readKioskSession(
+			{
+				env: {
+					REALTIME_HUB: {
+						idFromName: (name: string) => name,
+						get: () => ({
+							fetch: async () =>
+								Response.json({
+									ok: true,
+									scope: 'operasional',
+									username: 'kasir',
+									userId: 'user-1',
+									expiresAt: now + 6 * hour,
+									shiftStatus: {
+										state: 'open',
+										id: 'shift-1',
+										openingCash: 100000,
+										salesSummary: {
+											cashSales: 0,
+											nonCashSales: 0,
+											expectedCash: 100000,
+											saleCount: 0
+										}
+									},
+									catalogExpiresAt,
+									products: [],
+									pinRequired: false,
+									...(offlineCashGrant !== undefined ? { offlineCashGrant } : {})
+								})
+						})
+					}
+				}
+			} as never,
+			cookies,
+			{ branch: 'samarinda', sid }
+		);
+	const valid = await readWith({
+		branch: 'samarinda',
+		userId: 'user-1',
+		shiftId: 'shift-1',
+		issuedAt: now,
+		expiresAt: now + 24 * hour,
+		catalogExpiresAt
+	});
+	assert.deepEqual(valid?.offlineCashGrant, {
+		branch: 'samarinda',
+		userId: 'user-1',
+		shiftId: 'shift-1',
+		issuedAt: now,
+		expiresAt: now + 24 * hour,
+		catalogExpiresAt
+	});
+	const denied = await readWith(null);
+	assert.equal(denied?.offlineCashGrant, null);
+	const tooLong = await readWith({
+		branch: 'samarinda',
+		userId: 'user-1',
+		shiftId: 'shift-1',
+		issuedAt: now,
+		expiresAt: now + 25 * hour,
+		catalogExpiresAt
+	});
+	assert.equal(tooLong?.offlineCashGrant, null);
+	const wrongBranch = await readWith({
+		branch: 'berau',
+		userId: 'user-1',
+		shiftId: 'shift-1',
+		issuedAt: now,
+		expiresAt: now + 24 * hour,
+		catalogExpiresAt
+	});
+	assert.equal(wrongBranch?.offlineCashGrant, null);
 });
 
 test('login membedakan kuota baca profil dari kesalahan DB biasa setelah rate limit lolos', async () => {

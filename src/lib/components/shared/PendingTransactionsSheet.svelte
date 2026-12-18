@@ -3,7 +3,7 @@
 	import DialogRoot from './DialogRoot.svelte';
 	import { WITA_TIME_ZONE } from '$lib/utils/dateTime';
 	import type { PendingFailureKind, PendingTransaction } from '$lib/utils/offlineQueue';
-	import { buildPendingTransactionExport } from '$lib/utils/offlineQueue';
+	import { buildPendingTransactionExport, pendingSummary } from '$lib/utils/offlineQueue';
 	import { formatRupiah } from '$lib/utils/currency';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import Clock3 from '@lucide/svelte/icons/clock-3';
@@ -37,26 +37,6 @@
 
 	let pendingRemoval = $state<PendingTransaction | null>(null);
 	let removalBusy = $state(false);
-
-	function asRecord(value: unknown): Record<string, unknown> {
-		return value && typeof value === 'object' && !Array.isArray(value)
-			? (value as Record<string, unknown>)
-			: {};
-	}
-
-	function transactionSummary(item: PendingTransaction) {
-		const summary = asRecord(item.summary);
-		const request = asRecord(item.request);
-		return {
-			code:
-				typeof summary.transaction_code === 'string'
-					? summary.transaction_code
-					: String(request.idempotency_key || item.queue_id).slice(0, 24),
-			total: Number(summary.total_amount ?? request.cash_received ?? 0),
-			payment: typeof request.metode_bayar === 'string' ? request.metode_bayar : 'tidak diketahui',
-			createdAt: typeof summary.created_at === 'string' ? summary.created_at : item.created_at
-		};
-	}
 
 	function formatDate(value: string): string {
 		const date = new Date(value);
@@ -104,7 +84,8 @@
 		const url = URL.createObjectURL(blob);
 		const anchor = document.createElement('a');
 		anchor.href = url;
-		anchor.download = `zatiaras-offline-${suffix}-${new Date().toISOString().replaceAll(':', '-')}.json`;
+		const safeSuffix = suffix.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+		anchor.download = `zatiaras-offline-${safeSuffix}-${new Date().toISOString().replaceAll(':', '-')}.json`;
 		document.body.appendChild(anchor);
 		anchor.click();
 		anchor.remove();
@@ -112,7 +93,7 @@
 	}
 
 	async function confirmRemoval() {
-		if (!pendingRemoval || removalBusy) return;
+		if (!canRemove || !pendingRemoval || removalBusy) return;
 		removalBusy = true;
 		try {
 			await onRemove(pendingRemoval.queue_id);
@@ -166,7 +147,7 @@
 		{:else}
 			<div class="flex flex-col gap-3">
 				{#each transactions as item (item.queue_id)}
-					{@const summary = transactionSummary(item)}
+					{@const summary = pendingSummary(item)}
 					<section
 						class="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_8px_24px_-18px_rgba(41,37,36,0.45)]"
 						data-testid="pending-transaction-item"
@@ -194,10 +175,10 @@
 						<div class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-slate-100 py-3">
 							<div>
 								<div class="text-[11px] font-bold tracking-wide text-slate-400 uppercase">
-									Total
+									{summary.direction}
 								</div>
 								<div class="mt-0.5 text-sm font-black text-slate-900">
-									Rp {formatRupiah(summary.total)}
+									{summary.total == null ? 'Periksa nominal' : 'Rp ' + formatRupiah(summary.total)}
 								</div>
 							</div>
 							<div>
@@ -230,34 +211,53 @@
 								<div class="min-w-0 text-xs leading-5 text-rose-900">{item.last_error}</div>
 							</div>
 						{/if}
-						<div class="mt-3 text-xs leading-5 text-slate-600">{guidance(item.failure_kind)}</div>
+						{#if item.sumber !== 'catat' || item.failure_kind !== 'conflict'}
+							<div class="mt-3 text-xs leading-5 text-slate-600">{guidance(item.failure_kind)}</div>
+						{/if}
 
+						{#if item.sumber === 'catat'}
+							<div class="mt-2 text-xs text-slate-600">
+								Shift: {item.id_sesi_toko} · ID: {item.id}
+								{#if item.failure_kind === 'conflict'}
+									<p>
+										Cocokkan bukti dan laporan bersama pemilik. Jangan catat ulang sebelum
+										diperiksa.
+									</p>
+								{/if}
+							</div>
+						{/if}
 						<div class="mt-4 flex flex-wrap gap-2">
-							<button
-								type="button"
-								class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition-transform duration-200 active:scale-[0.98] disabled:opacity-45"
-								disabled={isOffline || isSyncing}
-								onclick={() => onRetry(item.queue_id)}
-							>
-								<RefreshCw class="h-3.5 w-3.5" />
-								Kirim ulang
-							</button>
+							{#if !item.requires_owner_review && !(item.sumber === 'catat' && item.failure_kind === 'conflict')}
+								<button
+									type="button"
+									class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition-transform duration-200 active:scale-[0.98] disabled:opacity-45"
+									disabled={isOffline || isSyncing}
+									onclick={() => onRetry(item.queue_id)}
+								>
+									<RefreshCw class="h-3.5 w-3.5" />
+									Kirim ulang
+								</button>
+							{/if}
 							<button
 								type="button"
 								class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition-transform duration-200 active:scale-[0.98]"
-								onclick={() => exportTransactions([item], summary.code)}
+								onclick={() =>
+									exportTransactions(
+										[item],
+										item.sumber === 'catat' ? item.queue_id : summary.code
+									)}
 							>
 								<Download class="h-3.5 w-3.5" />
 								Simpan data
 							</button>
-							{#if canRemove}
+							{#if canRemove && (item.sumber !== 'catat' || item.failure_kind === 'conflict')}
 								<button
 									type="button"
 									class="ml-auto inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition-transform duration-200 active:scale-[0.98]"
 									onclick={() => (pendingRemoval = item)}
 								>
 									<Trash2 class="h-3.5 w-3.5" />
-									Hapus dari HP
+									{item.sumber === 'catat' ? 'Selesaikan tinjauan' : 'Hapus dari HP'}
 								</button>
 							{/if}
 						</div>
@@ -302,7 +302,12 @@
 	<div class="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
 		<div id="remove-pending-title" class="text-lg font-black text-slate-950">Hapus dari HP?</div>
 		<p class="mt-2 text-sm leading-6 text-slate-600">
-			Transaksi ini belum masuk laporan. Simpan salinan dulu kalau pelanggan sudah bayar.
+			{#if pendingRemoval?.sumber === 'catat'}
+				Pastikan catatan sudah dicocokkan dengan laporan dan salinannya disimpan. Tindakan ini
+				menghapus antrean lokal, bukan mencatat ulang atau mengubah laporan.
+			{:else}
+				Transaksi ini belum masuk laporan. Simpan salinan dulu kalau pelanggan sudah bayar.
+			{/if}
 		</p>
 		<div class="mt-5 grid grid-cols-2 gap-3">
 			<button

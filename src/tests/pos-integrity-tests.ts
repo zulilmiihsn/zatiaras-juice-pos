@@ -7,6 +7,8 @@ import {
 } from '../lib/server/posPricingToken';
 import type { AddOnRow, ProductRow } from '../lib/server/checkout/types';
 import { cacheStore, catalogStore, pendingTransactionStore } from '../lib/utils/idbStores';
+import type { CartItem } from '../lib/types/cart';
+import { kioskPaymentLines } from '../lib/utils/kioskPaymentLines';
 
 const env = {
 	POS_PRICE_SIGNING_KEY: 'test-only-pos-price-signing-key-32-bytes-minimum',
@@ -403,5 +405,59 @@ assert.equal(ignoredCost.nominal_hpp, trackedCost.nominal_hpp);
 assert.equal(ignoredCost.snapshot_hpp, trackedCost.snapshot_hpp);
 assert.ok(trackedIngredients.size > 0);
 assert.equal(ignoredIngredients.size, 0, 'ignored policy must retain costing without deductions');
+
+{
+	const jelly = { id: '2', nama: 'Jelly', harga: 2_000 };
+	const draft: CartItem = {
+		product: { id: 1, nama: 'Jus Mangga', tipe: 'minuman', harga: 10_000, harga_jumbo: 18_000 },
+		addOns: [{ ...jelly, id: 2 }],
+		jumlah: 2,
+		gula: 'normal',
+		es: 'normal',
+		catatan: ''
+	};
+	const active = {
+		id: '1',
+		nama: 'Jus Mangga',
+		tipe: 'minuman' as const,
+		harga: 15_000,
+		hargaJumbo: 18_000,
+		gambar: undefined,
+		deskripsi: undefined,
+		category: null,
+		addOns: [jelly]
+	};
+	const regular = { ...draft, product: { ...draft.product, harga: active.harga } };
+	const jumbo = { ...draft, porsi: 'jumbo' as const };
+	const lines = kioskPaymentLines([regular, jumbo], [active]);
+	assert.deepEqual(
+		lines.map((line) => line.unitPrice),
+		[17_000, 20_000]
+	);
+	assert.deepEqual(lines[0].addOnIds, ['2']);
+	assert.throws(() => kioskPaymentLines([regular, draft], [active]), /Harga .* berubah/);
+	assert.equal(draft.product.harga, 10_000, 'a restored cart must not be silently repriced');
+	assert.throws(() => kioskPaymentLines([regular], []), /tidak tersedia/);
+	assert.throws(
+		() => kioskPaymentLines([jumbo], [{ ...active, hargaJumbo: null }]),
+		/tidak tersedia/
+	);
+	assert.throws(
+		() => kioskPaymentLines([jumbo], [{ ...active, hargaJumbo: 19_000 }]),
+		/Harga .* berubah/
+	);
+	const otherProductOnly = [
+		{ ...active, addOns: [] },
+		{ ...active, id: 'other' }
+	];
+	assert.throws(() => kioskPaymentLines([regular], otherProductOnly), /Tambahan .* tidak tersedia/);
+	const pricierJelly = { ...active, addOns: [{ ...jelly, harga: 3_000 }] };
+	assert.throws(() => kioskPaymentLines([regular], [pricierJelly]), /Harga tambahan .* berubah/);
+	assert.throws(
+		() => kioskPaymentLines([regular], [{ ...pricierJelly, harga: 14_000 }]),
+		/Harga .* berubah/,
+		'offsetting price changes still require confirmation'
+	);
+}
 
 console.log('pos-integrity-tests: all assertions passed');

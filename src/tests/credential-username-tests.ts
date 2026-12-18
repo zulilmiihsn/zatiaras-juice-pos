@@ -188,7 +188,6 @@ try {
 		env: {
 			...platform.env,
 			DB_SAMARINDA_GROUP: failingDb,
-			KIOSK_PRODUCTION_PILOT: branch,
 			REALTIME_HUB: {
 				idFromName: (name: string) => name,
 				get: (name: string) => ({

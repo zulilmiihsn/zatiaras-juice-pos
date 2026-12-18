@@ -1,4 +1,10 @@
-import { KIOSK_MAX_LINES, KIOSK_MAX_QUANTITY, KIOSK_MAX_ADD_ONS } from '$lib/utils/kioskSaleInput';
+import {
+	KIOSK_MAX_LINES,
+	KIOSK_MAX_QUANTITY,
+	KIOSK_MAX_ADD_ONS,
+	KIOSK_MAX_CUSTOM_NAME,
+	KIOSK_MAX_CUSTOM_PRICE
+} from '$lib/utils/kioskSaleInput';
 import { formatDateYmdWita } from '$lib/utils/dateTime';
 import type { BranchContext } from '../branchResolver';
 import { resolveCheckoutQuote } from './quoteResolution';
@@ -46,15 +52,46 @@ function parseSale(raw: unknown, source: 'device' | 'web'): SaleInput {
 	const items = data.items.map((item) => {
 		if (
 			!item ||
+			!Number.isInteger(item.jumlah) ||
+			item.jumlah < 1 ||
+			item.jumlah > KIOSK_MAX_QUANTITY
+		)
+			throw new CheckoutDomainError(400, 'Item penjualan tidak valid');
+		const isCustom = source === 'device' && item.product_id == null && item.nama_kustom != null;
+		if (isCustom) {
+			const name = typeof item.nama_kustom === 'string' ? item.nama_kustom.trim() : '';
+			const price = Number(item.custom_price);
+			if (
+				!name ||
+				name.length > KIOSK_MAX_CUSTOM_NAME ||
+				!Number.isSafeInteger(price) ||
+				price <= 0 ||
+				price > KIOSK_MAX_CUSTOM_PRICE ||
+				(item.porsi != null && item.porsi !== 'reguler') ||
+				(item.add_on_ids?.length ?? 0) > 0 ||
+				(item.add_on_price_tokens?.length ?? 0) > 0
+			)
+				throw new CheckoutDomainError(400, 'Item kustom tidak valid');
+			return {
+				porsi: 'reguler' as const,
+				add_on_ids: [],
+				add_on_price_tokens: [],
+				product_id: null,
+				nama_kustom: name,
+				custom_price: price,
+				jumlah: item.jumlah,
+				gula: item.gula ?? undefined,
+				es: item.es ?? undefined,
+				catatan: item.catatan ?? undefined
+			};
+		}
+		if (
 			typeof item.product_id !== 'string' ||
 			!item.product_id ||
 			item.product_id.length > 128 ||
 			typeof item.product_price_token !== 'string' ||
 			!item.product_price_token ||
-			item.product_price_token.length > 8192 ||
-			!Number.isInteger(item.jumlah) ||
-			item.jumlah < 1 ||
-			item.jumlah > KIOSK_MAX_QUANTITY
+			item.product_price_token.length > 8192
 		)
 			throw new CheckoutDomainError(400, 'Item penjualan tidak valid');
 		const ids = item.add_on_ids ?? [];
@@ -93,6 +130,7 @@ function parseSale(raw: unknown, source: 'device' | 'web'): SaleInput {
 }
 
 export interface CoordinatedSaleRecord {
+	projectionSequence?: number;
 	fingerprint: string;
 	orderNumber: number;
 	orderDate: string;
@@ -105,6 +143,7 @@ export interface CoordinatedSaleRecord {
 
 type DeviceSaleLine = {
 	productId?: unknown;
+	customName?: unknown;
 	qty?: unknown;
 	unitPrice?: unknown;
 	portion?: unknown;
@@ -113,6 +152,96 @@ type DeviceSaleLine = {
 	es?: unknown;
 	catatan?: unknown;
 };
+
+type KioskCatalogEntry = {
+	id: string;
+	harga: number;
+	hargaJumbo: number | null;
+	price_token: string;
+	addOns: Array<{ id: string; harga: number; price_token: string }>;
+};
+
+export function resolveCoordinatedDeviceLines(
+	selection: readonly unknown[],
+	products: readonly KioskCatalogEntry[] | null
+): { items: PosTransactionItemInput[]; total: number } {
+	let total = 0;
+	const items: PosTransactionItemInput[] = selection.map((raw) => {
+		const line = raw as DeviceSaleLine | null;
+		if (
+			!line ||
+			typeof line.qty !== 'number' ||
+			!Number.isInteger(line.qty) ||
+			line.qty < 1 ||
+			line.qty > KIOSK_MAX_QUANTITY
+		)
+			throw new CheckoutDomainError(409, 'Produk atau harga kios belum tersedia.');
+		const portion = line.portion ?? 'reguler';
+		const ids = line.addOnIds ?? [];
+		if (
+			(portion !== 'reguler' && portion !== 'jumbo') ||
+			!Array.isArray(ids) ||
+			ids.length > KIOSK_MAX_ADD_ONS ||
+			new Set(ids).size !== ids.length
+		)
+			throw new CheckoutDomainError(400, 'Pilihan produk tidak valid');
+		if (line.productId == null && typeof line.customName === 'string') {
+			const name = line.customName.trim();
+			const price = line.unitPrice;
+			if (
+				!name ||
+				name.length > KIOSK_MAX_CUSTOM_NAME ||
+				typeof price !== 'number' ||
+				!Number.isSafeInteger(price) ||
+				price <= 0 ||
+				price > KIOSK_MAX_CUSTOM_PRICE ||
+				portion !== 'reguler' ||
+				ids.length > 0
+			)
+				throw new CheckoutDomainError(400, 'Item kustom tidak valid');
+			total += price * line.qty;
+			return {
+				product_id: null,
+				nama_kustom: name,
+				custom_price: price,
+				porsi: 'reguler',
+				add_on_ids: [],
+				add_on_price_tokens: [],
+				jumlah: line.qty,
+				gula: typeof line.gula === 'string' ? line.gula : undefined,
+				es: typeof line.es === 'string' ? line.es : undefined,
+				catatan: typeof line.catatan === 'string' ? line.catatan : undefined
+			};
+		}
+		if (line.customName != null) throw new CheckoutDomainError(400, 'Pilihan produk tidak valid');
+		const product = products?.find((p) => p.id === line.productId);
+		if (!product) throw new CheckoutDomainError(409, 'Produk atau harga kios belum tersedia.');
+		const base = portion === 'jumbo' ? product.hargaJumbo : product.harga;
+		const extras = ids.map((id) => product.addOns.find((addOn) => addOn.id === id));
+		if (base === null || extras.some((extra) => !extra))
+			throw new CheckoutDomainError(409, 'Porsi atau tambahan tidak tersedia untuk produk ini');
+		const selected = extras.filter((extra) => extra !== undefined);
+		const price = base + selected.reduce((sum, extra) => sum + extra.harga, 0);
+		if (line.unitPrice !== price)
+			throw new CheckoutDomainError(
+				409,
+				'Harga berubah. Periksa menu dan nominal sebelum menerima pembayaran.'
+			);
+		total += price * line.qty;
+		return {
+			product_id: product.id,
+			porsi: portion,
+			add_on_ids: selected.map((extra) => extra.id),
+			add_on_price_tokens: selected.map((extra) => extra.price_token),
+			jumlah: line.qty,
+			product_price_token: product.price_token,
+			gula: typeof line.gula === 'string' ? line.gula : undefined,
+			es: typeof line.es === 'string' ? line.es : undefined,
+			catatan: typeof line.catatan === 'string' ? line.catatan : undefined
+		};
+	});
+	return { items, total };
+}
 
 /** Compare the accepted sale without consulting today's catalog or its expiring signatures. */
 export async function replayCoordinatedDeviceSale(
@@ -144,10 +273,18 @@ export async function replayCoordinatedDeviceSale(
 			const accepted = request.items[index];
 			const addOns = line?.addOnIds ?? [];
 			const acceptedAddOns = accepted.add_on_ids ?? [];
+			const identityMatch =
+				accepted.product_id == null
+					? line?.productId == null &&
+						(typeof line?.customName === 'string' ? line.customName.trim() : undefined) ===
+							accepted.nama_kustom &&
+						line?.unitPrice === accepted.custom_price
+					: line?.productId === accepted.product_id &&
+						line?.customName == null &&
+						line?.unitPrice === receipt.items[index]?.harga;
 			return (
-				line?.productId === accepted.product_id &&
+				identityMatch &&
 				line?.qty === accepted.jumlah &&
-				line?.unitPrice === receipt.items[index]?.harga &&
 				(line?.portion ?? 'reguler') === accepted.porsi &&
 				line?.gula === accepted.gula &&
 				line?.es === accepted.es &&
@@ -172,7 +309,8 @@ export async function recordCoordinatedSale(
 	now: number,
 	stockPolicyEpoch?: string,
 	alarmAt?: number,
-	source: 'device' | 'web' = 'device'
+	source: 'device' | 'web' = 'device',
+	prepared = false
 ) {
 	const input = parseSale(raw, source);
 	const key = `sale:request:${input.id}`;
@@ -234,7 +372,15 @@ export async function recordCoordinatedSale(
 		if (!Number.isSafeInteger(orderNumber))
 			throw new CheckoutDomainError(409, 'Nomor antrean melebihi batas aman');
 		await tx.put(counter, orderNumber);
+		const projectionSequence = await enqueueKioskProjection(
+			tx,
+			'sale-recorded',
+			key,
+			alarmAt,
+			source === 'device' && prepared ? { by: userId, at: new Date(now).toISOString() } : undefined
+		);
 		await tx.put(key, {
+			projectionSequence,
 			fingerprint,
 			userId,
 			request: input,
@@ -244,7 +390,6 @@ export async function recordCoordinatedSale(
 			inventoryMode,
 			stockPolicyEpoch
 		} satisfies Record);
-		await enqueueKioskProjection(tx, 'sale-recorded', key, alarmAt);
 		return { status: 'recorded', receipt, orderNumber } as const;
 	});
 }

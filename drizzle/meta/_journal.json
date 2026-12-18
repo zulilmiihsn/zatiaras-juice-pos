@@ -407,6 +407,20 @@
 			"when": 1795824000005,
 			"tag": "0057_kiosk_catalog_projection",
 			"breakpoints": true
+		},
+		{
+			"idx": 58,
+			"version": "6",
+			"when": 1795824000006,
+			"tag": "0058_kiosk_product_photo",
+			"breakpoints": true
+		},
+		{
+			"idx": 59,
+			"version": "6",
+			"when": 1795824000007,
+			"tag": "0059_antrean_laporan_indexes",
+			"breakpoints": true
 		}
 	]
 }

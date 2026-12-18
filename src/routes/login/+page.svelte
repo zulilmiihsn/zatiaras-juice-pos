@@ -77,12 +77,7 @@
 		try {
 			// Store cabang harus sama dengan cabang yang dipakai login walau pilihan tak diubah.
 			selectedBranch.value = branch;
-			const user = await loginWithUsername(
-				trimmedUsername,
-				password,
-				branch,
-				new URLSearchParams(location.search).get('kiosk') === 'staging'
-			);
+			const user = await loginWithUsername(trimmedUsername, password, branch);
 			if (user?.scope === 'operasional' || (user?.cashierPos && isKasirRole(user.role))) {
 				await goto('/pos');
 				return;

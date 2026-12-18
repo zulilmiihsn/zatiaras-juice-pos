@@ -27,9 +27,21 @@ const files = readdirSync(MIGRATIONS_DIR)
 	.sort();
 assert.equal(files.length, journalEntries.length, 'File count must match journal entries count');
 
+assert.deepEqual(
+	Object.keys(manifest).sort(),
+	files,
+	'Manifest must list exactly the migration files'
+);
+
 // Check each migration file against journal and manifest
 for (let i = 0; i < journalEntries.length; i++) {
 	const entry = journalEntries[i];
+	assert.equal(entry.idx, i, 'Journal indices must be consecutive');
+	assert.equal(
+		entry.tag.split('_')[0],
+		String(i).padStart(4, '0'),
+		'Migration number must match index'
+	);
 	const expectedFile = `${entry.tag}.sql`;
 	assert.equal(files[i], expectedFile, `Migration file index ${i} tag must match`);
 

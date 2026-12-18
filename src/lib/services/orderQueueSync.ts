@@ -1,5 +1,8 @@
 import { getOfflineSessionBranch, readOfflineSessionSnapshot } from '$lib/auth/offlineSession';
 import { syncPendingTransactions } from '$lib/services/offlineSync';
+import { hasManagedCashierSession } from '$lib/auth/offlineSession';
+import { deviceProductionUrl } from './productionClient';
+import { readKioskSales, type KioskSaleScope } from './kioskSaleOutbox';
 import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 import { getPendingTransactions } from '$lib/utils/offline';
 import {
@@ -154,7 +157,7 @@ async function processStatusPass(
 		reportSyncMessage('session');
 		return;
 	}
-	const intents = await loadStatusIntents(branch);
+	const intents = (await loadStatusIntents(branch)).filter((intent) => !intent.card?.production);
 	if (!intents.length) return;
 	await syncPendingTransactions({ activeBranch: branch });
 	if (!hasStatusScope(branch)) {
@@ -245,6 +248,7 @@ async function hasUntouchedIntent(branch: string, flight: StatusSyncFlight): Pro
 	]);
 	const waitingForCheckout = pendingCheckoutKeys(pending, branch);
 	return intents.some((intent) => {
+		if (intent.card?.production) return false;
 		if (waitingForCheckout.has(intent.idempotency_key)) return false;
 		if (flight.stageFailures.has(desiredFingerprint(intent))) return false;
 		if (intent.in_flight) {
@@ -313,4 +317,58 @@ export function syncOrderStatusIntents(
 	flight.promise = Promise.resolve().then(() => drainStatusSync(branch, flight));
 	flights.set(branch, flight);
 	return flight.promise;
+}
+
+/** A kiosk order may be absent from D1 for hours. A missing row is not a rejection. */
+export async function syncProductionIntents(scope: KioskSaleScope, current: () => boolean) {
+	const { branch, userId } = scope;
+	const intents = (await loadStatusIntents(branch)).filter(
+		(i) => i.card?.production && i.userId === userId
+	);
+	if (!intents.length || !current() || !navigator.onLine) return;
+	const waiting = new Set((await readKioskSales(scope)).map((row) => 'kiosk:' + row.sale.id));
+	for (const intent of intents) {
+		if (!current() || !navigator.onLine) return;
+		if (waiting.has(intent.idempotency_key)) continue;
+		const op = await stageStatusIntent(branch, intent.idempotency_key, userId);
+		if (!op || !current()) continue;
+		try {
+			const managed = hasManagedCashierSession();
+			const response = await fetchWithCsrfRetry(
+				managed ? deviceProductionUrl(scope) : '/api/antrean/status',
+				{
+					method: managed ? 'PATCH' : 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					signal: AbortSignal.timeout(10000),
+					body: JSON.stringify({
+						production: true,
+						sequence: intent.card?.sequence,
+						idempotency_key: op.idempotency_key,
+						target: op.target,
+						expected_revision: op.expected_revision,
+						expectedBranch: branch,
+						expectedUserId: userId
+					})
+				}
+			);
+			if (!current()) return;
+			if (response.status === 409) {
+				await rejectStagedStatusIntent(branch, op);
+				reportSyncMessage('conflict');
+				window.dispatchEvent(new Event('antrean-conflict'));
+				continue;
+			}
+			if (!response.ok) {
+				reportSyncMessage([401, 403].includes(response.status) ? 'session' : 'failed');
+				return;
+			}
+			const result = parseTransitionResponse(await response.json(), op);
+			if (!result || !current()) return;
+			await acknowledgeStatusIntent(branch, op, result);
+			window.dispatchEvent(new Event('antrean-synced'));
+		} catch {
+			reportSyncMessage('failed');
+			return;
+		}
+	}
 }

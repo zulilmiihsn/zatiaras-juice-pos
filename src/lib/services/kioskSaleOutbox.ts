@@ -1,3 +1,6 @@
+import { loadStatusIntents } from '$lib/utils/orderQueueLocal';
+import { kioskItemNames } from '$lib/utils/productionOrders';
+import type { KioskPosSession } from './kioskPosSession';
 import { del, get, set, update } from 'idb-keyval';
 import { pendingTransactionStore } from '$lib/utils/idbStores';
 import { classifySyncFailure, getRetryDelayMs } from '$lib/utils/offlineQueue';
@@ -18,7 +21,8 @@ export interface KioskSaleIntent {
 	customerName: string;
 	qrisConfirmed: boolean;
 	lines: Array<{
-		productId: string;
+		productId?: string;
+		customName?: string;
 		qty: number;
 		unitPrice: number;
 		portion: 'reguler' | 'jumbo';
@@ -35,6 +39,7 @@ export interface KioskPendingSale {
 	attempts: number;
 	retryAt: number;
 	review: string | null;
+	itemNames?: ReturnType<typeof kioskItemNames>;
 }
 
 // A separate key stops legacy replay from sending these sales to the D1 writer.
@@ -49,13 +54,14 @@ export function readKioskSales(scope: KioskSaleScope) {
 export async function queueKioskSale(
 	scope: KioskSaleScope,
 	sale: KioskSaleIntent,
-	queuedAt: number
+	queuedAt: number,
+	products?: KioskPosSession['products']
 ) {
 	if (sale.payment !== 'tunai' && sale.payment !== 'qris')
 		throw new Error('Metode pembayaran offline tidak didukung.');
 	if (sale.payment === 'qris' && !sale.qrisConfirmed)
 		throw new Error('Periksa pembayaran QRIS sebelum menyimpan transaksi.');
-	return storeKioskSale(scope, sale, queuedAt, null);
+	return storeKioskSale(scope, sale, queuedAt, null, products && kioskItemNames(sale, products));
 }
 
 /** Review rows are evidence, not payable intents. The sync loop never submits them. */
@@ -71,7 +77,8 @@ async function storeKioskSale(
 	scope: KioskSaleScope,
 	sale: KioskSaleIntent,
 	queuedAt: number,
-	review: string | null
+	review: string | null,
+	itemNames?: KioskPendingSale['itemNames']
 ) {
 	await update<KioskPendingSale[]>(
 		keyFor(scope),
@@ -87,7 +94,7 @@ async function storeKioskSale(
 			}
 			if (rows.length >= MAX_SALES)
 				throw new Error('Antrean di HP penuh. Sambungkan internet untuk sinkronisasi.');
-			return [...rows, { sale, queuedAt, attempts: 0, retryAt: 0, review }];
+			return [...rows, { sale, queuedAt, attempts: 0, retryAt: 0, review, itemNames }];
 		},
 		pendingTransactionStore
 	);
@@ -111,12 +118,18 @@ type Delivery =
 
 export async function deliverKioskSale(
 	scope: KioskSaleScope,
-	sale: KioskSaleIntent
+	sale: KioskSaleIntent,
+	prepared = false
 ): Promise<Delivery> {
 	const response = await fetchWithCsrfRetry('/api/pos/kiosk', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ expectedBranch: scope.branch, expectedUserId: scope.userId, sale }),
+		body: JSON.stringify({
+			expectedBranch: scope.branch,
+			expectedUserId: scope.userId,
+			sale,
+			...(prepared ? { prepared } : {})
+		}),
 		signal: AbortSignal.timeout(15000)
 	});
 	if (!response.ok)
@@ -148,7 +161,21 @@ export async function syncKioskSales(scope: KioskSaleScope, stillCurrent: () => 
 			if (!navigator.onLine || !stillCurrent()) break;
 			if (entry.review) continue;
 			if (entry.retryAt > Date.now()) break;
-			const outcome = await deliverKioskSale(scope, entry.sale).catch(() => ({
+			// Attach completion to the first publication. A concurrent change or a lost reply
+			// is reconciled by the independent, idempotent status replay after confirmation.
+			const prepared = await loadStatusIntents(scope.branch)
+				.then((intents) =>
+					intents.some(
+						(i) =>
+							i.userId === scope.userId &&
+							i.idempotency_key === 'kiosk:' + entry.sale.id &&
+							i.card?.production === 'device' &&
+							i.target === 'done'
+					)
+				)
+				.catch(() => false);
+			if (!stillCurrent() || !navigator.onLine) break;
+			const outcome = await deliverKioskSale(scope, entry.sale, prepared).catch(() => ({
 				ok: false as const,
 				status: 503,
 				message: 'Penjualan belum terkonfirmasi.'
@@ -160,6 +187,7 @@ export async function syncKioskSales(scope: KioskSaleScope, stillCurrent: () => 
 					(rows) => (rows ?? []).filter((row) => row.sale.id !== entry.sale.id),
 					pendingTransactionStore
 				);
+				window.dispatchEvent(new Event('kiosk-sale-delivered'));
 				continue;
 			}
 			const review = classifySyncFailure(outcome.status) === 'conflict' ? outcome.message : null;
@@ -174,6 +202,7 @@ export async function syncKioskSales(scope: KioskSaleScope, stillCurrent: () => 
 				pendingTransactionStore
 			);
 			if (!review) break;
+			window.dispatchEvent(new Event('kiosk-review-changed'));
 		}
 	});
 }

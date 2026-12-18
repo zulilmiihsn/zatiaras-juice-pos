@@ -53,7 +53,8 @@ export function canonicalProductName(name: unknown, fallback = 'Item'): string {
 
 // Aturan kanonik tunggal: baris buku_kas manual (bukan POS) dan tanggal WITA-nya.
 // POS dibaca dari ringkasan harian, yang bertahan setelah transaksi diarsipkan.
-const MANUAL_ROW = "(sumber IS NULL OR sumber != 'pos')";
+// Samakan predikat dan ekspresi tanggal dengan indeks parsial idx_buku_kas_manual_wita (0059).
+const MANUAL_ROW = "coalesce(sumber, '') <> 'pos'";
 const MANUAL_WITA_DATE = "date(datetime(waktu, '+8 hours'))";
 
 export interface CanonicalFacts {

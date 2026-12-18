@@ -40,18 +40,11 @@ export const PATCH: RequestHandler = async ({ locals, platform, request }) => {
 	}
 	if (!body || typeof body !== 'object' || !('confirm' in body) || typeof body.confirm !== 'string')
 		throw apiKitError(400, 'Konfirmasi shift tutup dan antrean perangkat kosong diperlukan');
-	const confirmation = /^(rollback-)?(samarinda|balikpapan|berau)-(staging|production)$/.exec(
-		body.confirm
-	);
-	if (!confirmation) throw apiKitError(400, 'Konfirmasi pilot tidak valid');
-	if (confirmation[2] !== branch) throw apiKitError(404, 'Pilot kios tidak tersedia');
+	const confirmation = /^(rollback-)?(samarinda|balikpapan|berau)-production$/.exec(body.confirm);
+	if (!confirmation) throw apiKitError(400, 'Konfirmasi koordinator cabang tidak valid');
+	if (confirmation[2] !== branch) throw apiKitError(404, 'Koordinator kasir cabang tidak tersedia');
 	try {
-		await changeKioskPilot(
-			platform,
-			branch,
-			confirmation[1] ? 'rollback' : 'activate',
-			confirmation[3] === 'staging' ? 'staging' : 'production'
-		);
+		await changeKioskPilot(platform, branch, confirmation[1] ? 'rollback' : 'activate');
 		return json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
 	} catch (cause) {
 		httpErrorFromDomain(cause);

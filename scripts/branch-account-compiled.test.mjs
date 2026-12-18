@@ -314,7 +314,6 @@ try {
 			BRANCH_STORAGE_ORIGIN: storageOrigin,
 			BRANCH_STORAGE_SECRET: storageKeys[branch],
 			BRANCH_RELAY_SECRET: relayKeys[branch],
-			KIOSK_PRODUCTION_PILOT: branch,
 			KIOSK_PROJECTION_BRANCHES: branch,
 			POS_PRICE_SIGNING_KEY: secret()
 		}
@@ -836,6 +835,14 @@ try {
 			saleCount++;
 		}
 		let nonCashSales = 0;
+		const customLine = {
+			customName: 'Es kelapa',
+			qty: 2,
+			unitPrice: 5000,
+			portion: 'reguler',
+			addOnIds: []
+		};
+		const customTotal = branch === 'berau' ? customLine.qty * customLine.unitPrice : 0;
 		if (branch === 'berau') {
 			const qris = {
 				...requestBody,
@@ -844,7 +851,10 @@ try {
 					id: 'pos-qris-fixture',
 					payment: 'qris',
 					customerName: 'Pelanggan Uji',
-					lines: requestBody.sale.lines.map((line) => ({ ...line, gula: 'less', catatan: 'Uji' }))
+					lines: [
+						...requestBody.sale.lines.map((line) => ({ ...line, gula: 'less', catatan: 'Uji' })),
+						customLine
+					]
 				}
 			};
 			assert.equal((await cashierPost(qris)).status, 400);
@@ -855,9 +865,11 @@ try {
 			assert.equal(recorded.receipt.customer_name, 'Pelanggan Uji');
 			assert.equal(recorded.receipt.items[0].gula, 'less');
 			assert.equal(recorded.receipt.items[0].catatan, 'Uji');
+			assert.equal(recorded.receipt.items[1].nama, customLine.customName);
+			assert.equal(recorded.receipt.total_amount, 10000 + customTotal);
 			assert.deepEqual(await (await cashierPost(qris)).json(), recorded);
 			saleCount++;
-			nonCashSales += 10000;
+			nonCashSales = 10000 + customTotal;
 		}
 		if (rolling && branch === 'samarinda') {
 			await db
@@ -940,10 +952,11 @@ try {
 				'rolling-refresh: aset dua versi, dua sesi, retry struk dan rollback kode lolos pada satu shift aktif'
 			);
 		}
+		const salesTotal = saleCount * 10000 + customTotal;
 		assert.deepEqual((await controlStatus()).shift.salesSummary, {
-			cashSales: saleCount * 10000 - nonCashSales,
+			cashSales: salesTotal - nonCashSales,
 			nonCashSales,
-			expectedCash: 100000 + saleCount * 10000 - nonCashSales,
+			expectedCash: 100000 + salesTotal - nonCashSales,
 			saleCount
 		});
 		await ownerShift('PATCH', { id: shiftId }, 'closed');
@@ -964,7 +977,29 @@ try {
 			)
 			.bind(branch, shiftId)
 			.first();
-		assert.deepEqual({ ...total }, { n: saleCount, total: saleCount * 10000 });
+		assert.deepEqual({ ...total }, { n: saleCount, total: salesTotal });
+		if (branch === 'berau') {
+			const { results } = await db
+				.prepare(
+					`SELECT t.produk_id, t.nama_kustom, t.jumlah, t.nominal
+					FROM transaksi_kasir t JOIN buku_kas b
+					ON b.id = t.buku_kas_id AND b.cabang_id = t.cabang_id
+					WHERE t.cabang_id = ? AND b.idempotency_key = ? AND t.nama_kustom = ?`
+				)
+				.bind(branch, 'kiosk:pos-qris-fixture', customLine.customName)
+				.all();
+			assert.deepEqual(
+				results.map((row) => ({ ...row })),
+				[
+					{
+						produk_id: null,
+						nama_kustom: customLine.customName,
+						jumlah: customLine.qty,
+						nominal: customTotal
+					}
+				]
+			);
+		}
 		assert.equal(
 			await db
 				.prepare('SELECT is_active FROM sesi_toko WHERE cabang_id=? AND id=?')
@@ -982,7 +1017,7 @@ try {
 		const day = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 		const report = await owner.fetch(`/api/reports/aggregate?start_date=${day}&end_date=${day}`);
 		assert.equal(report.status, 200);
-		assert.equal((await report.json()).summary.pendapatan, saleCount * 10000);
+		assert.equal((await report.json()).summary.pendapatan, salesTotal);
 		const wrongReport = await owner.fetch(
 			`/api/reports/aggregate?branch=${other}&start_date=${day}&end_date=${day}`
 		);

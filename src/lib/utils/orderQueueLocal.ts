@@ -18,6 +18,8 @@ export interface UiOrderItem {
 }
 
 export interface UiOrder {
+	production?: 'device' | 'coordinator';
+	sequence?: number;
 	idempotency_key: string;
 	buku_kas_id: string | null;
 	transaction_id: string;
@@ -168,7 +170,8 @@ export function mergeQueueWithLocal(
 	pendings: Array<Record<string, unknown>>,
 	intents: StatusIntent[],
 	branch: string,
-	userId: string
+	userId: string,
+	production: UiOrder[] = []
 ): UiOrder[] {
 	const byKey = new Map<string, UiOrder>();
 	for (const item of serverItems) {
@@ -197,6 +200,23 @@ export function mergeQueueWithLocal(
 				: [],
 			unsynced: false
 		});
+	}
+	// Prefer official D1 rows, then acknowledged coordinator receipts, then device-only copies.
+	for (const card of production) {
+		const existing = byKey.get(card.idempotency_key);
+		if (!existing) byKey.set(card.idempotency_key, { ...card });
+		// D1 checkout can be visible before its status update. An explicit reopen wins.
+		else if (
+			card.production === 'coordinator' &&
+			card.preparation_state === 'done' &&
+			existing.preparation_revision === 0 &&
+			existing.preparation_state === 'processing'
+		) {
+			existing.preparation_state = 'done';
+			existing.preparation_completed_at = card.preparation_completed_at;
+			existing.production = 'coordinator';
+			existing.sequence = card.sequence;
+		}
 	}
 	for (const intent of intents) {
 		if (
@@ -388,6 +408,12 @@ function normalizeCard(raw: unknown, key: string): UiOrder | undefined {
 				? raw.preparation_completed_at
 				: null,
 		items,
+		...(raw.production === 'coordinator' || raw.production === 'device'
+			? {
+					production: raw.production,
+					sequence: typeof raw.sequence === 'number' ? raw.sequence : undefined
+				}
+			: {}),
 		unsynced: raw.unsynced === true
 	};
 }
@@ -520,7 +546,8 @@ export async function loadStatusIntents(branch: string): Promise<StatusIntent[]>
 
 export async function stageStatusIntent(
 	branch: string,
-	idempotencyKey: string
+	idempotencyKey: string,
+	userId?: string
 ): Promise<StatusIntentOperation | null> {
 	let staged: StatusIntentOperation | null = null;
 	await update<unknown>(
@@ -528,7 +555,7 @@ export async function stageStatusIntent(
 		(raw) => {
 			const list = normalizeIntents(raw, branch);
 			const current = list.find((item) => item.idempotency_key === idempotencyKey);
-			if (!current) return list;
+			if (!current || (userId !== undefined && current.userId !== userId)) return list;
 			if (!current.in_flight) {
 				current.intent_id ??= crypto.randomUUID();
 				current.in_flight = {

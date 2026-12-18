@@ -1,8 +1,22 @@
 # Runbook Operator — ZatiarasPOS
 
-Prosedur operasi produksi: backup, restore, migrasi, deploy, rollback, dan operasi
-cabang. Jalankan dari working tree bersih. Simpan kredensial Cloudflare di luar repo.
-Backup aktif membaca referensi file env dari inventaris; prosedur lama memakai file env akun sumber.
+[Indeks](README.md) · [Panduan kasir](PANDUAN-KASIR.md) · [Arsitektur](ARSITEKTUR.md)
+
+Gunakan prosedur lintas akun untuk operasi rutin. Pastikan identitas akun, cabang,
+versi aktif, dan lingkungan sebelum bertindak. Jalankan operasi rilis dari revisi
+bersih yang sesuai dengan artefak CI. Simpan kredensial dan inventaris di luar repo.
+
+- **Transaksi tidak muncul** — periksa HP, jurnal koordinator, lalu D1 di §0. Untuk
+  mencocokkan transaksi yang benar-benar terjadi, gunakan §5.
+- **Backup dan pemulihan** — gunakan §1 untuk D1 aktif serta §2.5 untuk batas restore.
+  §2.1–2.3 mencatat latihan dengan perkakas lama. §2.4 khusus peralihan awal.
+- **Perubahan skema dan aplikasi** — gunakan §3 dan §4. Pilih jalur rilis sesuai
+  status shift. Jika pemeriksaan gagal, lihat §6.
+- **Stok dan notifikasi** — lihat §7–8. Untuk pesanan web dan foto, gunakan §11.
+
+Instruksi berikut menjelaskan prosedur. Status aktif harus dibuktikan dari target
+yang sedang diperiksa. Jangan menganggap deploy, migrasi, atau pemeriksaan sudah
+berhasil hanya karena langkahnya ada di sini.
 
 ## 0. Aturan dasar
 
@@ -14,6 +28,14 @@ Backup aktif membaca referensi file env dari inventaris; prosedur lama memakai f
   build dari laptop.
 - Rollback aplikasi tidak mengembalikan schema D1.
 - Simpan backup di luar repository, di media berbeda dari sumber.
+
+### Memilih mode Deploy
+
+[Workflow](../.github/workflows/deploy.yml) masih menampilkan opsi lama di formulir.
+Pilih `target=branch-account-staging` secara eksplisit. Periksa juga semua input
+`branch_production_*` dan pilihan operasi lain. Nama target saja tidak menjamin
+pekerjaan hanya menyentuh staging. Pilih satu mode per run. Gunakan `dry_run=true`
+untuk validasi awal. Verifikasi artefak tidak menggantikan hasil pemeriksaan target.
 
 ### Jalur aktif setelah pemisahan akun
 
@@ -85,6 +107,11 @@ pastikan tidak ada job arsip aktif dan tidak ada operator yang memulai arsip sel
 
 ### Uji penerimaan kasir sebelum promosi
 
+Di APK Kotlin, buka Kasir saat online setelah shift aktif agar perangkat menerima izin
+tunai offline. Izin berlaku hingga 24 jam sejak diterbitkan, dibatasi masa berlaku katalog,
+dan terikat ke akun, shift, serta cabang. Uji pembayaran tunai setelah lebih dari 30 menit
+offline. Periksa struk dan sinkronisasi setelah sambungan pulih.
+
 Gunakan **staging**, akun uji, dan catat SHA/ID artefak, cabang, perangkat, browser, serta
 saldo awal. Jangan membuat transaksi uji di produksi. Untuk perubahan kasir, cocokkan:
 
@@ -104,6 +131,23 @@ saldo awal. Jangan membuat transaksi uji di produksi. Untuk perubahan kasir, coc
    Coba ukuran layar kecil, pembesaran teks, navigasi fokus dan ruang simpan terbatas.
    Kasir harus bisa membedakan status dari teks dan tahu tindakan berikutnya tanpa melihat warna.
 
+### Ketika transaksi belum terlihat
+
+1. **HP asal.** Periksa status lokal, akun, cabang, dan shift. Jika respons terputus,
+   gunakan **Periksa pembayaran** dengan ID semula. Jangan mengirim transaksi baru.
+   Status **Perlu diperiksa** memerlukan pencocokan dengan pemilik.
+2. **Koordinator.** Jika struk resmi sudah ada, periksa **Pengaturan → Kelola usaha →
+   Status dan sinkron kasir → Periksa status**. Bila pembacaan gagal, status belum
+   diketahui. Hitung antrean pada setiap HP secara terpisah.
+3. **D1.** Cocokkan tanggal WITA, nomor, shift, total, dan detail setelah sinkronisasi.
+   Bila antrean tidak bergerak, periksa log `kiosk_projection_deferred` per cabang.
+   `d1_daily_limit` menandai kendala kuota. Untuk `projection_failed`, periksa
+   urutan peristiwa, ledger migrasi, dan kesesuaian konfigurasi cabang.
+4. **Jika masalah berlanjut**, simpan waktu, cabang, ID operasi yang relevan, serta
+   status terakhir tanpa data pelanggan. Proyeksi memproses maksimal tiga peristiwa
+   per putaran dan berhenti pada peristiwa pertama yang belum dikonfirmasi. Jangan
+   melewati entri, memajukan penanda konfirmasi, atau menghapus jurnal secara manual.
+
 ### Kasir di `/pos`
 
 Akun kasir masuk ke `/pos`; pemilik tetap masuk ke Beranda dan membuka `/pos` melalui menu
@@ -113,10 +157,9 @@ Akun kasir masuk ke `/pos`; pemilik tetap masuk ke Beranda dan membuka `/pos` me
 PIN tetap mengikuti kebijakan cabang. Saat D1 sehat, kasir tetap memiliki sesi web biasa
 untuk navigasi dan Laporan sesuai izin; sesi kasir terpisah hanya dipakai untuk shift dan
 penjualan. Login melalui jalur cadangan saat kuota D1 habis tidak memberikan akses web.
-Sebelum rilis yang menghapus `/operasional`, pastikan ketiga cabang sudah memakai `/pos`,
-semua tab lama ditutup setelah pembayaran dipastikan, dan tidak ada transaksi yang menunggu
-konfirmasi di perangkat. Setelah rilis, GET dan POST `/operasional` mengembalikan 404 tanpa
-pengalihan. Jangan mengalihkan penjualan ke penulis D1 lama.
+Pada cabang terkoordinasi, gunakan `/pos`. Rute prototipe `/operasional` sudah
+dihapus. Jika masih ada tab lama, pastikan pembayaran dan antreannya sudah diperiksa
+sebelum menutup tab. Jangan mengalihkan penjualan ke penulis D1 lama.
 
 Perubahan kebijakan stok cabang terkoordinasi harus diterima koordinator dahulu dan
 masuk D1 lewat antrean yang sama dengan penjualan. Jangan mengubah `stock_policy` langsung
@@ -137,14 +180,28 @@ staging. Migrasi permit `0054`–`0055` perlu backup dan preflight skema sebelum
 aplikasi; rollback aplikasi hanya saat shift tertutup dan antrean kosong agar versi lama
 tidak membaca event baru.
 
-### Checkout tunai saat HP offline
+### Checkout tunai dan QRIS saat HP offline atau server terganggu
 
-Masuk saat online. Aplikasi menyiapkan sesi, katalog, dan tampilan kasir tanpa harus
-membuka `/pos` terlebih dahulu. Tunai offline baru tersedia setelah shift terbuka telah
-dikonfirmasi, cache tampilan siap, dan penyimpanan browser dapat ditulis. Sesi dan katalog
-juga belum boleh kedaluwarsa. **Tersimpan di HP, belum masuk laporan** berarti transaksi
-menunggu server; belum ada nomor resmi atau struk yang terkonfirmasi. QRIS dan buka/tutup
-toko tetap memerlukan koneksi.
+Masuk saat online dan pastikan shift terbuka telah dikonfirmasi pada setiap HP.
+Aplikasi menyiapkan sesi, katalog, dan tampilan kasir. Penyimpanan harus dapat
+ditulis, Web Locks harus tersedia, dan sesi serta katalog harus masih berlaku.
+Jika belum siap, sambungkan kembali HP terlebih dahulu.
+
+Mode lokal juga bisa digunakan saat HP masih tersambung tetapi server sementara
+gagal memeriksa sesi (misalnya karena limit, timeout atau layanan tidak tersedia).
+Sesi atau shift yang ditolak server bukan alasan untuk memakai data lama.
+Jika pembayaran sudah dikirim sebelum respons hilang, jangan masukkan ke antrean
+sebagai transaksi baru. Tunggu server bisa dihubungi, lalu pilih **Periksa pembayaran**.
+
+Tunai serta QRIS yang sudah diperiksa kasir dapat dicatat di HP. Untuk QRIS, cocokkan
+merchant dan dana masuk melalui layanan pembayaran sebelum menekan **Sudah Diperiksa**.
+Jika dana belum dapat dipastikan, tunda konfirmasi. **Tersimpan di HP, belum masuk
+laporan** berarti data masih lokal dan belum ada nomor atau struk resmi. Buka dan
+tutup toko memerlukan koneksi.
+
+Periksa tanggal laporan saat melewati tengah malam. Pada kios, waktu resmi ditetapkan
+saat koordinator pertama kali menerima penjualan. Penundaan sebelum diterima dapat
+menggeser tanggal WITA. Penundaan proyeksi sesudah diterima tidak mengubah tanggal itu.
 
 Saat jaringan kembali, aplikasi mengirim antrean dari halaman mana pun dengan akun dan
 cabang yang sama. Jika aplikasi ditutup atau ditangguhkan, buka kembali saat online. Jangan
@@ -158,9 +215,102 @@ bersama pemilik; jangan menagih ulang. Bila penyimpanan HP gagal, pilih **Simpan
 diperiksa** setelah ruang tersedia: ini hanya menyimpan catatan, tidak mengirim pembayaran.
 Untuk pembayaran dari versi lama tanpa revisi keranjang, periksa isi keranjang setelah
 retry: draf dipertahankan karena isinya saja tidak membuktikan pesanan itu sama.
-Antrean di menu pemilik hanya menghitung transaksi yang sudah diterima koordinator, bukan
-antrean HP. Jika D1 belum tersedia, transaksi yang sudah diterima koordinator tetap sah dan
-laporan menunggu sinkronisasi.
+Status sinkronisasi koordinator hanya menghitung peristiwa yang sudah diterima cabang
+dan masih menunggu D1. Status itu tidak mencakup catatan lokal pada HP. Jika D1 belum
+tersedia, transaksi yang sudah diterima koordinator tetap sah dan laporan menyusul.
+
+### Uji pesanan kios sebelum rilis
+
+Gunakan akun dan transaksi uji di lingkungan terisolasi.
+
+1. Putuskan koneksi HP A setelah shift dibuka. Catat satu pembayaran, buka
+   **Kasir → Antrean → Diproses**, lalu tandai selesai. Muat ulang dan buka tab
+   **Selesai** untuk memeriksa statusnya di HP A. HP B belum dapat melihat transaksi itu.
+2. Sambungkan HP A dengan akun dan cabang semula. Saat proyeksi D1 tertunda,
+   periksa daftar pada HP B di cabang yang sama. Pesanan yang sudah selesai
+   tidak boleh memerlukan peracikan ulang. Buka tab **Selesai** di Antrean.
+3. Setelah proyeksi, cocokkan satu nomor, satu struk, satu pengurangan stok dan
+   satu kartu di **Antrean → Selesai**. Periksa akun berbeda pada HP A untuk
+   memastikan transaksi lokal tidak ikut terbaca. Pastikan cabang lain tidak
+   menerima data. Ulangi dengan balasan terputus dan satu transaksi ditolak.
+4. Catat hasil per HP. Periksa **Perlu diperiksa** di Kasir sebelum menutup shift.
+
+### Catat dan salinan struk saat offline
+
+Buka **Catat** saat online dengan akun serta cabang yang akan dipakai. Mode lokal
+hanya menyiapkan akun kasir/pemilik yang sudah diizinkan Catat tanpa PIN sementara.
+Sesi dan salinan berlaku paling lama 30 menit sejak halaman berhasil dibuka online
+atau sampai sesi berakhir, mana yang lebih dahulu. Untuk menyimpan catatan baru
+offline, HP juga harus pernah membaca shift yang sedang buka.
+
+Label **Belum tersinkron** berarti catatan ada di HP dan belum menjadi baris laporan.
+Jangan isi catatan yang sama lagi. Saat online, antrean memakai ID catatan semula,
+akun, cabang, dan shift yang sama. Jika shift sudah tutup atau berubah sebelum server
+menerima catatan, antrean ditandai **Perlu diperiksa**; cocokkan kas bersama pemilik.
+Jangan menghapus data browser sebelum semua catatan selesai diperiksa.
+
+Untuk shift yang dikelola koordinator, Catat tunai yang sudah diterima menghitung
+kas fisik saat tutup shift, meski laporan D1 masih tertinggal. Catat bukan penjualan
+POS. Jika pemeriksaan D1 tidak tersedia dan catatan masih di HP, belum ada
+konfirmasi koordinator. Jangan tutup shift sebelum memeriksa antrean semua HP.
+
+Buka **Riwayat Pesanan** saat online untuk menyiapkan hingga 50 struk terkonfirmasi
+dari halaman pertama tanpa filter. Saat offline, buka Riwayat Pesanan atau tautan
+**Riwayat struk offline** (`/offline/struk`). Hanya salinan struk yang punya snapshot
+transaksi valid yang dapat dilihat atau dicetak ulang. Salinan tidak mencakup penjualan yang belum
+masuk server, dan tidak memperlihatkan edit, penghapusan, atau transaksi yang lebih
+baru sampai Riwayat dimuat ulang saat online. Riwayat keuangan lengkap, edit, hapus,
+dan struk lama tanpa snapshot tetap memerlukan internet.
+Jika halaman berhenti di **Menyiapkan riwayat struk di HP ini**, pilih **Muat ulang
+riwayat struk**. Jangan hapus data browser untuk mencoba memulihkan halaman.
+
+### Baseline Free Tier tanpa query tambahan ke D1
+
+1. Verifikasi akun Cloudflare yang melayani masing-masing cabang dan versi yang
+   benar-benar aktif. Jika dua cabang berbagi satu akun, keduanya berbagi kuota.
+2. Catat `rows read` dan `rows written` dari **D1 Metrics → Row Metrics** untuk
+   seluruh database di akun, per hari UTC. Gunakan tujuh hari lengkap; batas harian
+   kembali ke nol pada 00:00 UTC (08:00 WITA). Gunakan rincian per database untuk
+   atribusi cabang, bukan sebagai batas kuota tersendiri.
+3. Catat penyimpanan Durable Objects dan R2 secara terpisah dalam byte, dari
+   dashboard masing-masing. Untuk permintaan berkala, ambil sampel dari Analytics
+   pada jendela yang sama. Jumlah request bukan biaya D1; isi baris terukur hanya
+   jika tersedia. Jangan ubah interval sebelum terbukti berdampak.
+4. Simpan ringkasan lokal di luar git. Jalankan
+   `node scripts/free-tier-baseline.mjs <metrik.json>`. Nilai yang tidak diketahui
+   dihilangkan, bukan diisi nol. Skrip tidak mengakses jaringan atau database.
+   Gunakan `node --test scripts/free-tier-baseline.test.mjs` untuk fixture sintetis.
+
+Bentuk masukan (angka contoh, bukan metrik produksi):
+
+```json
+{
+	"throughUtc": "2026-12-13",
+	"branchAccounts": { "samarinda": "A", "balikpapan": "B", "berau": "C" },
+	"accounts": [
+		{
+			"label": "A",
+			"days": [
+				{ "utcDate": "2026-12-12", "doStoredBytes": 42000, "r2StoredBytes": 160000 },
+				{
+					"utcDate": "2026-12-13",
+					"d1RowsRead": 1900,
+					"d1RowsWritten": 400,
+					"doStoredBytes": 44000,
+					"r2StoredBytes": 175000
+				}
+			],
+			"periodicRequests": [{ "endpoint": "/api/antrean", "requests": 15 }]
+		}
+	]
+}
+```
+
+Untuk tanggal yang sama, gabungkan seluruh metrik dalam satu baris `days`.
+Jika data belum lengkap, puncak yang ditampilkan hanya puncak **yang teramati**.
+Panduan resmi: [D1](https://developers.cloudflare.com/d1/platform/pricing/),
+[Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/),
+dan [R2](https://developers.cloudflare.com/r2/pricing/).
 
 ### Beranda dan Laporan saat offline
 
@@ -171,7 +321,7 @@ maksimal 30 menit untuk kasir dan 24 jam untuk pemilik, tanpa melebihi masa berl
 Halaman yang dikunci PIN tidak menyimpan salinan untuk kasir, walaupun sudah dibuka sementara.
 Jika salinan tidak tersedia, halaman menjelaskannya tanpa menampilkan saldo nol.
 
-Tunai yang masih antre di HP ini ditampilkan terpisah. Beranda hanya menghitung shift yang
+Tunai dan QRIS yang masih antre di HP ini ditampilkan terpisah. Beranda hanya menghitung shift yang
 terakhir dikonfirmasi terbuka dan tanggal salinannya; Laporan memakai periode salinan.
 Perkiraan gabungan hanya tersedia bila semua transaksi yang dihitung dibuat setelah salinan
 diambil dan belum pernah dicoba kirim. Transaksi yang perlu diperiksa tidak menambah
@@ -213,7 +363,7 @@ tanpa `--active-inventory`.
 
 ## 2. Restore
 
-### 2.1 Baseline tepercaya dari DB live
+### 2.1 Baseline sumber lama untuk latihan
 
 Perintah baseline/restore di bagian ini masih mengacu ke inventaris legacy. Jangan
 menggunakannya pada tiga D1 aktif sebelum alur pemulihan lintas akun diuji.
@@ -237,21 +387,24 @@ pnpm d1:restore:drill --file "<output-dir>\<run-id>\db_samarinda_group.sql" --sh
 Ulangi untuk `db_balikpapan_group.sql` dan `db_berau_group.sql`. Tambahkan `--d1` untuk
 menguji di workerd disposable. Backup lama memerlukan `--expect-migration <nama.sql>`.
 
-### 2.3 Drill ke database sementara
+### 2.3 Latihan pemulihan sementara
 
-1. Buat DB `zatiaraspos-drill-<cabang>` (`wrangler d1 create`) dan config Wrangler
-   terpisah di luar repo.
-2. `wrangler d1 execute <scratch> --remote --config <config> --file <backup.sql>`.
-3. Verifikasi (hanya menerima nama `zatiaraspos-drill-*`):
-   ```powershell
-   node scripts/d1-live-baseline.mjs --shard <BINDING> --backup-manifest <manifest> --verify-target <scratch> --target-config <config> --expect-baseline <baseline.json> --expect-baseline-sha256 <hash> --env-file .env
-   ```
-4. Hapus DB sementara: `wrangler d1 delete <scratch> -y`.
+Untuk staging lintas akun, gunakan mode `branch_restore=true` dari workflow Deploy
+dengan artefak yang sesuai. Verifikasi tujuan sementara, identitas ketiga akun,
+nama dan ID database, serta pemisahan dari jalur kasir. Periksa hasil perbandingan
+struktur dan isi tabel, bukti pembersihan, dan status setiap target.
 
-Durasi terakhir: 15–23 detik per shard. Target pemulihan: RTO ≤ 1 jam; RPO = data
-sejak backup terakhir.
+Latihan lama dengan `scripts/d1-live-baseline.mjs` menggunakan target berawalan
+`zatiaraspos-drill-` dan konfigurasi khusus. Jangan memakai jalur ini untuk memulihkan
+D1 produksi lintas akun. Waktu latihan lama 15–23 detik per shard hanya berlaku
+pada pengujian tersebut. Target pemulihan satu jam belum membuktikan waktu pemulihan
+produksi. Cakupan SQL berhenti pada snapshot yang berhasil diverifikasi.
 
-### 2.4 Persiapan cutover tiga cabang dalam satu jendela
+### 2.4 Peralihan awal tiga cabang dalam satu jendela
+
+> **Khusus peralihan awal.** Bagian ini merekam urutan dari sistem lama menuju tiga
+> akun. Untuk pembaruan cabang yang sudah melayani transaksi, langsung ke §4.
+> Jangan mengulang persiapan target kosong, aktivasi, atau pembukaan jalur lama.
 
 Pengujian boleh bertahap, tetapi produksi tidak memakai pilot. Samarinda, Balikpapan, dan Berau
 beralih dalam satu jendela dan dibuka bersama setelah seluruh pemeriksaan lulus. D1 tujuan tidak
@@ -422,12 +575,72 @@ Apply yang tersedia hanya untuk Workerd lokal dengan skema mutakhir dan `--expec
 yang disetujui. `--remote --apply` ditolak; kompatibilitas CLI dengan `0051` tidak berarti
 jalur restore produksi sudah disertifikasi.
 
-## 3. Migrasi schema
+## 3. Migrasi skema
 
-Migrasi tidak pernah ikut deploy. Sumber rilis topologi tiga akun adalah
-`main`; produksi aktif sudah mencatat `0051`–`0055` di ketiga
-D1. Jangan jalankan migrasi dari checkout yang tidak memuat riwayat tersebut. Ledger
-`d1_migrations` tetap menjadi sumber versi tiap target:
+Periksa migrasi setiap D1 aktif melalui `d1_migrations` dan cocokkan seluruh urutan
+dengan [jurnal](../drizzle/meta/_journal.json) serta [manifest](../drizzle/meta/manifest.json)
+dari revisi yang akan dirilis. Jangan mengasumsikan nomor terakhir ketiga target sama.
+Pisahkan penerapan migrasi produksi dari deploy aplikasi.
+
+- `0048`–`0050` mengatur peralihan shift dan pembatasan penulis persediaan.
+- `0051`–`0055` mencakup baris restore, indeks, proyeksi kebijakan stok dan rekonsiliasi.
+- [0056](../drizzle/0056_pos_impor_supabase.sql) melacak asal transaksi impor lama
+  dan menjaga aturan mutasi. Keberadaan tabel tidak membuktikan impor sudah dijalankan.
+- [0057](../drizzle/0057_kiosk_catalog_projection.sql) mengizinkan proyeksi katalog
+  dari koordinator, termasuk penonaktifan produk. Penghapusan fisik tetap diblokir.
+- [0058](../drizzle/0058_kiosk_product_photo.sql) mempertahankan aturan 0057 dan
+  membuka pengecualian khusus untuk foto produk (§11).
+- [0059](../drizzle/0059_antrean_laporan_indexes.sql) menambah indeks pesanan POS
+  selesai dan transaksi manual per tanggal WITA. Riwayat transaksi tetap utuh.
+
+### Pemeriksaan sebelum 0057 dan 0058
+
+Baca riwayat lengkap dan definisi trigger pada setiap target. Nomor 0057 pernah
+dipakai oleh dua berkas berbeda. Cocokkan **nama lengkap** dan urutannya.
+
+```sql
+SELECT id, name FROM d1_migrations ORDER BY id;
+SELECT name, sql FROM sqlite_master
+WHERE type = 'trigger'
+  AND name IN ('kiosk_inventory_produk_insert', 'kiosk_inventory_produk_update');
+```
+
+Jika seluruh riwayat cocok dengan awal jurnal dan trigger sesuai dengan revisi itu,
+gunakan urutan berikut dalam prosedur verifikasi di bawah.
+
+| Migrasi terakhir                    | Langkah untuk pasangan ini                                  |
+| ----------------------------------- | ----------------------------------------------------------- |
+| `0056_pos_impor_supabase.sql`       | Terapkan 0057 katalog, verifikasi hasilnya, lalu 0058 foto. |
+| `0057_kiosk_catalog_projection.sql` | Terapkan hanya 0058 foto.                                   |
+| `0058_kiosk_product_photo.sql`      | Verifikasi kedua trigger. Jangan mengulang migrasi.         |
+
+**Hentikan migrasi** jika riwayat memuat versi lama `0057_kiosk_product_photo.sql`,
+ada entri yang berbeda, atau definisi trigger tidak cocok. Simpan hasil pemeriksaan,
+verifikasi backup, dan uji rekonsiliasi pada salinan terisolasi sebelum melanjutkan.
+Jangan mengganti nama entri riwayat, memalsukan checksum, atau melompati 0057 katalog.
+Validasi lokal berkas migrasi tidak membaca riwayat D1 target.
+
+### Pemeriksaan indeks 0059
+
+Sesudah memastikan 0057 katalog dan 0058 foto sesuai, periksa apakah
+`0059_antrean_laporan_indexes.sql` sudah tercatat pada target. Jika sudah,
+verifikasi kedua indeks tanpa mengulang migrasi. Jika belum, ikuti prosedur
+di bawah. Uji dahulu pada salinan dengan volume yang mewakili cabang.
+Pembuatan indeks membaca riwayat dan membutuhkan ruang serta kuota tulis.
+Pantau juga biaya tulis saat pesanan selesai atau transaksi manual berubah.
+
+```sql
+SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'buku_kas'
+  AND name IN ('idx_buku_kas_pos_done_recent', 'idx_buku_kas_manual_wita');
+```
+
+Cocokkan kedua definisi dengan 0059. Di staging, bandingkan jumlah Masuk,
+Diproses, Selesai tujuh hari WITA dan omzet di batas tengah malam WITA sebelum
+dan sesudah migrasi. Uji checkout dari satu perangkat dan lihat perubahan
+angka Antrean di perangkat kedua tanpa memuat ulang. Jika aplikasi perlu
+dikembalikan ke versi sebelumnya, kedua indeks dapat tetap terpasang.
+
+### Prosedur verifikasi
 
 1. Backup dan verifikasi (§1).
 2. Tinjau isi SQL migrasi baru. Pastikan aditif atau punya rencana rollback.
@@ -436,13 +649,16 @@ D1. Jangan jalankan migrasi dari checkout yang tidak memuat riwayat tersebut. Le
    node scripts/migrate-production.mjs
    ```
    Tanpa `--apply` skrip hanya memvalidasi. `pnpm d1:migrate` menerapkan ke D1 lokal.
-4. Terapkan hanya migrasi yang sudah ditinjau dan belum tercatat ke tiga D1 aktif, dengan
-   inventaris aktif per akun, satu D1 sekali jalan. Catat SQL dan nama migrasi dalam batch
-   D1 yang sama, readback tiap target, dan berhenti pada kegagalan pertama. `pnpm
-d1:migrate:live` bawaan mengacu ke konfigurasi legacy, bukan runner tiga akun.
+4. Untuk setiap D1 yang dituju, cocokkan inventaris aktif, shift tertutup, antrean HP
+   dan koordinator kosong, serta urutan migrasi sebelumnya. Terapkan hanya migrasi
+   tertunda yang disetujui dengan jalur sesuai target. SQL dan pencatatan migrasi harus
+   berada dalam batch yang sama. Periksa hasil sebelum melanjutkan ke target berikutnya.
+   Perintah `pnpm d1:migrate:live` dan `pnpm d1:migrate:staging` sudah dinonaktifkan.
 5. Verifikasi tabel/kolom baru dengan `SELECT`/`PRAGMA table_info` per shard, dan pastikan
    `SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1` menunjuk migrasi terbaru.
-6. Baru deploy aplikasi yang membutuhkan schema itu.
+6. Setelah 0058, cocokkan trigger insert dengan 0057 dan trigger update dengan 0058. Di staging, uji penonaktifan melalui katalog, pembaruan foto satu cabang,
+   dan penolakan perubahan harga bersamaan dengan foto tanpa izin proyeksi.
+7. Deploy aplikasi yang membutuhkan skema tersebut setelah verifikasi berhasil.
 
 Jangan terapkan `wrangler d1 execute --file` yang tidak mencatat `d1_migrations` di batch
 sama. Untuk rollback D1 aktif, ikuti prosedur khusus migrasi yang sudah diuji; jangan
@@ -462,7 +678,7 @@ Ulangi untuk `db_balikpapan_group.sql` (`DB_BALIKPAPAN_GROUP`) dan `db_berau_gro
 (`DB_BERAU_GROUP`). Perintah memeriksa setiap cabang pada shard itu: detail transaksi tanpa header
 buku kas, mutasi bahan tanpa bahan induk, dan stok negatif.
 
-- Exit 0: semua cabang bersih, migrasi boleh dilanjutkan untuk shard itu.
+- Exit 0 berarti pemeriksaan data ini bersih. Prasyarat rilis lain tetap berlaku.
 - Exit 1: ada temuan. Hentikan. Perbaiki manual; dilarang dedup atau hapus otomatis.
 - Exit 2: pemeriksaan tidak dapat dijalankan (argumen, file, atau skema dump). Bukan tanda bersih.
 - Daftar temuan dibatasi 100 baris per jenis; bila terpotong, hasilnya diberi catatan.
@@ -475,14 +691,13 @@ menggagalkan seluruh migrasi: di D1 satu file dibatalkan utuh (tabel lama, indek
 `d1_migrations` tidak berubah), dan migrasi aman diulang. Pengaman hitung-baris menolak membuang
 tabel lama bila salinan tidak lengkap.
 
-Urutan wajib:
+Jika target belum mencatat 0045, ikuti urutan berikut.
 
-1. **Staging dengan salinan produksi.** Backup (§1), muat tiap file ke D1 staging (§4a langkah 2,
-   pilihan A), lalu `pnpm d1:migrate:staging`. Latihan ini sekaligus menjadi preflight pada data asli.
-2. **Produksi.** Backup terverifikasi, `pnpm d1:health` bersih untuk ketiga shard (§3.1), lalu
-   `pnpm d1:migrate:live`. Berhenti pada kegagalan pertama; shard yang belum termigrasi tetap
-   berfungsi karena aplikasi berjalan dengan skema lama maupun baru.
-3. **Verifikasi per shard** (hitung baris harus sama dengan sebelum migrasi):
+1. Uji di lingkungan terisolasi dengan data yang diizinkan. Bandingkan jumlah baris
+   dan hasil pemeriksaan foreign key sebelum dan sesudah migrasi.
+2. Verifikasi backup, hasil pemeriksaan §3.1, dan identitas target. Gunakan jalur
+   migrasi yang sesuai dengan §3. Hentikan proses pada kegagalan pertama.
+3. Verifikasi tiap shard. Jumlah baris harus sama dengan sebelum migrasi.
    ```sql
    SELECT COUNT(*) FROM transaksi_kasir;
    SELECT "table", "from", "to", on_delete FROM pragma_foreign_key_list('transaksi_kasir');
@@ -494,9 +709,10 @@ Bila gagal dengan `FOREIGN KEY constraint failed`, ada detail yatim atau lintas 
 `pnpm d1:health` menampilkan barisnya. Jangan dedup atau hapus otomatis. Koreksi yang bersifat
 menambah (memulihkan header yang hilang) atau keputusan pemilik, lalu ulangi migrasi.
 
-**Rollback:** `scripts/rollback-0045-transaksi-kasir-fk.sql` melepas FK tanpa membuang baris
-(dijalankan per shard dengan `wrangler d1 execute --file`, lihat komentar di file). Pakai ini lebih
-dulu daripada restore backup, yang membuang transaksi masuk sesudah backup.
+**Rollback.** `scripts/rollback-0045-transaksi-kasir-fk.sql` melepas FK dengan
+membangun ulang tabel. Uji lebih dahulu pada salinan skema target, termasuk seluruh
+trigger dari migrasi sesudahnya. Bekukan penulisan dan verifikasi backup serta
+paritas data sebelum memutuskan rollback atau migrasi lanjutan.
 
 ### 3.3 Migrasi 0046: FK `bahan_mutasi` → `bahan` (Fase 2)
 
@@ -557,17 +773,20 @@ ON ringkasan_penjualan_harian(cabang_id, tanggal_penjualan);
    `dry_run=true` sebelum menerapkan.
 2. Untuk deploy staging tiga akun, jangan aktifkan opsi produksi. Jalankan smoke
    di staging (§5).
-3. Untuk update produksi biasa, pilih `branch_production_candidate=refresh`.
-   Validasi identitas tiga D1 aktif dan status shift/antrean; hentikan rollout pada
-   kegagalan. Opsi cutover dan target legacy bukan jalur update aplikasi rutin.
+3. Untuk pembaruan produksi biasa, pilih `branch_production_candidate=refresh`.
+   Verifikasi identitas ketiga D1, shift tertutup, dan antrean kosong di koordinator
+   serta seluruh perangkat. Hentikan rilis bila bukti tidak lengkap. Saat shift
+   aktif gunakan hanya jalur kompatibel dengan bukti staging menurut
+   [ADR 0008](adr/0008-rilis-saat-shift-aktif.md).
 4. Setelah refresh backend, jalankan `branch_production_pages_paused=refresh` dengan
    artefak **yang sama** untuk menyinkronkan aset Pages dalam mode buka. Backend baru
    bisa merujuk pada JS/CSS yang tidak ada di Pages lama meski `/login` HTTP 200. Mode
    refresh menolak artefak yang kehilangan aset rujukan backend dan membaca kembali
    hash aset publik sesudah deploy. Gunakan waktu sepi untuk pasangan deploy ini.
 5. Catat versi backend/Pages sebelum dan sesudah rilis. Uji login browser dan pastikan
-   `/pos` termuat tanpa aset hilang atau error JavaScript di tiga cabang. Pastikan GET
-   dan POST `/operasional` mengembalikan 404 tanpa pengalihan.
+   `/pos` termuat tanpa aset hilang atau error JavaScript di tiga cabang. Pastikan
+   aplikasi tidak lagi mengarahkan pengguna ke `/operasional`. Gateway dapat menolak
+   permintaan tanpa sesi sebelum router memeriksa keberadaan halaman.
 
 ### Rilis produksi satu cabang (tanpa menyentuh Balikpapan)
 
@@ -576,8 +795,12 @@ Untuk merilis satu backend (`samarinda` atau `berau`) saat Balikpapan tetap bero
 1. Publikasikan aset dual-versi pada Pages dengan `branch_production_candidate=single-pages:<CI baseline>`
    (dry-run dulu, lalu live). Langkah ini mempertahankan gateway/shell dan aset baseline sambil
    menggabungkan aset immutable kandidat; seluruh versi Worker diverifikasi tetap sebelum dan sesudah.
-2. Terapkan migrasi skema tertunda pada satu D1 target (`scripts/apply-branch-d1-migration.mjs`)
-   dalam satu batch atomik setelah backup terverifikasi dan shift cabang target tertutup.
+2. Jika skema tertinggal, periksa [skrip migrasi satu cabang](../scripts/apply-branch-d1-migration.mjs).
+   Skrip ini hanya menerima Samarinda atau Berau. Tetapkan `--branch`, `--active-inventory`
+   dan `--migration` secara eksplisit. Tanpa `--apply`, skrip membaca status target
+   untuk verifikasi. Nilai bawaan migrasi menunjuk 0056. Jangan mengandalkannya untuk
+   versi sesudahnya. Uji dan verifikasi backup, tutup shift dan periksa seluruh antrean.
+   Terapkan satu file sesuai urutan dan baca kembali ledger sebelum melanjutkan.
 3. Deploy satu Worker target dengan `branch_production_candidate=single:samarinda` atau `single:berau`.
    Langkah deploy hanya menerima token cabang target, memverifikasi seluruh aset immutable kandidat
    sudah aktif di Pages, dan memverifikasi versi Worker non-target serta deployment Pages tidak berubah.
@@ -608,6 +831,9 @@ redirect; bila cutover URL perlu dibatalkan, rilis revert lewat CI untuk memulih
 Worker sebelumnya tanpa mengubah data cabang.
 
 ## 5. Smoke per cabang
+
+Gunakan data sintetis di **staging** untuk skenario yang mengubah data. Untuk
+produksi gunakan pemeriksaan baca-saja pada transaksi nyata di bagian berikut.
 
 Untuk cabang yang dikelola kios, uji **Buka/Tutup Sesi** dari dashboard pemilik.
 Status dan tindakan harus dikonfirmasi oleh koordinator, walaupun laporan D1 masih
@@ -652,8 +878,8 @@ Konfigurasi lama tetap memakai print-intent sampai pilihan aplikasi diubah.
 1. Cetak contoh dari aplikasi. Pastikan logo, nama/alamat panjang, topping,
    catatan, total Rp39.000, uang Rp50.000, dan kembalian Rp11.000 terbaca utuh.
    Blok **NOMOR PESANAN** menampilkan nomor resmi dalam angka besar, misalnya
-   **007**. Nomor di atas 999 tetap utuh; transaksi offline yang belum mendapat
-   nomor resmi menampilkan **Menunggu sinkronisasi**.
+   **007**. Nomor di atas 999 tetap utuh. Pada kios, pembayaran yang baru tersimpan
+   di HP belum memiliki nomor resmi dan tombol cetak struk resmi belum tersedia.
 2. Cetak transaksi tunai, non-tunai, dan cetak ulang. Nilai dan identitas toko
    pada cetak ulang tetap mengikuti snapshot transaksi.
 3. Uji metode yang benar-benar dipakai cabang: Bluetooth BLE, USB, helper
@@ -673,15 +899,13 @@ tetap memerlukan cetak fisik pada model printer cabang.
 Rujukan protokol: [server RawBT resmi](https://github.com/402d/rawbt_ws_server/blob/master/src/server.php)
 dan [RawbtPrintConnector](https://github.com/mike42/escpos-php/blob/development/src/Mike42/Escpos/PrintConnectors/RawbtPrintConnector.php).
 
-### Pembayaran tunai lambat atau terputus
+### Pembayaran lambat atau respons terputus
 
-Tekan **Selesai** sekali. Selama tombol menampilkan **Memproses…**, jangan tutup
-halaman atau membuat transaksi pengganti; pesan tunggu muncul bila proses melewati
-8 detik. Jika respons terputus dan aplikasi menyatakan transaksi tersimpan di
-perangkat, biarkan antrean tersinkron dan periksa riwayat cabang sebelum mengulang.
-Jangan logout atau menghapus data situs/IndexedDB untuk memperbaiki koneksi: antrean
-offline dapat hilang. Apabila status masih tidak jelas, cocokkan dengan pemilik sebelum
-membuat transaksi baru.
+Tekan konfirmasi sekali. Selama aplikasi memproses pembayaran, pertahankan halaman
+dan tunggu hasil. Jika respons terputus, gunakan **Periksa pembayaran** dengan ID
+dan isi semula. Jika aplikasi mengonfirmasi penyimpanan lokal, ikuti §0. Jangan
+logout, menghapus data browser, atau membuat transaksi pengganti untuk mengatasi
+koneksi. Cocokkan uang tunai atau bukti QRIS dengan riwayat bersama pemilik.
 
 ### Arsip berdasarkan periode
 
@@ -775,45 +999,43 @@ duplikat; event realtime lintas cabang.
 
 ## 7. Monitoring stok per cabang
 
+- Diubah pemilik di `/pengaturan/pemilik/stok`. Tersedia untuk semua cabang; gate pilot
+  `stock_feature_rollout` sudah dihapus (migrasi 0047).
+- Sebelum menonaktifkan, pastikan antrean offline semua perangkat cabang kosong.
+  Pada kios, koordinator menerima perubahan lalu memproyeksikannya ke D1. Jika ada
+  penjualan lokal yang ditolak, ikuti status pemeriksaan di HP. Respons 428 terkait
+  peninjauan kebijakan stok berlaku pada replay langsung yang memenuhi kondisi konflik.
+- Mengaktifkan ulang wajib rekonsiliasi fisik di halaman yang sama sampai finalisasi.
+- Jangan rollback ke versi aplikasi yang belum mengenal kebijakan stok selama ada cabang
+  `ignored`.
+
+## 8. Antrean pada backend lintas akun
+
+- Pastikan skema event Antrean tersedia dan uji dengan dua sesi pada cabang yang
+  sama. Di staging, periksa kartu **Diproses** setelah transaksi masuk D1. Periksa
+  juga pemuatan ulang ketika browser kembali aktif atau jaringan tersambung.
+- WebSocket memberi sinyal untuk memuat ulang data. Feed menggunakan cursor dan
+  registry perangkat di D1 cabang. Suara memerlukan izin dan kondisi browser yang
+  mendukung. Pembayaran harus diperiksa terpisah.
+- Pada `BRANCH_ACCOUNT_MODE=backend`, [konfigurasi notifikasi](../src/lib/server/orderNotifications/webPush.ts)
+  mengembalikan `push_configured: false`. Pemasangan VAPID saja tidak mengaktifkan
+  Web Push. Jangan menjanjikan notifikasi saat aplikasi tertutup. Alur pengiriman
+  terdahulu dicatat di [ADR 0004](adr/0004-antrean-notifications.md).
+- Arsip menolak periode yang masih memuat pesanan Masuk atau Diproses.
+
+## 8a. Pemantauan dan pemeliharaan
+
+Alarm kasir memproses proyeksi. [Alarm pemeliharaan](../src/lib/server/branchMaintenanceAlarm.ts)
+terpisah memanggil pemroses audit per jam dan menilai retensi harian dengan batas
+03.00 UTC. Mode backend melewati pengiriman push dan pemeriksaan alert HP pemilik
+dari cron lama. Gunakan status koordinator, log, serta data monitoring yang tersedia
+sesuai izin. Ketiadaan notifikasi tidak membuktikan layanan sehat.
+
 Pembersihan `request_metrics` tetap menghapus metrik cabang yang lebih tua dari 90 hari,
 FIFO menurut `rowid`, maksimal 5.000 per giliran. Pemilihan tetap memakai indeks waktu
 per cabang; langkah `DELETE` mengambil `rowid` terpilih langsung agar tidak memindai
 indeks cabang untuk kedua kalinya. Ini tidak mengubah pembacaan monitor/alert atau
 menambah indeks. Seleksi tetap menafsirkan offset waktu dengan `julianday`.
-
-- Diubah pemilik di `/pengaturan/pemilik/stok`. Tersedia untuk semua cabang; gate pilot
-  `stock_feature_rollout` sudah dihapus (migrasi 0047).
-- Sebelum menonaktifkan, pastikan antrean offline semua perangkat cabang kosong. Sisa
-  antrean akan dikarantina (428) dan perlu persetujuan pemilik.
-- Mengaktifkan ulang wajib rekonsiliasi fisik di halaman yang sama sampai finalisasi.
-- Jangan rollback ke versi aplikasi yang belum mengenal kebijakan stok selama ada cabang
-  `ignored`.
-
-## 8. Antrean dan notifikasi push
-
-- Prasyarat: migrasi `0037_antrean_notifications.sql` di tiga shard; secret
-  `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, dan variabel `VAPID_SUBJECT` di GitHub
-  Environment `production` (workflow Deploy menyalinnya ke Pages dan Worker realtime);
-  cron `* * * * *` aktif di Worker realtime.
-- Cek config: `pnpm deploy:check -- --require-antrean-push`.
-- Aktivasi perangkat: login kasir/pemilik, (iOS: pasang PWA di Home Screen), buka
-  Pengaturan → Antrean, tekan **Tes suara**, pastikan service worker **Siap**, lalu
-  **Aktifkan notifikasi perangkat**.
-- Arsip menolak cutoff yang masih memuat pesanan Masuk atau Diproses.
-- Menghentikan push: nonaktifkan config di kedua runtime lewat rilis; jangan menghapus
-  tabel notifikasi atau ledger. Push yang sudah terkirim tidak bisa ditarik.
-
-## 8a. Alert operasional ke HP pemilik
-
-- Cron Worker realtime tiap menit memeriksa `request_metrics` 5 menit terakhir per cabang.
-  Alert terpicu bila ada minimal 5 respons 5xx, atau p95 latensi di atas 3 detik dengan minimal
-  20 request. Satu cabang paling banyak satu alert tiap 30 menit.
-- Penerima: perangkat akun **pemilik** cabang itu yang notifikasi pushnya aktif (prasyarat sama
-  dengan §8). Perangkat kasir tidak menerima alert.
-- Isi alert: cabang, jumlah error dan/atau p95. Klik membuka aplikasi. Detail ada di halaman
-  monitoring (khusus admin) atau tabel `error_events`/`request_metrics`.
-- Saat alert masuk: cek apakah kasir masih bisa checkout; bila tidak, ikuti §6 (stop/rollback) dan
-  hubungi pengembang. Alert tidak menghentikan atau mengubah transaksi apa pun.
 
 ## 8b. Pembaruan aplikasi PWA setelah deploy
 
@@ -835,58 +1057,82 @@ menambah indeks. Seleksi tetap menafsirkan offset waktu dengan `julianday`.
   Suite browser memakai worker fixture di loopback untuk menguji siklus dua tab,
   aktivasi tanpa controller, reload nyata, dan pemulihan timeout; bukan smoke produksi.
 
-## 9. Wipe riwayat transaksi uji (satu cabang)
+## 9. Pembersihan data uji
 
-Destruktif; rollback satu-satunya adalah restore dari backup. Perintah berikut hanya
-untuk konfigurasi lama; jangan jalankan pada D1 aktif lintas akun.
-
-```powershell
-rtk pnpm d1:backup -- --legacy-source --output-dir "<ABSOLUTE_PATH_OUTSIDE_WORKSPACE>" --env-file .env
-pnpm d1:backup -- --verify-manifest <output-dir>\<run-id>\manifest.sha256.json
-pnpm d1:wipe-history --branch <cabang> --backup-manifest <manifest> --expect-baseline <baseline.json> --expect-baseline-sha256 <hash> --dry-run
-# Sesudah persetujuan pemilik:
-pnpm d1:wipe-history --branch <cabang> --backup-manifest <manifest> --expect-baseline <baseline.json> --expect-baseline-sha256 <hash> --live --apply --confirm <cabang>
-```
-
-- Default lokal; `--live` untuk remote. `--apply` wajib disertai `--confirm` dengan nama
-  cabang yang sama.
-- Tabel yang dihapus: lihat `WIPE_TABLES` di `scripts/wipe-branch-history.mjs`. Katalog,
-  pengaturan, kebijakan stok, log audit, dan riwayat rekonsiliasi stok dipertahankan.
-- Skrip membaca ulang jumlah baris tiap tabel sesudah apply; sisa baris berarti wipe
-  sebagian dan harus dipulihkan dari backup.
-- Sesudahnya: hitung fisik stok dan finalisasi rekonsiliasi bila monitoring stok aktif,
-  periksa katalog/pengaturan, dan lakukan satu smoke checkout.
+`scripts/wipe-branch-history.mjs` mengacu pada alur lama. Operasi remote lama
+dinonaktifkan. Jangan menjalankan wipe terhadap D1 cabang aktif. Untuk pengujian,
+gunakan fixture lokal atau lingkungan uji terisolasi dengan tujuan terverifikasi.
+Simpan bukti data sebelum dan sesudah latihan serta periksa stok dan rekonsiliasi.
+Lihat `pnpm test:d1-wipe` untuk pengujian skrip tanpa operasi wipe produksi.
 
 ## 10. Rotasi kredensial
 
-`pnpm security:rotate-production -- --live --output-dir <ABSOLUTE_PATH_OUTSIDE_WORKSPACE> --env-file .env`
-membuat password baru untuk akun kasir dan pemilik di semua cabang dan menulis file serah
-terima di luar repo. Verifikasi file itu dengan `--live --verify-handoff <file>`. Untuk kunci harga POS,
-isi `POS_PRICE_SIGNING_KEY_PREVIOUS`/`_PREVIOUS_ID` dengan kunci lama agar antrean offline
-yang masih membawa token lama tetap terverifikasi, lalu hapus setelah antrean kosong.
+`scripts/rotate-production-credentials.mjs` memakai `wrangler.pages.jsonc` lama.
+Jangan menggunakannya untuk mengganti akun di tiga backend aktif. Gunakan pengaturan
+keamanan cabang yang sesuai. Verifikasi hasil login, sesi perangkat lain, dan akses
+kasir setelah perubahan. Jangan menyimpan atau membagikan rahasia di repo dan log.
 
-## Pesanan web (zatiarasjuice) di tab Masuk
+Untuk rotasi kunci harga, data lama yang masih bertanda tangan harus tetap bisa
+diverifikasi selama katalog atau antrean relevan masih berlaku. Tinjau
+`POS_PRICE_SIGNING_KEY_PREVIOUS` dan `POS_PRICE_SIGNING_KEY_PREVIOUS_ID` pada
+backend terkait. Periksa antrean HP dan proyeksi serta masa berlaku katalog sebelum
+menonaktifkan verifikasi kunci lama.
+
+## 11. Pesanan web (zatiarasjuice) di tab Masuk
 
 Pesanan dari situs pesan menunggu di tab Masuk sebagai "menunggu cek QRIS". Belum menjadi penjualan.
 Kasir mencocokkan nominal (harga menu + kode unik) dengan notifikasi QRIS, lalu menekan Terima
-(checkout QRIS biasa, kartu pindah ke Diproses) atau Tolak.
+(kartu pindah ke Diproses) atau Tolak. Pada cabang kios terkoordinasi, Terima memerlukan shift
+kios aktif dan katalog kios valid. Koordinator memakai harga dan stoknya sendiri, mencatat satu
+penjualan per kode web, lalu menyinkronkannya ke D1. Nomor antrean dari koordinator langsung
+sejalan dengan pelacakan web; kartu POS bisa tertunda hingga proyeksi D1 selesai.
 
-- Secret Cloudflare Pages POS: `WEB_ORDERS_URL` (alamat HTTPS situs pesan) dan `WEB_ORDERS_TOKEN`
-  (minimal 24 karakter, nilainya sama dengan `POS_API_TOKEN` di situs pesan). Tanpa keduanya fitur mati
-  dan Antrean kasir tidak berubah.
+- Konfigurasi backend POS cabang memakai `WEB_ORDERS_URL` (alamat HTTPS situs pesan) dan `WEB_ORDERS_TOKEN`
+  (minimal 24 karakter, nilainya sama dengan `POS_API_TOKEN` di situs pesan). Polling pesanan hanya
+  aktif bila keduanya valid.
 - Pemetaan cabang: samarinda = juanda, berau = merah-delima, balikpapan = kutilang.
-- Nama menu di web harus sama dengan nama produk aktif di POS (huruf besar/kecil diabaikan). Nama yang
-  tidak cocok atau ganda membuat Terima ditolak dengan pesan jelas.
-- Harga web harus sama dengan harga POS; beda = Terima ditolak (Tolak lalu kembalikan uang manual).
+- Jika item memuat `posProductId`, periksa ID produk di cabang yang dituju. ID yang
+  tidak ditemukan tidak diganti otomatis dengan produk bernama sama. Hanya item lama
+  tanpa ID yang dicocokkan berdasarkan nama setelah penyeragaman spasi dan huruf.
+  Nama yang tidak cocok atau ganda pada jalur ini membuat Terima ditolak.
+- Jika harga web dan POS berbeda, penerimaan ditolak. Cocokkan riwayat dan bukti dana
+  dengan pemilik sebelum mengambil keputusan. Penolakan tidak mengembalikan dana otomatis.
 - Omzet tercatat sebesar harga menu. Kode unik (Rp1-99) tidak masuk POS.
-- Tes: `pnpm test:web-orders`.
+- Tes: `pnpm test:web-orders` dan `pnpm test:shift-workerd`. Jalur QRIS manual untuk uji
+  integrasi ini bukan pengganti verifikasi pembayaran server untuk checkout publik.
 
-### Menu hidup untuk situs pesan
+### Foto produk pada cabang kios terkoordinasi
 
-`GET /api/public/menu?outlet=<id outlet>` (Bearer `WEB_ORDERS_TOKEN`) mengembalikan nama, harga, harga jumbo,
-dan ketersediaan produk aktif per cabang. Saat pengelolaan stok cabang aktif, produk dengan stok dilacak
-dan stok 0 dianggap tidak tersedia. Saat pengelolaan stok dimatikan, stok 0 tidak menutup menu.
+Pastikan 0057 katalog dan 0058 foto sudah terpasang sesuai §3. Dengan 0058,
+pembaruan langsung tanpa izin proyeksi hanya boleh mengubah `produk.gambar`.
+Gunakan `NULL`, string kosong, atau URL proxy milik cabang produk, misalnya
+`/api/upload?key=produk%2Fberau%2Fa00f-10.webp` untuk Berau. Kolom lain, termasuk
+`updated_at`, harga, stok, dan status aktif, harus tetap sama. Penonaktifan produk
+tetap melalui perintah katalog koordinator.
+
+Untuk memasang foto katalog, verifikasi binding D1 per cabang dan bucket R2 tujuan. Gunakan daftar
+ID produk yang sudah direview, unggah objek dengan key baru, lalu verifikasi hash hasil pembacaan
+ulang sebelum mengubah satu pun referensi. Perbarui hanya referensi kosong dengan predikat cabang,
+ID, dan nilai lama yang masih sama. Simpan nilai lama dan nilai baru untuk pemulihan bersyarat;
+jangan menimpa foto yang sudah ada. Verifikasi ulang menu POS sesudah snapshot kios disegarkan.
+
+Uji migrasi dan pemulihan di staging terisolasi sebelum produksi. Terapkan migrasi produksi lewat
+jalur rilis yang terverifikasi setelah shift ditutup dan antrean proyeksi bersih. Jangan lepas
+penanda alih jalur atau memakai izin proyeksi stok untuk impor foto.
+
+### Menu publik untuk situs pesan
+
+`GET /api/public/menu?outlet=<id>` memakai Bearer `WEB_ORDERS_TOKEN`. Respons sukses memakai `Cache-Control: no-store`
+dan memuat `ok: true`, `outletId` dan `items` dengan `id`, `name`, `category`, `price`, `jumboPrice`,
+`available`, serta `imageKey` bila valid. Menu hanya memuat produk aktif dengan harga
+positif. Saat pengelolaan stok aktif, produk yang dilacak dengan saldo nol atau negatif
+ditandai tidak tersedia. Saat pengelolaan stok dimatikan, saldo tidak membatasi menu.
+
 Untuk uji katalog saja, isi `WEB_ORDERS_TOKEN` pada backend POS cabang yang diuji dan biarkan
 `WEB_ORDERS_URL` kosong agar polling pesanan tetap nonaktif.
-Situs pesan menyimpan hasilnya di cache 2 menit per outlet, jadi bacaan D1 POS kecil. Di situs pesan isi
-`POS_MENU_URL` (alamat HTTPS POS) dan `POS_API_TOKEN` (nilai sama dengan `WEB_ORDERS_TOKEN`).
+Di situs pesan, cocokkan `POS_MENU_URL` (alamat HTTPS POS) dan `POS_API_TOKEN` dengan
+konfigurasi backend. Verifikasi outlet serta pembaruan cache pada situs yang diuji.
+Saldo yang ditampilkan sebagai ketersediaan berasal dari D1. Kebijakan stok berasal
+dari koordinator pada cabang terkoordinasi dan dari D1 pada cabang lain. Status menu
+bisa tertinggal dari stok koordinator. Membuka menu tidak mencadangkan stok.
+Uji ketiga pasangan cabang dan outlet secara terpisah di staging.

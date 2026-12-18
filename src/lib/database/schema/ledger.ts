@@ -77,6 +77,12 @@ export const bukuKas = sqliteTable(
 			table.waktu,
 			table.id
 		),
+		index('idx_buku_kas_pos_done_recent')
+			.on(table.cabang_id, table.preparation_completed_at, table.id)
+			.where(sql`${table.sumber} = 'pos' AND ${table.preparation_state} = 'done'`),
+		index('idx_buku_kas_manual_wita')
+			.on(table.cabang_id, sql`date(datetime(${table.waktu}, '+8 hours'))`)
+			.where(sql`coalesce(${table.sumber}, '') <> 'pos'`),
 		uniqueIndex('idx_buku_kas_cabang_idempotency').on(table.cabang_id, table.idempotency_key),
 		// Target FK komposit transaksi_kasir (ADR 0003); id sudah unik, ini syarat SQLite untuk FK.
 		uniqueIndex('idx_buku_kas_cabang_id_unique').on(table.cabang_id, table.id),

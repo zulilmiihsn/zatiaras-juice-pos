@@ -1,5 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { loginAsOwner, readUatPassword } from './helpers';
+
+async function selectMockKioskBranch(context: BrowserContext, branch: string) {
+	await context.addInitScript((selectedBranch) => {
+		if (!localStorage.getItem('selectedBranch'))
+			localStorage.setItem('selectedBranch', selectedBranch);
+	}, branch);
+}
 
 async function loginAs(page: Page, username: string) {
 	await page.goto('/login');
@@ -327,6 +334,7 @@ test('scoped cashier POS retries the exact payment after reloading', async ({ pa
 	let firstBody = '';
 	let attempts = 0;
 	await page.setViewportSize({ width: 420, height: 800 });
+	await selectMockKioskBranch(page.context(), 'samarinda');
 	await page.context().route('**/api/pos/kiosk', async (route) => {
 		const request = route.request();
 		if (request.method() === 'GET')
@@ -444,6 +452,7 @@ test('returning from an empty payment tab preserves another tab’s new draft', 
 	page,
 	context
 }) => {
+	await selectMockKioskBranch(context, auditScope.branch);
 	await context.route('**/api/pos/kiosk', (r) =>
 		r.fulfill({
 			json: {
@@ -545,6 +554,7 @@ test('a scoped rejection on uncertain retry goes to durable review, never a seco
 		lines: [{ productId: 'juice', qty: 1, unitPrice: 10000, portion: 'reguler', addOnIds: [] }]
 	};
 	let calls = 0;
+	await selectMockKioskBranch(page.context(), auditScope.branch);
 	await page.route('**/api/pos/kiosk', (r) => {
 		if (r.request().method() === 'GET')
 			return r.fulfill({
@@ -624,7 +634,8 @@ for (const scenario of ['replaced-cart', 'oversized-offline', 'valid-offline'] a
 			const scope = {
 				userId: 'fixture',
 				branch: 'berau',
-				shiftStatus: { state: 'open', id: 'shift' }
+				shiftStatus: { state: 'open', id: 'shift' },
+				products: [{ id: 'juice', nama: 'Jus Uji', harga: 1000, addOns: [] }]
 			};
 			const key = 'pos_kiosk_cart:' + JSON.stringify(['berau', 'fixture', 'shift']);
 			const editor = createPosCart(key);

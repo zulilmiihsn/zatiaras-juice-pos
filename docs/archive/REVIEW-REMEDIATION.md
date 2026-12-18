@@ -1,5 +1,7 @@
 # Perbaikan hasil review
 
+[Kembali ke indeks dokumentasi](../README.md) · [Panduan pengembang terkini](../../DEVELOPER-GUIDE.md)
+
 > **Tracker historis.** Kartu berstatus Selesai menggambarkan kode saat kartu itu dikerjakan, bukan
 > instruksi aktif. Contoh: R9 membuang `text`/`bold` dari `EscPosBuilder`, lalu keduanya ditambahkan
 > lagi di `a93dc43c` untuk mode cetak teks.
