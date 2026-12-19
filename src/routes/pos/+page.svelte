@@ -75,11 +75,6 @@
 						/>
 					</div>
 
-					<a
-						href="/antrean?tab=processing"
-						class="flex h-11 shrink-0 items-center rounded-full bg-white px-3 text-sm font-bold text-pink-700 shadow-sm transition-transform duration-200 active:scale-[0.98]"
-						>Antrean</a
-					>
 					<!-- Button Toggle Tampilan Grid / List -->
 					<button
 						type="button"

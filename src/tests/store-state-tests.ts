@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer, type ViteDevServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { calculateCartTotal } from '../lib/utils/cartPricing.js';
+import { calculateCartTotal, isCustomCartItem } from '../lib/utils/cartPricing.js';
 import { getCartItemKey, normalizeStoredCartItems } from '../lib/utils/cartKey.js';
 
 interface HarnessProps {
@@ -68,6 +68,13 @@ export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
 		createPosCart: (scopedKey?: string) => {
 			items: unknown[];
 			revision: string | null;
+			totalItems: number;
+			totalHarga: number;
+			matchesCurrentPrices: (
+				index: number,
+				product: Record<string, unknown>,
+				addOns: unknown[]
+			) => boolean;
 			addItem: (
 				product: Record<string, unknown>,
 				addOns: unknown[],
@@ -76,7 +83,7 @@ export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
 				ice: string,
 				quantity: number,
 				note: string
-			) => void;
+			) => boolean;
 			clearCart: () => void;
 		};
 		matchesStoredCart: (scopedKey: string, items: unknown[], revision: string | null) => boolean;
@@ -264,8 +271,75 @@ export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
 
 			// Scoped kiosk cart matchesStoredCart tetap cocok setelah addItem walau urutan properti / default tipe dinormalisasi.
 			const scopedKey = 'pos_cart_kiosk_samarinda_u1_s1';
+			assert.equal(isCustomCartItem({ product: { id: 'custom-legacy' } }), true);
+			assert.equal(isCustomCartItem({ product: { id: 'p-kiosk' } }), false);
 			const scoped = harness.createPosCart(scopedKey);
+			assert.equal(
+				scoped.addItem(
+					{ id: 'p-no-jumbo', nama: 'Jus', harga: 10_000, harga_jumbo: null },
+					[],
+					'jumbo',
+					'',
+					'',
+					1,
+					''
+				),
+				false
+			);
+			assert.equal(scoped.totalItems, 0);
 			scoped.addItem({ id: 'p-kiosk', nama: 'Jus', harga: 10_000 }, [], 'reguler', '', '', 1, '');
+			assert.equal(
+				scoped.addItem({ id: 'p-kiosk', nama: 'Jus', harga: 15_000 }, [], 'reguler', '', '', 1, ''),
+				false
+			);
+			assert.equal(scoped.totalItems, 1);
+			assert.equal(scoped.totalHarga, 10_000);
+			assert.equal(
+				scoped.matchesCurrentPrices(0, { id: 'p-kiosk', nama: 'Jus', harga: 15_000 }, []),
+				false
+			);
+			assert.equal(
+				scoped.matchesCurrentPrices(0, { id: 'p-kiosk', nama: 'Jus', harga: 10_000 }, []),
+				true
+			);
+			const addonProduct = { id: 'p-addon', nama: 'Jus tambahan', harga: 10_000 };
+			assert.equal(
+				scoped.addItem(
+					addonProduct,
+					[{ id: 'a1', nama: 'Madu', harga: 1_000 }],
+					'reguler',
+					'',
+					'',
+					1,
+					''
+				),
+				true
+			);
+			assert.equal(
+				scoped.addItem(
+					addonProduct,
+					[{ id: 'a1', nama: 'Madu', harga: 2_000 }],
+					'reguler',
+					'',
+					'',
+					1,
+					''
+				),
+				false
+			);
+			assert.equal(scoped.totalItems, 2);
+			assert.equal(scoped.totalHarga, 21_000);
+			const jumbo = { id: 'p-jumbo', nama: 'Jus jumbo', harga: 10_000, harga_jumbo: 10_000 };
+			assert.equal(scoped.addItem(jumbo, [], 'jumbo', '', '', 1, ''), true);
+			assert.equal(scoped.matchesCurrentPrices(2, { ...jumbo, harga_jumbo: null }, []), false);
+			assert.equal(
+				scoped.addItem({ ...jumbo, harga_jumbo: null }, [], 'jumbo', '', '', 1, ''),
+				false
+			);
+			assert.equal(
+				scoped.matchesCurrentPrices(1, addonProduct, [{ id: 'a1', nama: 'Madu', harga: 2_000 }]),
+				false
+			);
 			assert.equal(harness.matchesStoredCart(scopedKey, scoped.items, scoped.revision), true);
 			assert.equal(harness.matchesStoredCart(scopedKey, scoped.items, 'wrong-revision'), false);
 			// Item kios minimal tanpa product.nama juga dipertahankan dan cocok dengan revisi tersimpan.

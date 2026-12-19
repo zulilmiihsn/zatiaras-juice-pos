@@ -74,6 +74,7 @@
 							? 'border-2 border-pink-500 bg-pink-500 text-white shadow-sm shadow-pink-500/25'
 							: 'border border-slate-200/90 bg-slate-50/70 text-slate-700 shadow-2xs hover:border-pink-200 hover:bg-white hover:text-pink-600'}"
 						type="button"
+						disabled={!s.selectedProduct.harga_jumbo || s.selectedProduct.harga_jumbo <= 0}
 						onclick={() => (s.selectedPorsi = 'jumbo')}
 					>
 						<span>Jumbo</span>
@@ -82,7 +83,11 @@
 								? 'text-white/90'
 								: 'text-slate-500'}"
 						>
-							Rp {formatRupiah(s.selectedProduct.harga_jumbo || s.selectedProduct.harga || 0)}
+							{#if s.selectedProduct.harga_jumbo && s.selectedProduct.harga_jumbo > 0}
+								Rp {formatRupiah(s.selectedProduct.harga_jumbo)}
+							{:else}
+								Tidak tersedia
+							{/if}
 						</span>
 					</button>
 				</div>

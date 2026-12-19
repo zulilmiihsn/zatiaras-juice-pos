@@ -152,6 +152,35 @@ export function createPosCart(scopedKey?: string) {
 		return getCartItemKey(item);
 	}
 
+	function matchesCurrentPrices(
+		index: number,
+		product: PosProduct,
+		addOnsSelected: PosAddOn[]
+	): boolean {
+		const existing = cart[index];
+		if (!existing) return false;
+		if (
+			existing.porsi === 'jumbo' &&
+			(!existing.product.harga_jumbo ||
+				existing.product.harga_jumbo <= 0 ||
+				!product.harga_jumbo ||
+				product.harga_jumbo <= 0)
+		)
+			return false;
+		const basePrice = (item: { harga?: number | null; harga_jumbo?: number | null }) =>
+			existing.porsi === 'jumbo' ? (item.harga_jumbo ?? item.harga) : item.harga;
+		const oldAddOns = existing.addOns ?? [];
+		return (
+			basePrice(existing.product) === basePrice(product) &&
+			oldAddOns.length === addOnsSelected.length &&
+			oldAddOns.every((old) =>
+				addOnsSelected.some(
+					(addOn) => String(old.id) === String(addOn.id) && old.harga === addOn.harga
+				)
+			)
+		);
+	}
+
 	function addItem(
 		product: PosProduct,
 		addOnsSelected: PosAddOn[],
@@ -160,13 +189,15 @@ export function createPosCart(scopedKey?: string) {
 		ice: string,
 		quantity: number,
 		note: string
-	): void {
+	): boolean {
+		if (porsi === 'jumbo' && (!product.harga_jumbo || product.harga_jumbo <= 0)) return false;
 		const addOnIds = addOnsSelected.map((a) => a.id);
 		const targetKey = calculateItemKey(product.id, addOnIds, porsi, sugar, ice, note);
 
 		const existingIdx = cart.findIndex((item) => getCartItemKey(item) === targetKey);
 
 		if (existingIdx !== -1) {
+			if (!matchesCurrentPrices(existingIdx, product, addOnsSelected)) return false;
 			cart = cart.map((item, idx) =>
 				idx === existingIdx ? { ...item, jumlah: item.jumlah + quantity } : item
 			);
@@ -185,6 +216,7 @@ export function createPosCart(scopedKey?: string) {
 			];
 		}
 		saveToStorage(cart);
+		return true;
 	}
 
 	function addCustomItem(item: CartItem): void {
@@ -239,6 +271,7 @@ export function createPosCart(scopedKey?: string) {
 			return totalHarga;
 		},
 		addItem,
+		matchesCurrentPrices,
 		addCustomItem,
 		updateItemQuantity,
 		removeItem,

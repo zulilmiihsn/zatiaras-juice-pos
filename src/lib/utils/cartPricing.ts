@@ -8,6 +8,12 @@ export interface CartTotalItem {
 	addOns?: ReadonlyArray<{ harga?: number | null }> | null;
 }
 
+export function isCustomCartItem(item: {
+	product: { id: string | number; tipe?: string };
+}): boolean {
+	return item.product.tipe === 'custom' || String(item.product.id).startsWith('custom-');
+}
+
 /** Display totals before a quote or a committed receipt takes precedence. */
 export function calculateCartTotal(cart: readonly CartTotalItem[]) {
 	let items = 0;

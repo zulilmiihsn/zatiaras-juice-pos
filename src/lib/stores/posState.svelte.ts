@@ -14,7 +14,7 @@ export type PosAddOn = AddOn;
 
 type DisplayCatalog = { products: Product[]; categories: Category[]; addOns: AddOn[] };
 
-export function createPosState(kioskCatalog?: DisplayCatalog) {
+export function createPosState(kioskCatalog?: () => DisplayCatalog) {
 	let produkData = $state<PosProduct[]>([]);
 	let kategoriData = $state<PosCategory[]>([]);
 	let tambahanData = $state<PosAddOn[]>([]);
@@ -34,9 +34,10 @@ export function createPosState(kioskCatalog?: DisplayCatalog) {
 
 	async function loadPOSData() {
 		if (kioskCatalog) {
-			produkData = kioskCatalog.products;
-			kategoriData = kioskCatalog.categories;
-			tambahanData = kioskCatalog.addOns;
+			const catalog = kioskCatalog();
+			produkData = catalog.products;
+			kategoriData = catalog.categories;
+			tambahanData = catalog.addOns;
 			return;
 		}
 		const gen = ++catalogRequestGen;
