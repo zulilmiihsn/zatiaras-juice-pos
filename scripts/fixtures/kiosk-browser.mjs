@@ -202,6 +202,10 @@ export async function exerciseKioskBrowser({
 				});
 			if (outage) {
 				await expect(report()).toHaveCount(0);
+				const nav = page.getByRole('navigation', { name: 'Navigasi utama' });
+				await expect(nav.getByRole('link')).toHaveCount(2);
+				await expect(nav.getByRole('link', { name: 'Kasir', exact: true })).toBeVisible();
+				await expect(nav.getByRole('link', { name: 'Antrean', exact: true })).toBeVisible();
 			} else {
 				await expect(report()).toBeVisible();
 				await page.reload();
@@ -407,11 +411,23 @@ export async function exerciseKioskBrowser({
 		expect(new Set(first.map((item) => item.key)).size).toBe(2);
 		const openQueue = async (page) => {
 			await page.goto(origin + '/pos');
+			await expect(
+				page
+					.getByRole('main', { name: 'Kasir POS' })
+					.getByRole('link', { name: 'Antrean', exact: true })
+			).toHaveCount(0);
 			await page
-				.getByRole('main', { name: 'Kasir POS' })
+				.getByRole('navigation', { name: 'Navigasi utama' })
 				.getByRole('link', { name: 'Antrean', exact: true })
 				.click();
-			await expect(page).toHaveURL(origin + '/antrean?tab=processing');
+			await expect(page).toHaveURL(origin + '/antrean');
+			if (outage) {
+				const nav = page.getByRole('navigation', { name: 'Navigasi utama' });
+				await expect(nav.getByRole('link')).toHaveCount(2);
+				await expect(nav.getByRole('link', { name: 'Kasir', exact: true })).toBeVisible();
+				await expect(nav.getByRole('link', { name: 'Antrean', exact: true })).toBeVisible();
+			}
+			await page.getByRole('tab', { name: 'Diproses' }).click();
 			await expect(page.getByRole('tab', { name: 'Diproses' })).toHaveAttribute(
 				'aria-selected',
 				'true'
@@ -477,6 +493,36 @@ export async function exerciseKioskBrowser({
 			await expect(secondQueue.locator('article')).toHaveCount(2);
 		}
 		await changeShift(pages[1], 'close');
+		if (outage) {
+			await pages[1].goto(origin + '/pos');
+			await expect(pages[1].getByRole('navigation', { name: 'Navigasi utama' })).toBeVisible();
+			await pages[1].route('**/api/pos/kiosk', (route) => route.fulfill({ status: 401 }));
+			await pages[1].evaluate(() => window.dispatchEvent(new Event('online')));
+			await expect(pages[1].getByRole('navigation', { name: 'Navigasi utama' })).toHaveCount(0);
+			await pages[1].unroute('**/api/pos/kiosk');
+			const otherTab = await firstPage.context().newPage();
+			await otherTab.goto(origin + '/login');
+			await otherTab.evaluate(() =>
+				localStorage.removeItem('zatiaras_cashier_coordinator_revision')
+			);
+			await expect(firstPage.getByRole('navigation', { name: 'Navigasi utama' })).toHaveCount(0);
+			await otherTab.close();
+		} else {
+			const otherTab = await firstPage.context().newPage();
+			await otherTab.goto(origin + '/login');
+			await otherTab.evaluate(() => {
+				const revision = crypto.randomUUID();
+				localStorage.setItem('zatiaras_session_revision', revision);
+				localStorage.removeItem('zatiaras_session');
+				localStorage.setItem('zatiaras_cashier_coordinator_revision', revision);
+			});
+			await expect(
+				firstPage
+					.getByRole('navigation', { name: 'Navigasi utama' })
+					.getByRole('link', { name: 'Beranda', exact: true })
+			).toHaveCount(0);
+			await otherTab.close();
+		}
 		expect(errors).toEqual([]);
 	} finally {
 		try {

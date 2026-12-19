@@ -9,10 +9,12 @@
 	import { page } from '$app/state';
 	import { posCart } from '$lib/stores/posCart.svelte';
 	import { scale } from 'svelte/transition';
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import type { Component } from 'svelte';
 	import { stockPolicyState } from '$lib/stores/stockPolicyState.svelte';
 	import { orderQueueBadge } from '$lib/stores/orderQueueState.svelte';
+
+	let { cashierOnly = false }: { cashierOnly?: boolean } = $props();
 
 	type NavItem = {
 		label: string;
@@ -35,21 +37,27 @@
 	// Saat stok nonaktif, Pengaturan di HP lewat Beranda (tidak memakan slot bilah bawah); di
 	// sidebar md+ ia tetap selalu ada karena slot di sana tidak terbatas.
 	const navs = $derived(
-		stockPolicyState.ignored
-			? [
-					berandaNav,
-					catatNav,
-					kasirNav,
-					antreanNav,
-					laporanNav,
-					{ ...settingsNav, sidebarOnly: true }
-				]
-			: [berandaNav, catatNav, antreanNav, kasirNav, stokNav, laporanNav, settingsNav]
+		cashierOnly
+			? [kasirNav, antreanNav]
+			: stockPolicyState.ignored
+				? [
+						berandaNav,
+						catatNav,
+						kasirNav,
+						antreanNav,
+						laporanNav,
+						{ ...settingsNav, sidebarOnly: true }
+					]
+				: [berandaNav, catatNav, antreanNav, kasirNav, stokNav, laporanNav, settingsNav]
 	);
 
-	onMount(() => {
-		void stockPolicyState.refresh();
-		void orderQueueBadge.refresh();
+	$effect(() => {
+		if (!cashierOnly) {
+			untrack(() => {
+				void stockPolicyState.refresh();
+				void orderQueueBadge.refresh();
+			});
+		}
 	});
 
 	function isPathActive(path: string, currentPath: string): boolean {
@@ -88,14 +96,15 @@
 				<div
 					class="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-all duration-200 group-active:scale-90 min-[330px]:h-13 min-[330px]:w-13 md:h-12 md:w-12 md:ring-0 lg:h-9 lg:w-9 {isActive
 						? 'scale-105 bg-gradient-to-tr from-pink-500 via-rose-500 to-pink-600 text-white shadow-xl ring-4 shadow-pink-500/40 ring-white md:scale-100'
-						: 'bg-gradient-to-tr from-pink-500 to-rose-500 text-white shadow-lg ring-4 shadow-pink-500/25 ring-white hover:scale-105'} {posCart.totalItems >
-						0 && !isActive
+						: 'bg-gradient-to-tr from-pink-500 to-rose-500 text-white shadow-lg ring-4 shadow-pink-500/25 ring-white hover:scale-105'} {!cashierOnly &&
+					posCart.totalItems > 0 &&
+					!isActive
 						? 'shadow-pink-500/40 ring-pink-400/80'
 						: ''}"
 				>
 					<ShoppingBag class="h-5.5 w-5.5 stroke-[2.3] md:h-6 md:w-6" />
 
-					{#if posCart.totalItems > 0}
+					{#if !cashierOnly && posCart.totalItems > 0}
 						<span
 							class="absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-slate-900 px-1 text-[10px] font-black text-white shadow-md ring-2 ring-white"
 							in:scale={{ duration: 200 }}
@@ -133,7 +142,7 @@
 							? 'scale-105 stroke-[2.2] text-pink-600'
 							: 'text-slate-400'}"
 					/>
-					{#if nav.path === '/antrean' && (orderQueueBadge.countSource !== 'server' || orderQueueBadge.count > 0)}
+					{#if !cashierOnly && nav.path === '/antrean' && (orderQueueBadge.countSource !== 'server' || orderQueueBadge.count > 0)}
 						<span
 							role="status"
 							aria-label={orderQueueBadge.countSource === 'unknown'
