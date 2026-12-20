@@ -28,6 +28,9 @@ import { getKioskPos, kioskDisplayCatalog } from '$lib/services/kioskPosSession'
 import { readPendingKioskPayment } from '$lib/services/kioskPosPayment';
 import { isCustomCartItem } from '$lib/utils/cartPricing';
 
+const CART_PRICE_CHANGED =
+	'Harga item di keranjang berubah. Hapus item lama sebelum menambah lagi.';
+
 export function createPosPageState() {
 	const kiosk = getKioskPos();
 	const pos = createPosState(kiosk ? () => kioskDisplayCatalog(kiosk.session.products) : undefined);
@@ -270,7 +273,7 @@ export function createPosPageState() {
 				(item) => selectedIds.has(String(item.id)) && permitted.has(String(item.id))
 			);
 			if (!product || !cart.matchesCurrentPrices(idx, product, selected)) {
-				showErrorNotif('Harga item di keranjang berubah. Hapus item lama sebelum menambah lagi.');
+				showErrorNotif(CART_PRICE_CHANGED);
 				return;
 			}
 		}
@@ -423,7 +426,7 @@ export function createPosPageState() {
 				selectedNote
 			);
 			if (!added) {
-				showErrorNotif('Harga item di keranjang berubah. Hapus item lama sebelum menambah lagi.');
+				showErrorNotif(CART_PRICE_CHANGED);
 				return;
 			}
 
