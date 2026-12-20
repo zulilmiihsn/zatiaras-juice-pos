@@ -1,10 +1,15 @@
+import {
+	applySingleMigrationD1,
+	catalogPreconditions,
+	catalogTriggerPreconditions,
+	reportIndexPreconditions
+} from '../lib/server/branchD1Migration.ts';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createTestD1 } from './helpers/testD1';
 import {
 	applyLegacyImportChunks,
-	applySingleMigrationD1,
 	buildLegacyTransactionPlans,
 	chunkLegacyTransactionPlans,
 	createD1RestClient,
@@ -285,6 +290,218 @@ test('applySingleMigrationD1 menerapkan 0056 + d1_migrations secara atomik dan i
 	});
 	assert.equal(second.status, 'already_applied');
 	assert.equal(executed.length, 1);
+});
+
+test('guard shift membatalkan batch migrasi dan retry setelah respons hilang tidak mengulang DDL', async () => {
+	const { db, close } = await createTestD1(
+		process.env.LEGACY_TEST_WORKERD === '1',
+		'0057_kiosk_catalog_projection.sql'
+	);
+	try {
+		await db
+			.prepare('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL)')
+			.run();
+		const underlying = wrapLocalD1(db);
+		const original = await underlying.query(
+			"SELECT sql FROM sqlite_master WHERE name = 'kiosk_inventory_produk_insert'"
+		);
+		const triggerDefinitions = async () =>
+			(await underlying.query(
+				"SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name IN ('kiosk_inventory_produk_insert','kiosk_inventory_produk_update')"
+			)) as { name: string; sql: string }[];
+		for (const failure of [
+			'SELECT abs(-9223372036854775808)',
+			'INSERT INTO d1_migrations (missing_column) VALUES (1)'
+		]) {
+			await assert.rejects(
+				underlying.batch([{ sql: 'DROP TRIGGER kiosk_inventory_produk_insert' }, { sql: failure }])
+			);
+			assert.deepEqual(
+				await underlying.query(
+					"SELECT sql FROM sqlite_master WHERE name = 'kiosk_inventory_produk_insert'"
+				),
+				original
+			);
+			assert.deepEqual(await underlying.query('SELECT name FROM d1_migrations'), []);
+		}
+		const options = {
+			migrationName: '0057_kiosk_catalog_projection.sql',
+			sqlText: readFileSync('drizzle/0057_kiosk_catalog_projection.sql', 'utf8'),
+			expectedPrefix: [],
+			preconditions: [
+				{
+					sql: 'SELECT CASE WHEN EXISTS (SELECT 1 FROM sesi_toko WHERE cabang_id = ? AND is_active = 1) THEN abs(-9223372036854775808) ELSE 0 END',
+					params: ['balikpapan']
+				},
+				{
+					sql: 'SELECT CASE WHEN (SELECT json_group_array(name) FROM (SELECT name FROM d1_migrations ORDER BY id)) = ? THEN 0 ELSE abs(-9223372036854775808) END',
+					params: ['[]']
+				},
+				...catalogPreconditions(),
+				...catalogTriggerPreconditions(await triggerDefinitions())
+			],
+			postconditions: [
+				{ sql: 'EXPLAIN INSERT INTO produk DEFAULT VALUES' },
+				{ sql: 'EXPLAIN UPDATE produk SET id = id' }
+			]
+		};
+		const race: D1RestClient = {
+			query: underlying.query,
+			async batch(statements) {
+				await db
+					.prepare(
+						"INSERT INTO sesi_toko(id,cabang_id,waktu_buka,is_active,kas_awal) VALUES('race','balikpapan','2026-12-19',1,0)"
+					)
+					.run();
+				return underlying.batch(statements);
+			}
+		};
+		await assert.rejects(applySingleMigrationD1(race, options));
+		assert.deepEqual(
+			await underlying.query(
+				"SELECT sql FROM sqlite_master WHERE name = 'kiosk_inventory_produk_insert'"
+			),
+			original
+		);
+		assert.deepEqual(await underlying.query('SELECT name FROM d1_migrations'), []);
+		await db.prepare("UPDATE sesi_toko SET is_active = 0 WHERE id = 'race'").run();
+		const ledgerRace: D1RestClient = {
+			query: underlying.query,
+			async batch(statements) {
+				await db.prepare("INSERT INTO d1_migrations(name) VALUES('concurrent.sql')").run();
+				return underlying.batch(statements);
+			}
+		};
+		await assert.rejects(applySingleMigrationD1(ledgerRace, options));
+		assert.deepEqual(
+			await underlying.query(
+				"SELECT sql FROM sqlite_master WHERE name = 'kiosk_inventory_produk_insert'"
+			),
+			original
+		);
+		await db.prepare("DELETE FROM d1_migrations WHERE name = 'concurrent.sql'").run();
+		const triggerRace: D1RestClient = {
+			query: underlying.query,
+			async batch(statements) {
+				await db.prepare('DROP TRIGGER kiosk_inventory_produk_insert').run();
+				return underlying.batch(statements);
+			}
+		};
+		await assert.rejects(applySingleMigrationD1(triggerRace, options));
+		assert.deepEqual(await underlying.query('SELECT name FROM d1_migrations'), []);
+		await db.prepare(String(original[0].sql)).run();
+		let calls = 0;
+		const lost: D1RestClient = {
+			query: underlying.query,
+			async batch(statements) {
+				calls++;
+				await underlying.batch(statements);
+				throw new Error('Respons hilang setelah commit');
+			}
+		};
+		await assert.rejects(applySingleMigrationD1(lost, options));
+		assert.equal((await applySingleMigrationD1(lost, options)).status, 'already_applied');
+		assert.equal(calls, 1);
+		const next = {
+			...options,
+			migrationName: '0058_kiosk_product_photo.sql',
+			sqlText: readFileSync('drizzle/0058_kiosk_product_photo.sql', 'utf8'),
+			expectedPrefix: [options.migrationName],
+			preconditions: [
+				...options.preconditions.slice(0, 1),
+				{ ...options.preconditions[1], params: [JSON.stringify([options.migrationName])] },
+				...catalogPreconditions(),
+				...catalogTriggerPreconditions(await triggerDefinitions())
+			]
+		};
+		assert.equal((await applySingleMigrationD1(underlying, next)).status, 'applied');
+	} finally {
+		await close();
+	}
+});
+
+test('guard indeks 0059 menolak kolom buku kas yang hilang', async () => {
+	const { db, close } = await createTestD1(process.env.LEGACY_TEST_WORKERD === '1');
+	try {
+		await db
+			.prepare(
+				'CREATE TABLE migration_test_kas (cabang_id TEXT, id TEXT, sumber TEXT, preparation_state TEXT, waktu TEXT)'
+			)
+			.run();
+		const sql = reportIndexPreconditions()[0].sql.replace(
+			'FROM buku_kas',
+			'FROM migration_test_kas'
+		);
+		await assert.rejects(db.prepare(sql).all());
+		await db
+			.prepare('ALTER TABLE migration_test_kas ADD COLUMN preparation_completed_at TEXT')
+			.run();
+		await db.prepare(sql).all();
+	} finally {
+		await close();
+	}
+});
+
+test('trigger 0058 yang merujuk kolom hilang membatalkan DDL dan ledger', async () => {
+	const { db, close } = await createTestD1(
+		process.env.LEGACY_TEST_WORKERD === '1',
+		'0057_kiosk_catalog_projection.sql'
+	);
+	try {
+		await db
+			.prepare('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL)')
+			.run();
+		await db
+			.prepare(
+				'CREATE TABLE migration_test_produk (id TEXT, cabang_id TEXT, lacak_stok INTEGER, lacak_bahan INTEGER, gambar TEXT, nama TEXT, harga INTEGER, harga_jumbo INTEGER, stok INTEGER, kategori_id TEXT, tipe TEXT, deskripsi TEXT, ekstra_ids TEXT, created_at TEXT, updated_at TEXT)'
+			)
+			.run();
+		const rename = (sql: string) =>
+			sql
+				.replaceAll('kiosk_inventory_produk_update', 'migration_test_update')
+				.replaceAll('ON produk', 'ON migration_test_produk');
+		const source57 = readFileSync('drizzle/0057_kiosk_catalog_projection.sql', 'utf8');
+		const oldTrigger = source57.match(
+			/CREATE TRIGGER kiosk_inventory_produk_update\b[\s\S]*?\bEND;/
+		)?.[0];
+		assert.ok(oldTrigger);
+		await db.prepare(rename(oldTrigger)).run();
+		const client = wrapLocalD1(db);
+		const original = await client.query(
+			"SELECT sql FROM sqlite_master WHERE name = 'migration_test_update'"
+		);
+		await client.query('EXPLAIN UPDATE migration_test_produk SET id = id');
+		const tryMigration = async () => {
+			await assert.rejects(
+				applySingleMigrationD1(client, {
+					migrationName: '0058_kiosk_product_photo.sql',
+					sqlText: rename(readFileSync('drizzle/0058_kiosk_product_photo.sql', 'utf8')),
+					expectedPrefix: [],
+					preconditions: catalogPreconditions().map(({ sql }) => ({
+						sql: sql.replaceAll(
+							"pragma_table_xinfo('produk')",
+							"pragma_table_xinfo('migration_test_produk')"
+						)
+					})),
+					postconditions: [{ sql: 'EXPLAIN UPDATE migration_test_produk SET id = id' }]
+				})
+			);
+			assert.deepEqual(
+				await client.query("SELECT sql FROM sqlite_master WHERE name = 'migration_test_update'"),
+				original
+			);
+			assert.deepEqual(await client.query('SELECT name FROM d1_migrations'), []);
+		};
+		await tryMigration();
+		await db.prepare('ALTER TABLE migration_test_produk ADD COLUMN is_active INTEGER').run();
+		await db.prepare('ALTER TABLE migration_test_produk ADD COLUMN unsafe_extra TEXT').run();
+		await tryMigration();
+		await db.prepare('ALTER TABLE migration_test_produk DROP COLUMN unsafe_extra').run();
+		await db.prepare('DROP TABLE kiosk_inventory_projection_permit').run();
+		await tryMigration();
+	} finally {
+		await close();
+	}
 });
 
 test('createD1RestClient mengirim payload batch terparameter dan menyensor token pada error', async () => {

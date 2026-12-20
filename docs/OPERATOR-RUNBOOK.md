@@ -796,10 +796,9 @@ Untuk merilis satu backend (`samarinda` atau `berau`) saat Balikpapan tetap bero
    (dry-run dulu, lalu live). Langkah ini mempertahankan gateway/shell dan aset baseline sambil
    menggabungkan aset immutable kandidat; seluruh versi Worker diverifikasi tetap sebelum dan sesudah.
 2. Jika skema tertinggal, periksa [skrip migrasi satu cabang](../scripts/apply-branch-d1-migration.mjs).
-   Skrip ini hanya menerima Samarinda atau Berau. Tetapkan `--branch`, `--active-inventory`
+   Mode deploy satu cabang hanya menerima Samarinda atau Berau. Migrasi skema Balikpapan terbatas pada 0057–0059 dalam prosedur §3. Tetapkan `--branch`, `--active-inventory`
    dan `--migration` secara eksplisit. Tanpa `--apply`, skrip membaca status target
-   untuk verifikasi. Nilai bawaan migrasi menunjuk 0056. Jangan mengandalkannya untuk
-   versi sesudahnya. Uji dan verifikasi backup, tutup shift dan periksa seluruh antrean.
+   untuk verifikasi. Nama berkas migrasi wajib diisi, tanpa nilai bawaan. Uji dan verifikasi backup, tutup shift dan periksa seluruh antrean.
    Terapkan satu file sesuai urutan dan baca kembali ledger sebelum melanjutkan.
 3. Deploy satu Worker target dengan `branch_production_candidate=single:samarinda` atau `single:berau`.
    Langkah deploy hanya menerima token cabang target, memverifikasi seluruh aset immutable kandidat

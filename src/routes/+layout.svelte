@@ -8,7 +8,7 @@
 	import { browser } from '$app/environment';
 	import { onMount, onDestroy, untrack, type Snippet } from 'svelte';
 	import { afterNavigate, goto, invalidateAll, onNavigate } from '$app/navigation';
-	import { clearUserRole, userRole, userProfile } from '$lib/stores/userRole.svelte';
+	import { userRole, userProfile } from '$lib/stores/userRole.svelte';
 	import { transactionService } from '$lib/services/transactionService';
 	import PinModal from '$lib/components/shared/PinModal.svelte';
 	import {
@@ -34,17 +34,10 @@
 	import PendingTransactionsSheet from '$lib/components/shared/PendingTransactionsSheet.svelte';
 	import OrderNotificationBanner from '$lib/components/shared/OrderNotificationBanner.svelte';
 	import { orderNotifications } from '$lib/stores/orderNotificationState.svelte';
-	import {
-		KIOSK_SNAPSHOT_UPDATE,
-		startKioskContinuity,
-		type KioskSnapshotUpdate
-	} from '$lib/services/kioskOfflineReadiness';
+	import { startKioskContinuity } from '$lib/services/kioskOfflineReadiness';
+	import { createCashierNavigation } from '$lib/stores/cashierNavigation.svelte';
 	import OfflineSummaryView from '$lib/components/shared/OfflineSummaryView.svelte';
-	import {
-		getOfflineSessionRevision,
-		hasManagedCashierSession,
-		offlineSummaryPageForPath
-	} from '$lib/auth/offlineSession';
+	import { hasManagedCashierSession, offlineSummaryPageForPath } from '$lib/auth/offlineSession';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -85,67 +78,12 @@
 	// Turunan, bukan state yang disinkronkan lewat $effect: render SSR sudah benar sejak awal,
 	// jadi halaman tanpa nav tidak sempat tampil bergeser selebar sidebar sebelum hidrasi.
 	const noNavRoutes = [...standaloneRoutes, '/pos/bayar'];
-	let sessionRevisionSignal = $state(0);
-	let kioskNavInvalid = $state(false);
-	onMount(() => {
-		let revision: string | null = null;
-		try {
-			revision = getOfflineSessionRevision();
-		} catch {
-			/* Storage is unavailable. */
-		}
-		const storageChanged = () => {
-			try {
-				const next = getOfflineSessionRevision();
-				if (revision !== next) {
-					revision = next;
-					clearUserRole();
-					kioskNavInvalid = true;
-				}
-			} catch {
-				kioskNavInvalid = true;
-			}
-			sessionRevisionSignal += 1;
-		};
-		const authChanged = () => {
-			try {
-				revision = getOfflineSessionRevision();
-				kioskNavInvalid = false;
-			} catch {
-				kioskNavInvalid = true;
-			}
-			sessionRevisionSignal += 1;
-		};
-		const snapshotChanged = (event: Event) => {
-			const update = (event as CustomEvent<KioskSnapshotUpdate>).detail;
-			if (update?.state === 'invalid') kioskNavInvalid = true;
-			else if (update?.state === 'live') kioskNavInvalid = false;
-			sessionRevisionSignal += 1;
-		};
-		window.addEventListener('storage', storageChanged);
-		window.addEventListener('auth-session-refreshed', authChanged);
-		window.addEventListener(KIOSK_SNAPSHOT_UPDATE, snapshotChanged);
-		return () => {
-			window.removeEventListener('storage', storageChanged);
-			window.removeEventListener('auth-session-refreshed', authChanged);
-			window.removeEventListener(KIOSK_SNAPSHOT_UPDATE, snapshotChanged);
-		};
-	});
-	const kioskOnlyNav = $derived.by(() => {
-		void sessionRevisionSignal;
-		if (
-			!browser ||
-			kioskNavInvalid ||
-			userRole.value ||
-			!(posOwnsAuth(page.url.pathname) || page.url.pathname === '/antrean')
-		)
-			return false;
-		try {
-			return hasManagedCashierSession();
-		} catch {
-			return false;
-		}
-	});
+	const cashierNavigation = createCashierNavigation();
+	const kioskOnlyNav = $derived(
+		!userRole.value &&
+			(posOwnsAuth(page.url.pathname) || page.url.pathname === '/antrean') &&
+			cashierNavigation.available
+	);
 	const showNav = $derived(
 		!(
 			noNavRoutes.includes(page.url.pathname) ||
