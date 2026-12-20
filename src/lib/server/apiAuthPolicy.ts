@@ -62,7 +62,8 @@ export const PUBLIC_API_ROUTES: readonly PublicApiRouteSpec[] = Object.freeze([
 	{
 		pathname: '/api/pos/kiosk',
 		methods: Object.freeze(['GET', 'PATCH', 'POST']),
-		reason: 'Autentikasi kapabilitas kasir koordinator via getCashierScope(cookies) tanpa sesi D1'
+		reason:
+			'Sesi web dan perangkat diverifikasi untuk Kasir. Saat kuota D1 habis, koordinator hanya menerima akses sah yang sudah terikat.'
 	}
 ]);
 

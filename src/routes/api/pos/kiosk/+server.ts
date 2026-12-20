@@ -12,19 +12,22 @@ import type { RequestHandler } from './$types';
 
 const noStore = { 'Cache-Control': 'private, no-store' };
 
-function requireKioskScope(cookies: Cookies) {
-	const scope = getCashierScope(cookies);
+function requireKioskScope(cookies: Cookies, quotaFallback?: boolean) {
+	const scope = getCashierScope(cookies, quotaFallback);
 	if (!scope) apiKitError(401, 'Silakan masuk kembali sebagai kasir.');
 	return scope;
 }
 
 export const GET: RequestHandler = async ({ url, cookies, platform, locals, setHeaders }) => {
 	setHeaders(noStore);
-	const scope = getCashierScope(cookies);
+	const scope = getCashierScope(cookies, locals?.cashierQuotaFallback);
 	if (!scope) {
 		// An expired cashier capability must not silently fall back to the fenced D1 checkout.
 		if (await requiresCoordinatedCheckout(platform, locals.authSession))
-			apiKitError(409, 'Izin kasir telah berakhir. Masuk kembali untuk melanjutkan penjualan.');
+			apiKitError(
+				409,
+				'Perangkat belum terhubung ke akun ini. Masuk kembali untuk menghubungkannya.'
+			);
 		apiKitError(401, 'Silakan masuk kembali sebagai kasir.');
 	}
 	if (url.searchParams.get('production') === '1') {
@@ -65,7 +68,7 @@ export const PATCH: RequestHandler = async ({
 	setHeaders
 }) => {
 	setHeaders(noStore);
-	const scope = requireKioskScope(cookies);
+	const scope = requireKioskScope(cookies, locals?.cashierQuotaFallback);
 	try {
 		const body = await readJsonBody(request, 4096);
 		if (url?.searchParams.get('production') === '1')
@@ -95,9 +98,9 @@ export const PATCH: RequestHandler = async ({
 	}
 };
 
-export const POST: RequestHandler = async ({ request, cookies, platform, setHeaders }) => {
+export const POST: RequestHandler = async ({ request, cookies, platform, locals, setHeaders }) => {
 	setHeaders(noStore);
-	const scope = requireKioskScope(cookies);
+	const scope = requireKioskScope(cookies, locals?.cashierQuotaFallback);
 	try {
 		const body = await readJsonBody(request, 64 * 1024);
 		if (

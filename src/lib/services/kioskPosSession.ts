@@ -82,7 +82,7 @@ export function isKioskTransportError(cause: unknown) {
 
 export class KioskSessionExpired extends Error {
 	constructor() {
-		super('Izin kasir telah berakhir. Masuk kembali untuk melanjutkan penjualan.');
+		super('Sesi atau perangkat tidak cocok. Masuk kembali dengan akun dan cabang yang sama.');
 	}
 }
 

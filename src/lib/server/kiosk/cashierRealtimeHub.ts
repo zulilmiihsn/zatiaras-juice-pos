@@ -602,6 +602,12 @@ export class RealtimeDurableObject extends RealtimeHub {
 			case '/device/login':
 				result = await auth.login(body.token, body.username, body.password);
 				break;
+			case '/device/bind-web':
+				result = await auth.bindWeb(body.token, body.sid, body.userId, body.expiresAt);
+				break;
+			case '/device/web-status':
+				result = await auth.webStatus(body.sid);
+				break;
 			case '/device/session': {
 				const identity = await auth.session(body.token, body.sid);
 				result = identity;

@@ -8,17 +8,30 @@ import {
 } from '$lib/server/kiosk/kioskSession';
 import { deleteAuthSession, SESSION_COOKIE } from '$lib/server/sessionStore';
 import { newCsrfToken, setCsrfCookie } from '$lib/server/csrfPolicy';
+import { isD1DailyLimit } from '$lib/server/d1DailyLimit';
 
 export const POST: RequestHandler = async ({ cookies, platform }) => {
 	const sessionId = cookies.get(SESSION_COOKIE);
 	const kiosk = getCashierScope(cookies);
-	if (kiosk) await closeKioskSession(platform, cookies, kiosk);
-	if (!kiosk || kiosk.pairedWebSession) await deleteAuthSession(platform, sessionId);
-
-	cookies.delete(SESSION_COOKIE, { path: '/' });
-	cookies.delete(CASHIER_SESSION_COOKIE, { path: '/' });
-	// Session boundary rotates the double-submit token in place (no cookie-less issuance race).
-	setCsrfCookie(cookies, newCsrfToken(), !dev);
+	try {
+		try {
+			if (kiosk) {
+				await closeKioskSession(platform, cookies, kiosk);
+				const legacy = getCashierScope(cookies, true);
+				if (legacy && legacy.sid !== kiosk.sid) await closeKioskSession(platform, cookies, legacy);
+			}
+		} finally {
+			if (!kiosk || kiosk.pairedWebSession) await deleteAuthSession(platform, sessionId);
+		}
+	} catch (cause) {
+		if (!isD1DailyLimit(cause)) throw cause;
+		return json({ success: false, code: 'SERVICE_UNAVAILABLE' }, { status: 503 });
+	} finally {
+		cookies.delete(SESSION_COOKIE, { path: '/' });
+		cookies.delete(CASHIER_SESSION_COOKIE, { path: '/' });
+		// Session boundary rotates the double-submit token in place (no cookie-less issuance race).
+		setCsrfCookie(cookies, newCsrfToken(), !dev);
+	}
 
 	return json({ success: true });
 };

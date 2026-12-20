@@ -1,4 +1,5 @@
 import type { Cookies } from '@sveltejs/kit';
+import { bindWebCashier, getCashierScope, CASHIER_SESSION_COOKIE } from './kiosk/kioskSession';
 import { branchFromObservation, recordErrorEvent } from '$lib/server/observability';
 import {
 	renewAuthSession,
@@ -25,6 +26,21 @@ export async function refreshSessionCookie(
 			renewed.id,
 			sessionCookieOptions(secure, renewed.expiresAt - Date.now())
 		);
+		if (platform?.env.REALTIME_HUB && getCashierScope(cookies)?.pairedWebSession) {
+			try {
+				if (
+					(await bindWebCashier(platform, cookies, renewed)) &&
+					cookies.get(CASHIER_SESSION_COOKIE)
+				) {
+					cookies.delete(CASHIER_SESSION_COOKIE, { path: '/' });
+				}
+			} catch {
+				// A temporary coordinator outage must not undo the verified web renewal.
+				console.warn(
+					'[kiosk] Sinkronisasi masa berlaku ditunda sampai permintaan kasir berikutnya.'
+				);
+			}
+		}
 		return renewed;
 	} catch (error) {
 		await recordErrorEvent(platform, branchFromObservation(platform, session), {
