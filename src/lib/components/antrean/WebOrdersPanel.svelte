@@ -21,7 +21,7 @@
 	}
 </script>
 
-{#if active && (queue?.enabled || unavailable)}
+{#if active && ((queue?.enabled && orders.length > 0) || unavailable || message)}
 	<section class="mb-4 space-y-3" aria-label="Pesanan web menunggu kasir">
 		<div class="flex items-center gap-2 px-1 text-sm font-extrabold text-pink-800">
 			<Globe class="h-4 w-4" />
@@ -101,8 +101,5 @@
 				</div>
 			</article>
 		{/each}
-		{#if orders.length === 0 && !unavailable}
-			<p class="px-1 text-xs text-slate-400">Belum ada pesanan web.</p>
-		{/if}
 	</section>
 {/if}

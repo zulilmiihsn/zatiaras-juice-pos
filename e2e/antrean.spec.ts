@@ -111,7 +111,10 @@ test('web orders refresh on branch events across tabs, reconnect and manual relo
 		});
 	});
 	await page.goto('/antrean');
-	await expect(page.getByRole('region', { name: 'Pesanan web menunggu kasir' })).toBeVisible();
+	const panel = page.getByRole('region', { name: 'Pesanan web menunggu kasir' });
+	const empty = page.getByText('Antrean kosong', { exact: true });
+	await expect(empty).toBeVisible();
+	await expect(panel).toHaveCount(0);
 	await expect.poll(() => Boolean(signal)).toBe(true);
 	await selectTab(page, 'Diproses');
 	waiting = true;
@@ -122,9 +125,16 @@ test('web orders refresh on branch events across tabs, reconnect and manual relo
 	await selectTab(page, 'Masuk');
 	const card = page.getByTestId('web-order-card');
 	await expect(card).toContainText('ZT-ABC234');
+	await expect(panel).toBeVisible();
+	await expect(empty).toHaveCount(0);
+	const header = await page.locator('.page-header').boundingBox();
+	const section = await panel.boundingBox();
+	expect(section!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
 	waiting = false;
 	await page.evaluate(() => window.dispatchEvent(new Event('realtime-connected')));
 	await expect(card).toHaveCount(0, { timeout: 4000 });
+	await expect(empty).toBeVisible();
+	await expect(panel).toHaveCount(0);
 	waiting = true;
 	await page.getByRole('button', { name: 'Muat ulang Antrean', exact: true }).click();
 	await expect(card).toBeVisible({ timeout: 4000 });

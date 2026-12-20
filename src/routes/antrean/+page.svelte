@@ -271,7 +271,7 @@
 	</PageHeader>
 
 	<main
-		class="relative z-20 mx-auto -mt-4 w-full max-w-5xl flex-1 px-4 pb-24 md:px-6"
+		class="relative z-20 mx-auto w-full max-w-5xl flex-1 px-4 pt-4 pb-24 md:px-6"
 		aria-live="polite"
 	>
 		{#if searchOpen}
