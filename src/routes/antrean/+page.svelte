@@ -415,24 +415,25 @@
 						Hapus pencarian
 					</button>
 				</div>
+			{:else if s.activeTab === 'pending'}
+				{#if !s.error && !s.kioskOnly && !webOrders.current?.unavailable && !webOrders.current?.message}
+					<div class="flex flex-col items-center gap-3 px-6 py-12 text-center md:py-16">
+						<ClipboardList class="h-9 w-9 text-pink-500" aria-hidden="true" />
+						<p class="text-sm font-semibold text-slate-600">Belum ada pesanan masuk</p>
+					</div>
+				{/if}
 			{:else}
 				<div
 					class="flex flex-col items-center justify-center rounded-[24px] border border-dashed border-pink-200/80 bg-white/80 px-6 py-14 text-center"
 				>
 					<ClipboardList class="mb-3 h-10 w-10 text-pink-300" />
 					<div class="text-base font-extrabold text-slate-800">
-						{s.activeTab === 'pending'
-							? 'Antrean kosong'
-							: s.activeTab === 'processing'
-								? 'Belum ada yang diproses'
-								: 'Belum ada yang selesai'}
+						{s.activeTab === 'processing' ? 'Belum ada yang diproses' : 'Belum ada yang selesai'}
 					</div>
 					<div class="mt-1 max-w-xs text-xs text-slate-500">
-						{s.activeTab === 'pending'
-							? 'Pesanan dari Kasir langsung masuk ke tab Diproses.'
-							: s.activeTab === 'processing'
-								? 'Pesanan yang sedang dibuat akan tampil di sini.'
-								: 'Pesanan yang ditandai selesai akan tampil di sini.'}
+						{s.activeTab === 'processing'
+							? 'Pesanan yang sedang dibuat akan tampil di sini.'
+							: 'Pesanan yang ditandai selesai akan tampil di sini.'}
 					</div>
 				</div>
 			{/if}

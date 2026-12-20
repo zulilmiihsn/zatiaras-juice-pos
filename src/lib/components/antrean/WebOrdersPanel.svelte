@@ -23,13 +23,6 @@
 
 {#if active && ((queue?.enabled && orders.length > 0) || unavailable || message)}
 	<section class="mb-4 space-y-3" aria-label="Pesanan web menunggu kasir">
-		<div class="flex items-center gap-2 px-1 text-sm font-extrabold text-pink-800">
-			<Globe class="h-4 w-4" />
-			Pesanan web menunggu kasir
-			{#if orders.length > 0}
-				<span class="rounded-full bg-pink-600 px-2 py-0.5 text-xs text-white">{orders.length}</span>
-			{/if}
-		</div>
 		{#if unavailable}
 			<p class="rounded-2xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
 				Pesanan web belum bisa dimuat. Daftar ini diperbarui otomatis; pesanan kasir tidak
@@ -41,12 +34,15 @@
 		{/if}
 		{#each orders as order (order.id)}
 			<article
-				class="rounded-[24px] border-2 border-dashed border-pink-300 bg-pink-50/80 p-4 shadow-md md:p-5"
+				class="rounded-[24px] border border-pink-200 bg-white p-4 shadow-xs md:p-5"
 				data-testid="web-order-card"
 			>
-				<div class="flex items-start justify-between gap-3">
+				<div class="flex flex-wrap items-start justify-between gap-3">
 					<div class="min-w-0">
-						<div class="text-xs font-bold text-pink-700">{order.id}</div>
+						<div class="flex items-center gap-1.5 text-xs font-bold text-pink-700">
+							<Globe class="h-3.5 w-3.5" aria-hidden="true" />
+							{order.id}
+						</div>
 						<div class="truncate text-base font-extrabold text-slate-900">{order.name}</div>
 						{#if order.pickupNote}
 							<div class="text-xs text-slate-500">Ambil: {order.pickupNote}</div>

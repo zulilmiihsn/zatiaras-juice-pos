@@ -112,7 +112,7 @@ test('web orders refresh on branch events across tabs, reconnect and manual relo
 	});
 	await page.goto('/antrean');
 	const panel = page.getByRole('region', { name: 'Pesanan web menunggu kasir' });
-	const empty = page.getByText('Antrean kosong', { exact: true });
+	const empty = page.getByText('Belum ada pesanan masuk', { exact: true });
 	await expect(empty).toBeVisible();
 	await expect(panel).toHaveCount(0);
 	await expect.poll(() => Boolean(signal)).toBe(true);
@@ -126,6 +126,7 @@ test('web orders refresh on branch events across tabs, reconnect and manual relo
 	const card = page.getByTestId('web-order-card');
 	await expect(card).toContainText('ZT-ABC234');
 	await expect(panel).toBeVisible();
+	await expect(panel.getByText('Pesanan web menunggu kasir')).toHaveCount(0);
 	await expect(empty).toHaveCount(0);
 	const header = await page.locator('.page-header').boundingBox();
 	const section = await panel.boundingBox();
@@ -138,6 +139,12 @@ test('web orders refresh on branch events across tabs, reconnect and manual relo
 	waiting = true;
 	await page.getByRole('button', { name: 'Muat ulang Antrean', exact: true }).click();
 	await expect(card).toBeVisible({ timeout: 4000 });
+	await page.setViewportSize({ width: 360, height: 800 });
+	await expect(card).toBeVisible();
+	expect(await card.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+	const mobileHeader = await page.locator('.page-header').boundingBox();
+	const mobileCard = await card.boundingBox();
+	expect(mobileCard!.y).toBeGreaterThanOrEqual(mobileHeader!.y + mobileHeader!.height);
 });
 
 test('owner checkout appears in Antrean with Indonesian labels', async ({ page }) => {
