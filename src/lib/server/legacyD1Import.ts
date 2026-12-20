@@ -166,55 +166,6 @@ export function createD1RestClient(options: {
 	};
 }
 
-/** Apply one reviewed Drizzle migration SQL + d1_migrations ledger insert in ONE atomic D1 batch. */
-export async function applySingleMigrationD1(
-	client: D1RestClient,
-	options: {
-		migrationName: string;
-		sqlText: string;
-		expectedPrefix: string[];
-	}
-): Promise<{ status: 'applied' | 'already_applied'; statementCount: number }> {
-	const currentRows = await client.query('SELECT name FROM d1_migrations ORDER BY id');
-	const current = currentRows.map((row) => String(row.name));
-	const expectedAfter = [...options.expectedPrefix, options.migrationName];
-	if (
-		current.length === expectedAfter.length &&
-		current.every((name, idx) => name === expectedAfter[idx])
-	) {
-		return { status: 'already_applied', statementCount: 0 };
-	}
-	if (
-		current.length !== options.expectedPrefix.length ||
-		!current.every((name, idx) => name === options.expectedPrefix[idx])
-	) {
-		throw new Error(
-			`Ledger d1_migrations tidak cocok: terakhir=${current.at(-1) ?? '-'} (diharapkan ${options.expectedPrefix.at(-1) ?? '-'})`
-		);
-	}
-	const parts = options.sqlText
-		.split('--> statement-breakpoint')
-		.map((part) => part.trim())
-		.filter((part) => part.length > 0);
-	if (!parts.length) throw new Error('SQL migrasi kosong');
-	const statements: D1Statement[] = [
-		...parts.map((sql) => ({ sql })),
-		{ sql: 'INSERT INTO d1_migrations (name) VALUES (?)', params: [options.migrationName] }
-	];
-	await client.batch(statements);
-	const afterRows = await client.query('SELECT name FROM d1_migrations ORDER BY id');
-	const after = afterRows.map((row) => String(row.name));
-	if (
-		after.length !== expectedAfter.length ||
-		!after.every((name, idx) => name === expectedAfter[idx])
-	) {
-		throw new Error('Verifikasi readback d1_migrations gagal');
-	}
-	const fkRows = await client.query('PRAGMA foreign_key_check');
-	if (fkRows.length > 0) throw new Error('PRAGMA foreign_key_check menemukan pelanggaran');
-	return { status: 'applied', statementCount: statements.length };
-}
-
 function detailSignature(rows: TargetDetailRow[]): string[] {
 	return rows
 		.map((r) => `${r.produk_id ?? ''}|${r.nama_kustom ?? ''}|${r.jumlah}|${r.nominal}`)
