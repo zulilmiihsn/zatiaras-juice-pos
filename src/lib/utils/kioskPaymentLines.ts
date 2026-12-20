@@ -3,6 +3,7 @@ import type { CartItem } from '$lib/types/cart';
 import { formatRupiah } from './currency';
 import { parseKioskSaleLines } from './kioskSaleInput';
 import { roundMoney } from './money';
+import { isCustomCartItem } from './cartPricing';
 
 function checkPrice(label: string, draft: number | null | undefined, current: number) {
 	if (draft === current) return;
@@ -18,9 +19,7 @@ export function kioskPaymentLines(
 	products: KioskPosSession['products']
 ) {
 	const lines = cart.map((item) => {
-		const isCustom =
-			item.product.tipe === 'custom' || String(item.product.id).startsWith('custom-');
-		if (isCustom) {
+		if (isCustomCartItem(item)) {
 			const customName = (item.product.nama || '').trim();
 			const unitPrice = roundMoney(item.product.harga);
 			if (!customName || unitPrice <= 0)

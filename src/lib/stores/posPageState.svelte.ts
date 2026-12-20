@@ -26,10 +26,11 @@ import type { CartItem } from '$lib/types/cart';
 
 import { getKioskPos, kioskDisplayCatalog } from '$lib/services/kioskPosSession';
 import { readPendingKioskPayment } from '$lib/services/kioskPosPayment';
+import { isCustomCartItem } from '$lib/utils/cartPricing';
 
 export function createPosPageState() {
 	const kiosk = getKioskPos();
-	const pos = createPosState((kiosk && kioskDisplayCatalog(kiosk.session.products)) || undefined);
+	const pos = createPosState(kiosk ? () => kioskDisplayCatalog(kiosk.session.products) : undefined);
 	const cart = kiosk?.cart ?? posCart;
 
 	const currentUserRole = $derived(userRole.value || '');
@@ -128,6 +129,14 @@ export function createPosPageState() {
 	);
 	const products = $derived(pos.produkData);
 	const addOns = $derived(pos.tambahanData);
+	$effect(() => {
+		if (
+			selectedCategory !== 'all' &&
+			!categories.some((category) => String(category.id) === selectedCategory)
+		) {
+			selectedCategory = 'all';
+		}
+	});
 
 	const categoryMap = $derived(new Map(categories.map((c) => [String(c.id), c.nama || ''])));
 
@@ -136,11 +145,41 @@ export function createPosPageState() {
 	const iceOptions = ICE_OPTIONS;
 
 	let showModal = $state(false);
-	let selectedProduct = $state<PosProduct | null>(null);
+	let selectedProductId = $state<string | number | null>(null);
+	const selectedProduct = $derived(
+		products.find((product) => String(product.id) === String(selectedProductId)) ?? null
+	);
+	$effect(() => {
+		if (selectedProductId !== null && !selectedProduct) showModal = false;
+	});
 	let selectedPorsi = $state<'reguler' | 'jumbo'>('reguler');
+	$effect(() => {
+		if (
+			selectedProduct &&
+			(selectedProduct.tipe !== 'minuman' ||
+				!selectedProduct.harga_jumbo ||
+				selectedProduct.harga_jumbo <= 0)
+		)
+			selectedPorsi = 'reguler';
+	});
 	let selectedAddOns = $state<Array<string | number>>([]);
+	$effect(() => {
+		if (!selectedProduct) return;
+		const allowed = new Set((selectedProduct.ekstra_ids ?? []).map(String));
+		const available = new Set(addOns.map((addOn) => String(addOn.id)));
+		const retained = selectedAddOns.filter(
+			(id) => allowed.has(String(id)) && available.has(String(id))
+		);
+		if (retained.length !== selectedAddOns.length) selectedAddOns = retained;
+	});
 	let selectedSugar = $state('normal');
 	let selectedIce = $state('normal');
+	$effect(() => {
+		if (selectedProduct && selectedProduct.tipe !== 'minuman') {
+			selectedSugar = 'normal';
+			selectedIce = 'normal';
+		}
+	});
 	let jumlah = $state(1);
 	let selectedNote = $state('');
 
@@ -223,6 +262,18 @@ export function createPosPageState() {
 	function handleIncCartItem(idx: number): void {
 		const currentItem = cart.items[idx];
 		if (!currentItem) return;
+		if (!isCustomCartItem(currentItem)) {
+			const product = products.find((item) => String(item.id) === String(currentItem.product.id));
+			const permitted = new Set((product?.ekstra_ids ?? []).map(String));
+			const selectedIds = new Set((currentItem.addOns ?? []).map((item) => String(item.id)));
+			const selected = addOns.filter(
+				(item) => selectedIds.has(String(item.id)) && permitted.has(String(item.id))
+			);
+			if (!product || !cart.matchesCurrentPrices(idx, product, selected)) {
+				showErrorNotif('Harga item di keranjang berubah. Hapus item lama sebelum menambah lagi.');
+				return;
+			}
+		}
 
 		if (strictStockMode) {
 			const avail = getProductStockAvailability(
@@ -278,7 +329,7 @@ export function createPosPageState() {
 		}
 
 		showCartModal = false;
-		selectedProduct = product;
+		selectedProductId = product.id;
 		selectedPorsi = 'reguler';
 		selectedAddOns = [];
 		selectedSugar = 'normal';
@@ -362,7 +413,7 @@ export function createPosPageState() {
 
 		if (selectedProduct) {
 			const addOnsSelected = addOns.filter((a: PosAddOn) => selectedAddOns.includes(a.id));
-			cart.addItem(
+			const added = cart.addItem(
 				selectedProduct,
 				addOnsSelected,
 				selectedPorsi,
@@ -371,6 +422,10 @@ export function createPosPageState() {
 				jumlah,
 				selectedNote
 			);
+			if (!added) {
+				showErrorNotif('Harga item di keranjang berubah. Hapus item lama sebelum menambah lagi.');
+				return;
+			}
 
 			// Log successful add to cart
 			securityUtils.logSecurityEvent('product_added_to_cart', {

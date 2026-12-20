@@ -237,6 +237,9 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	let disconnected = false;
 	let kioskGetStatus = 200;
 	let kioskPrice = 10_000;
+	let kioskJumbo: number | null = null;
+	let kioskCategory: { id: string; nama: string } | null = null;
+	let kioskHasAddon = false;
 	let branch = 'samarinda';
 	let cashierId: string | undefined;
 	await context.route('**/api/veriflogin', async (route) => {
@@ -270,12 +273,23 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 							id: 'juice',
 							nama: 'Jus Offline Uji',
 							harga: kioskPrice,
+							hargaJumbo: kioskJumbo,
+							tipe: 'minuman',
+							gambar: null,
+							deskripsi: null,
+							category: kioskCategory,
+							addOns: kioskHasAddon ? [{ id: 'honey', nama: 'Madu', harga: 1000 }] : []
+						},
+						{
+							id: 'water',
+							nama: 'Air Putih Uji',
+							harga: 5000,
 							hargaJumbo: null,
 							tipe: 'minuman',
 							gambar: null,
 							deskripsi: null,
 							category: null,
-							addOns: []
+							addOns: [{ id: 'honey', nama: 'Madu', harga: 1000 }]
 						}
 					]
 				}
@@ -341,6 +355,67 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 			{ timeout: 30_000 }
 		)
 		.toBe('activated');
+	await page.goto('/pos');
+	const cashier = page.getByRole('main', { name: 'Kasir POS' });
+	await expect(cashier).toBeVisible();
+	await expect(cashier.getByRole('button', { name: 'Aneka Jus', exact: true })).toHaveCount(0);
+	kioskCategory = { id: 'juice-category', nama: 'Aneka Jus' };
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(cashier.getByRole('button', { name: 'Aneka Jus', exact: true })).toBeVisible();
+	await cashier.getByRole('button', { name: 'Aneka Jus', exact: true }).click();
+	await expect(
+		cashier.getByRole('button', { name: /(?:Pilih|Tambah) Jus Offline Uji/ })
+	).toBeVisible();
+	await expect(cashier.getByRole('link', { name: 'Antrean', exact: true })).toHaveCount(0);
+	kioskCategory = null;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(cashier.getByRole('button', { name: 'Aneka Jus', exact: true })).toHaveCount(0);
+	await expect(
+		cashier.getByRole('button', { name: /(?:Pilih|Tambah) Jus Offline Uji/ })
+	).toBeVisible();
+	kioskHasAddon = true;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await cashier.getByRole('button', { name: /(?:Pilih|Tambah) Jus Offline Uji/ }).click();
+	await expect(page.getByRole('button', { name: /Jumbo/ })).toBeDisabled();
+	kioskJumbo = 18_000;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(page.getByRole('button', { name: /Jumbo/ })).toBeEnabled();
+	await page.getByRole('button', { name: /Jumbo/ }).click();
+	await expect(page.getByRole('button', { name: 'Tambah Rp 18.000', exact: true })).toBeVisible();
+	kioskJumbo = null;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(page.getByRole('button', { name: /Jumbo/ })).toBeDisabled();
+	await page.getByRole('button', { name: /Madu/ }).click();
+	await expect(page.getByRole('button', { name: 'Tambah Rp 11.000', exact: true })).toBeVisible();
+	kioskHasAddon = false;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(page.getByRole('button', { name: 'Tambah Rp 10.000', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
+	await cashier.getByRole('button', { name: /(?:Pilih|Tambah) Jus Offline Uji/ }).click();
+	kioskPrice = 15_000;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(page.getByRole('button', { name: 'Tambah Rp 15.000', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Tambah Rp 15.000', exact: true }).click();
+	await expect(
+		page.getByText('Harga item di keranjang berubah. Hapus item lama sebelum menambah lagi.')
+	).toBeVisible();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: /Buka keranjang pesanan, 1 item/ }).click();
+	await page.getByRole('button', { name: 'Tambah jumlah item' }).click();
+	await expect(
+		page.getByText('Harga item di keranjang berubah. Hapus item lama sebelum menambah lagi.')
+	).toBeVisible();
+	await expect(
+		page.getByRole('dialog', { name: 'Keranjang Pesanan' }).getByText('1 Item', { exact: true })
+	).toBeVisible();
+	await page.keyboard.press('Escape');
+	await cashier.getByRole('button', { name: /(?:Pilih|Tambah) Jus Offline Uji/ }).click();
+	kioskPrice = 10_000;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(page.getByRole('button', { name: 'Tambah Rp 10.000', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: /Buka keranjang pesanan, 1 item/ }).click();
+	await page.getByRole('button', { name: 'Kosongkan seluruh keranjang' }).click();
 	const addDraft = async (tab: typeof page) => {
 		await tab.getByRole('button', { name: /(?:Pilih|Tambah) Jus Offline Uji/ }).click();
 		await tab.getByRole('button', { name: 'Tambah Rp 10.000', exact: true }).click();
@@ -512,11 +587,9 @@ test('compiled offline launch keeps the same coordinated POS and replays offline
 	await finalTab.setViewportSize({ width: 390, height: 844 });
 	await finalTab.goto('/pos');
 	await expect(finalTab.getByText(/1 transaksi tersimpan di HP/)).toBeVisible();
-	await finalTab
-		.getByRole('main', { name: 'Kasir POS' })
-		.getByRole('link', { name: 'Antrean', exact: true })
-		.click();
-	await expect(finalTab).toHaveURL(/\/antrean\?tab=processing$/);
+	await finalTab.getByRole('link', { name: 'Antrean', exact: true }).click();
+	await expect(finalTab).toHaveURL(/\/antrean/);
+	await finalTab.getByRole('tab', { name: 'Diproses' }).click();
 	await expect(finalTab.getByRole('tab', { name: 'Diproses' })).toHaveAttribute(
 		'aria-selected',
 		'true'
