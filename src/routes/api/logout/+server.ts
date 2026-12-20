@@ -25,7 +25,7 @@ export const POST: RequestHandler = async ({ cookies, platform }) => {
 		}
 	} catch (cause) {
 		if (!isD1DailyLimit(cause)) throw cause;
-		return json({ success: false, code: 'SESSION_REVOCATION_PENDING' }, { status: 503 });
+		return json({ success: false, code: 'SERVICE_UNAVAILABLE' }, { status: 503 });
 	} finally {
 		cookies.delete(SESSION_COOKIE, { path: '/' });
 		cookies.delete(CASHIER_SESSION_COOKIE, { path: '/' });

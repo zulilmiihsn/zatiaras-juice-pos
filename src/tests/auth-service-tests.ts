@@ -634,6 +634,7 @@ await test('logout saat kuota D1 habis mencabut akses koordinator dan menghapus 
 	};
 	const response = await POST({ cookies, platform } as never);
 	assert.equal(response.status, 503);
+	assert.deepEqual(await response.json(), { success: false, code: 'SERVICE_UNAVAILABLE' });
 	assert.deepEqual(revoked, ['web:' + main, old]);
 	assert.equal(getCashierScope(cookies, true), null);
 	assert.equal(jar.has('zatiaras_sid'), false);
