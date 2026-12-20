@@ -66,7 +66,9 @@
 		</div>
 
 		<!-- Category Filter Pills -->
-		<div class="mx-auto flex max-w-5xl items-center gap-2.5 overflow-x-auto px-4 pb-3.5 md:px-6">
+		<div
+			class="category-scroll mx-auto flex max-w-5xl items-center gap-2.5 overflow-x-auto px-4 pb-3.5 md:px-6"
+		>
 			{#if isLoadingKategori}
 				{#each Array(4) as _, i (i)}
 					<div class="h-[44px] min-w-[88px] shrink-0 animate-pulse rounded-full bg-white/80"></div>
