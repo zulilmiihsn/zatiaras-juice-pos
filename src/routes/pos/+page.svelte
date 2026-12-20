@@ -93,7 +93,7 @@
 			</PageHeader>
 
 			<!-- Category Filter Pills -->
-			<div class="flex gap-2.5 overflow-x-auto px-4 pt-4 pb-3 md:px-5">
+			<div class="category-scroll flex gap-2.5 overflow-x-auto px-4 pt-4 pb-3 md:px-5">
 				<button
 					class="min-h-[44px] min-w-[88px] shrink-0 cursor-pointer rounded-full border px-5 py-2.5 text-sm font-bold transition-colors duration-150 {s.selectedCategory ===
 					'all'
