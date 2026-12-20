@@ -36,6 +36,7 @@ interface LoginAttemptResult {
 	headers?: Record<string, string>;
 	/** Id sesi untuk cookie; hanya ada saat sukses. */
 	sessionId?: string;
+	sessionExpiresAt?: number;
 	/** Internal only. Serialize body, never this verifier. */
 	verifiedKioskProfile?: { branch: BranchId; profile: KioskDeviceProfile };
 	/** Username untuk konteks error route (tak masuk respons). */
@@ -273,6 +274,7 @@ export async function attemptLogin(
 				}
 			},
 			sessionId: authSession.id,
+			sessionExpiresAt: authSession.expiresAt,
 			verifiedKioskProfile:
 				normalizedRole === 'kasir' || normalizedRole === 'pemilik'
 					? {

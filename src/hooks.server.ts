@@ -1,7 +1,11 @@
 import type { Handle } from '@sveltejs/kit';
 import { building, dev } from '$app/environment';
 import { getAuthSession, SESSION_COOKIE } from '$lib/server/sessionStore';
-import { getCashierScope } from '$lib/server/kiosk/kioskSession';
+import {
+	bindWebCashier,
+	getCashierScope,
+	CASHIER_SESSION_COOKIE
+} from '$lib/server/kiosk/kioskSession';
 import { dailyLimitResponse, isD1DailyLimit } from '$lib/server/d1DailyLimit';
 import { refreshSessionCookie } from '$lib/server/sessionRenewal';
 import {
@@ -33,14 +37,15 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	const startedAt = Date.now();
 	const sessionId = event.cookies.get(SESSION_COOKIE);
+	const cashier = event.url.pathname === '/api/pos/kiosk' ? getCashierScope(event.cookies) : null;
 	try {
 		// Public login and token issuance never consume the identity of the old cookie.
 		const entry =
 			(event.request.method === 'GET' && ['/login', '/api/csrf'].includes(event.url.pathname)) ||
-			(event.request.method === 'POST' && event.url.pathname === '/api/veriflogin');
+			(event.request.method === 'POST' &&
+				['/api/veriflogin', '/api/logout'].includes(event.url.pathname));
 		// POS requests validate the cashier capability on the coordinator, not on D1.
-		const cashierOnly =
-			event.url.pathname === '/api/pos/kiosk' && getCashierScope(event.cookies) !== null;
+		const cashierOnly = cashier && !cashier.pairedWebSession;
 		event.locals.authSession =
 			entry || cashierOnly ? null : await getAuthSession(event.platform, sessionId);
 	} catch (error) {
@@ -51,7 +56,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 			isD1DailyLimit(error)
 		)
 			return applySecurityHeaders(dailyLimitResponse());
-		throw error;
+		if (!cashier?.pairedWebSession || !isD1DailyLimit(error)) throw error;
+		// A quota outage can only use an existing binding, never create or renew it.
+		event.locals.cashierQuotaFallback = true;
+		event.locals.authSession = null;
 	}
 	if (event.locals.authSession) {
 		event.locals.authSession = await refreshSessionCookie(
@@ -92,6 +100,34 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 	}
 
+	if (cashier?.pairedWebSession && !event.locals.cashierQuotaFallback) {
+		const web = event.locals.authSession;
+		if (!web || web.branch !== cashier.branch || !['kasir', 'pemilik'].includes(web.role))
+			return applySecurityHeaders(
+				Response.json(
+					{ message: 'Sesi web berakhir atau berubah.' },
+					{ status: 401, headers: { 'Cache-Control': 'no-store' } }
+				)
+			);
+		try {
+			if (!(await bindWebCashier(event.platform, event.cookies, web)))
+				return applySecurityHeaders(
+					Response.json(
+						{ message: 'Perangkat kasir tidak cocok.' },
+						{ status: 409, headers: { 'Cache-Control': 'no-store' } }
+					)
+				);
+			if (event.cookies.get(CASHIER_SESSION_COOKIE))
+				event.cookies.delete(CASHIER_SESSION_COOKIE, { path: '/' });
+		} catch {
+			return applySecurityHeaders(
+				Response.json(
+					{ message: 'Koordinator kasir belum tersedia.' },
+					{ status: 503, headers: { 'Cache-Control': 'no-store' } }
+				)
+			);
+		}
+	}
 	const isProtectedApi =
 		isApiPathname(event.url.pathname) &&
 		!isPublicApiRequest(event.url.pathname, event.request.method);

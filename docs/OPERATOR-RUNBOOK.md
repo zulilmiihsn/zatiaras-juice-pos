@@ -154,9 +154,10 @@ Akun kasir masuk ke `/pos`; pemilik tetap masuk ke Beranda dan membuka `/pos` me
 **Kasir**. Keduanya memakai koordinator cabang untuk shift dan penjualan. Gunakan dialog
 **Buka/Tutup Toko** di Beranda saat layanan tersedia. Layar Kasir tetap untuk penjualan;
 **Periksa pembayaran** muncul hanya jika masih ada pembayaran yang belum terkonfirmasi.
-PIN tetap mengikuti kebijakan cabang. Saat D1 sehat, kasir tetap memiliki sesi web biasa
-untuk navigasi dan Laporan sesuai izin; sesi kasir terpisah hanya dipakai untuk shift dan
-penjualan. Login melalui jalur cadangan saat kuota D1 habis tidak memberikan akses web.
+PIN tetap mengikuti kebijakan cabang. Kasir, shift dan penjualan mengikuti sesi web
+yang sama pada perangkat terdaftar. Perpanjangan sesi web memperbarui akses koordinator.
+Saat kuota D1 habis, akses yang sudah terverifikasi tetap dibatasi masa berlaku terakhir.
+Login perangkat melalui jalur cadangan tidak memberikan akses web.
 Pada cabang terkoordinasi, gunakan `/pos`. Rute prototipe `/operasional` sudah
 dihapus. Jika masih ada tab lama, pastikan pembayaran dan antreannya sudah diperiksa
 sebelum menutup tab. Jangan mengalihkan penjualan ke penulis D1 lama.

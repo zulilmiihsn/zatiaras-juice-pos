@@ -14,6 +14,7 @@ declare global {
 		}
 
 		interface Locals {
+			cashierQuotaFallback?: boolean;
 			authSession: {
 				id: string;
 				userId: string;

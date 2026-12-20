@@ -14,6 +14,8 @@ async function digest(token: string) {
  * never a profile from a browser. */
 export class CoordinatedCashierAuth {
 	constructor(private sql: SqlStorage) {
+		sql.exec(`CREATE TABLE IF NOT EXISTS cashier_web_revoked (
+			sid TEXT PRIMARY KEY, until_ms INTEGER NOT NULL)`);
 		sql.exec(`CREATE TABLE IF NOT EXISTS cashier_device (
 			device TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL, verifier TEXT NOT NULL,
 			until_ms INTEGER NOT NULL, sid TEXT, session_end INTEGER NOT NULL DEFAULT 0,
@@ -118,21 +120,78 @@ export class CoordinatedCashierAuth {
 		return result.length ? { ok: true, sid, expiresAt: result[0].session_end } : DENIED;
 	}
 
+	private revoked(key: string) {
+		return (
+			this.sql
+				.exec('SELECT 1 FROM cashier_web_revoked WHERE sid=? AND until_ms>?', key, Date.now())
+				.toArray().length > 0
+		);
+	}
+
+	async webStatus(sid: string) {
+		if (typeof sid !== 'string' || !sid.startsWith('web:')) return DENIED;
+		return { ok: true, revoked: this.revoked(await digest(sid)) };
+	}
+
+	/** Only the trusted backend supplies the expiry and identity of a verified web session. */
+	async bindWeb(token: string, sid: string, userId: string, expiresAt: number) {
+		if (
+			typeof token !== 'string' ||
+			token.length !== 36 ||
+			typeof sid !== 'string' ||
+			!sid.startsWith('web:') ||
+			!userId ||
+			!Number.isSafeInteger(expiresAt) ||
+			expiresAt <= Date.now()
+		)
+			return DENIED;
+		const [device, key] = await Promise.all([digest(token), digest(sid)]);
+		const now = Date.now();
+		const bound = 'web:' + key;
+		if (this.revoked(key)) return DENIED;
+		const row = this.sql
+			.exec(
+				'SELECT sid,session_end FROM cashier_device WHERE device=? AND user_id=? AND until_ms>?',
+				device,
+				userId,
+				now
+			)
+			.toArray()[0];
+		if (
+			!row ||
+			(typeof row.sid === 'string' &&
+				row.sid.startsWith('web:') &&
+				(row.sid !== bound || Number(row.session_end) === 0))
+		)
+			return DENIED;
+		if (row.sid !== bound || Number(row.session_end) < expiresAt) {
+			this.sql.exec(
+				'UPDATE cashier_device SET sid=?, session_end=MIN(until_ms,?) WHERE device=? AND user_id=?',
+				bound,
+				expiresAt,
+				device,
+				userId
+			);
+		}
+		return { ok: true };
+	}
+
 	async session(token: string, sid: string) {
 		if (
 			typeof token !== 'string' ||
 			token.length !== 36 ||
 			typeof sid !== 'string' ||
-			sid.length !== 36
+			(sid.length !== 36 && !sid.startsWith('web:'))
 		)
 			return DENIED;
 		const [device, key] = await Promise.all([digest(token), digest(sid)]);
+		if (sid.startsWith('web:') && this.revoked(key)) return DENIED;
 		const now = Date.now();
 		const row = this.sql
 			.exec(
 				'SELECT user_id,username,session_end FROM cashier_device WHERE device=? AND sid=? AND until_ms>? AND session_end>?',
 				device,
-				key,
+				sid.startsWith('web:') ? 'web:' + key : key,
 				now,
 				now
 			)
@@ -150,10 +209,27 @@ export class CoordinatedCashierAuth {
 
 	async logout(token: string, sid: string) {
 		const [device, key] = await Promise.all([digest(token), digest(sid)]);
+		if (sid.startsWith('web:')) {
+			// Record logout even when the first web binding has not reached the coordinator.
+			const now = Date.now();
+			this.sql.exec('DELETE FROM cashier_web_revoked WHERE until_ms<=?', now);
+			this.sql.exec(
+				'INSERT OR IGNORE INTO cashier_web_revoked(sid,until_ms) VALUES(?,?)',
+				key,
+				now + 16 * MS_PER_HOUR
+			);
+			// A delayed renewal must not restore a revoked binding.
+			this.sql.exec(
+				'UPDATE cashier_device SET session_end=0 WHERE device=? AND sid=?',
+				device,
+				'web:' + key
+			);
+			return { ok: true };
+		}
 		this.sql.exec(
 			'UPDATE cashier_device SET sid=NULL, session_end=0 WHERE device=? AND sid=?',
 			device,
-			key
+			sid.startsWith('web:') ? 'web:' + key : key
 		);
 		return { ok: true };
 	}

@@ -43,6 +43,23 @@ export async function getAuthSession(
 	if (!row) return null;
 	const role = normalizeRole(row.role);
 	if (!role) return null;
+	// A logout recorded during D1 quota exhaustion must also block restored web access.
+	const env = platform?.env;
+	if (env?.BRANCH_ACCOUNT_MODE === 'backend' && env.REALTIME_HUB) {
+		if (env.BRANCH_ACCOUNT_IDENTITY !== branch) return null;
+		const hub = env.REALTIME_HUB;
+		const response = await hub.get(hub.idFromName('cashier:' + branch)).fetch(
+			new Request('https://cashier.internal/device/web-status', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ branch, sid: 'web:' + row.id }),
+				signal: AbortSignal.timeout(3000)
+			})
+		);
+		if (!response.ok) throw new Error('Status pencabutan sesi tidak tersedia');
+		const status = (await response.json()) as { ok?: boolean; revoked?: boolean };
+		if (status.ok !== true || status.revoked !== false) return null;
+	}
 	let unlockedPages: string[] = [];
 	try {
 		const parsed: unknown = JSON.parse(row.unlocked_pages || '[]');

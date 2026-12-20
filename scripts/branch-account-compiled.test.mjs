@@ -595,11 +595,35 @@ try {
 			assert.equal(session.status, 200);
 			assert.equal((await session.json()).user.role, 'kasir');
 			assert.equal((await browser.fetch('/laporan')).status, 200);
-			const capability = browser.cookies.get('zatiaras_pos_sid');
-			assert.ok(capability);
-			browser.cookies.delete('zatiaras_pos_sid');
+			assert.ok(
+				!browser.cookies.get('zatiaras_pos_sid'),
+				'Web checkout must not require a second login cookie'
+			);
+			const mainId = browser.cookies.get('zatiaras_sid');
+			const deviceKey = 'zatiaras_kiosk_' + branch;
+			const device = browser.cookies.get(deviceKey);
+			assert.ok(mainId && device);
+			browser.cookies.delete(deviceKey);
 			assert.equal((await browser.fetch('/api/pos/kiosk')).status, 409);
-			browser.cookies.set('zatiaras_pos_sid', capability);
+			browser.cookies.set(deviceKey, device);
+			browser.cookies.set('zatiaras_sid', branch + '.' + randomUUID());
+			assert.equal((await browser.fetch('/api/pos/kiosk')).status, 401);
+			browser.cookies.set('zatiaras_sid', mainId);
+			const now = Date.now();
+			await db
+				.prepare('UPDATE auth_sessions SET created_at=?,expires_at=? WHERE id=?')
+				.bind(now - 7 * 3600000, now + 3600000, mainId)
+				.run();
+			const renewed = await browser.fetch('/api/session');
+			assert.equal(renewed.status, 200);
+			const expiry = await db
+				.prepare('SELECT expires_at FROM auth_sessions WHERE id=?')
+				.bind(mainId)
+				.first('expires_at');
+			assert.ok(expiry > now + 5 * 3600000);
+			const current = await browser.fetch('/api/pos/kiosk');
+			assert.equal(current.status, 200);
+			assert.equal((await current.json()).expiresAt, expiry);
 		} else assert.deepEqual(loginPayload, { success: true, scope: 'operasional' });
 		const closedSession = await browser.fetch('/api/pos/kiosk');
 		assert.equal(closedSession.status, 200);

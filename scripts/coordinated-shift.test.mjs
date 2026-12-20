@@ -281,6 +281,31 @@ try {
 			userId: 'spoofed'
 		});
 	const check = (token, sid) => post('berau', 'device/session', { token, sid });
+	const webDevice = await enroll();
+	const web = {
+		token: webDevice.token,
+		sid: 'web:berau.' + crypto.randomUUID(),
+		userId: profile.userId,
+		expiresAt: Date.now() + 3600000
+	};
+	const bind = (fields) => post('berau', 'device/bind-web', fields);
+	assert.equal((await bind({ ...web, userId: 'other' })).ok, false);
+	assert.equal((await bind(web)).ok, true);
+	const later = { ...web, expiresAt: Date.now() + 6 * 3600000 };
+	assert.equal((await bind(later)).ok, true);
+	assert.equal((await check(web.token, web.sid)).expiresAt, later.expiresAt);
+	assert.equal((await bind({ ...web, sid: 'web:berau.' + crypto.randomUUID() })).ok, false);
+	await post('berau', 'device/logout', web);
+	assert.equal((await bind(later)).ok, false);
+	assert.equal((await check(web.token, web.sid)).ok, false);
+	assert.equal((await post('berau', 'device/web-status', { sid: web.sid })).revoked, true);
+	const delayed = {
+		...web,
+		token: (await enroll()).token,
+		sid: 'web:berau.' + crypto.randomUUID()
+	};
+	await post('berau', 'device/logout', delayed);
+	assert.equal((await bind(delayed)).ok, false);
 	assert.deepEqual(await check(device2.token, s1.sid), { ok: false });
 	assert.equal((await check(device2.token, s2.sid)).shiftStatus.state, 'uninitialized');
 	assert.equal((await open(device2, s1, 'a')).ok, false);

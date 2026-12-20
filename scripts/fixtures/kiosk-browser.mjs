@@ -495,17 +495,32 @@ export async function exerciseKioskBrowser({
 		await changeShift(pages[1], 'close');
 		if (outage) {
 			await pages[1].goto(origin + '/pos');
+			// Let the initial session read finish before simulating revocation on reconnect.
+			await expect(pages[1].getByRole('main', { name: 'Kasir POS' })).toBeVisible();
 			await expect(pages[1].getByRole('navigation', { name: 'Navigasi utama' })).toBeVisible();
 			await pages[1].route('**/api/pos/kiosk', (route) => route.fulfill({ status: 401 }));
+			const revoked = pages[1].waitForResponse(
+				(response) => response.url() === origin + '/api/pos/kiosk' && response.status() === 401
+			);
 			await pages[1].evaluate(() => window.dispatchEvent(new Event('online')));
-			await expect(pages[1].getByRole('navigation', { name: 'Navigasi utama' })).toHaveCount(0);
+			await revoked;
+			await expect(
+				pages[1].getByRole('navigation', { name: 'Navigasi utama' }),
+				'Server revoked kiosk session'
+			).toHaveCount(0);
 			await pages[1].unroute('**/api/pos/kiosk');
 			const otherTab = await firstPage.context().newPage();
 			await otherTab.goto(origin + '/login');
-			await otherTab.evaluate(() =>
-				localStorage.removeItem('zatiaras_cashier_coordinator_revision')
-			);
-			await expect(firstPage.getByRole('navigation', { name: 'Navigasi utama' })).toHaveCount(0);
+			await otherTab.evaluate(() => {
+				// Logout rotates the revision, invalidating in-flight reads in both tabs.
+				localStorage.setItem('zatiaras_session_revision', crypto.randomUUID());
+				localStorage.removeItem('zatiaras_session');
+				localStorage.removeItem('zatiaras_cashier_coordinator_revision');
+			});
+			await expect(
+				firstPage.getByRole('navigation', { name: 'Navigasi utama' }),
+				'Other tab revoked kiosk session'
+			).toHaveCount(0);
 			await otherTab.close();
 		} else {
 			const otherTab = await firstPage.context().newPage();

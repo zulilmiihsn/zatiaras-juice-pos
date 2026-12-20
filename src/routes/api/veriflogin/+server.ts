@@ -3,7 +3,7 @@ import { bodyErrorResponse, readJsonBody, RequestBodyError } from '$lib/server/r
 import { dev } from '$app/environment';
 import {
 	CASHIER_SESSION_COOKIE,
-	parseKioskSession,
+	bindWebCashier,
 	openKioskSession,
 	readKioskSession
 } from '$lib/server/kiosk/kioskSession';
@@ -59,36 +59,47 @@ export const POST: RequestHandler = async ({ request, getClientAddress, cookies,
 		Boolean(result.sessionId) && (await requiresCoordinatedCheckout(platform, result.body.user));
 	if (result.headers?.['x-kiosk-login'] === 'd1-daily-limit' || kioskRequested) {
 		try {
-			const session = await openKioskSession(platform, cookies, body);
-			const scope = parseKioskSession(session?.id);
-			const kiosk =
-				kioskRequested && scope ? await readKioskSession(platform, cookies, scope) : null;
-			if (
-				session &&
-				(!kioskRequested ||
-					(verified &&
-						kiosk?.branch === verified.branch &&
-						kiosk.userId === verified.profile.userId &&
-						(kiosk.shiftStatus.state === 'closed' || kiosk.shiftStatus.state === 'open')))
-			) {
-				const cashierCookie = sessionCookieOptions(!dev, session.expiresAt - Date.now());
-				setCsrfCookie(cookies, newCsrfToken(), !dev);
-				if (kioskRequested && result.sessionId) {
-					// The verified D1 session retains ordinary cashier permissions. The companion
-					// capability is only used by the coordinator routes for checkout and shift.
-					cookies.set(SESSION_COOKIE, result.sessionId, sessionCookieOptions(!dev));
-					cookies.set(CASHIER_SESSION_COOKIE, session.id, cashierCookie);
+			if (kioskRequested && verified && result.sessionId && result.sessionExpiresAt) {
+				const web = {
+					id: result.sessionId,
+					branch: verified.branch,
+					userId: verified.profile.userId,
+					role: verified.profile.role,
+					expiresAt: result.sessionExpiresAt
+				};
+				// The verified D1 session retains ordinary cashier permissions. The companion
+				// capability is only used by the coordinator routes for checkout and shift.
+				const kiosk = (await bindWebCashier(platform, cookies, web))
+					? await readKioskSession(platform, cookies, { branch: web.branch, sid: 'web:' + web.id })
+					: null;
+				if (
+					kiosk?.userId === web.userId &&
+					(kiosk.shiftStatus.state === 'closed' || kiosk.shiftStatus.state === 'open')
+				) {
+					setCsrfCookie(cookies, newCsrfToken(), !dev);
+					cookies.set(
+						SESSION_COOKIE,
+						web.id,
+						sessionCookieOptions(!dev, web.expiresAt - Date.now())
+					);
+					cookies.delete(CASHIER_SESSION_COOKIE, { path: '/' });
 					return Response.json(
 						{ ...result.body, cashierPos: true },
 						{ headers: { 'Cache-Control': 'no-store' } }
 					);
 				}
-				cookies.delete(CASHIER_SESSION_COOKIE, { path: '/' });
-				cookies.set(SESSION_COOKIE, session.id, cashierCookie);
-				return Response.json(
-					{ success: true, scope: 'operasional' },
-					{ headers: { 'Cache-Control': 'no-store' } }
-				);
+			} else if (!kioskRequested) {
+				const session = await openKioskSession(platform, cookies, body);
+				if (session) {
+					const cashierCookie = sessionCookieOptions(!dev, session.expiresAt - Date.now());
+					setCsrfCookie(cookies, newCsrfToken(), !dev);
+					cookies.delete(CASHIER_SESSION_COOKIE, { path: '/' });
+					cookies.set(SESSION_COOKIE, session.id, cashierCookie);
+					return Response.json(
+						{ success: true, scope: 'operasional' },
+						{ headers: { 'Cache-Control': 'no-store' } }
+					);
+				}
 			}
 		} catch (cause) {
 			// Coordinator unavailability must not crash D1 daily-limit / kiosk fallback with 500.

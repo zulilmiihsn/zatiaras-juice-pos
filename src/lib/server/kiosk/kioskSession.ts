@@ -68,20 +68,51 @@ export function parseKioskSession(id: string | undefined) {
 }
 
 /** The cashier capability can accompany a same-branch web session, but never grants web access. */
-export function getCashierScope(cookies: Pick<Cookies, 'get'>) {
+export function getCashierScope(cookies: Pick<Cookies, 'get'>, quotaFallback = false) {
 	const main = cookies.get(SESSION_COOKIE);
 	const kiosk = parseKioskSession(main);
 	if (kiosk) return { ...kiosk, pairedWebSession: false };
-	const companion = parseKioskSession(cookies.get(CASHIER_SESSION_COOKIE));
-	if (!companion || parseSessionBranch(main) !== companion.branch) return null;
-	return { ...companion, pairedWebSession: true };
+	const branch = parseSessionBranch(main);
+	if (
+		!branch ||
+		!main ||
+		!uuid.test(main.slice(branch.length + 1)) ||
+		!cookies.get('zatiaras_kiosk_' + branch)
+	)
+		return null;
+	if (quotaFallback) {
+		const legacy = parseKioskSession(cookies.get(CASHIER_SESSION_COOKIE));
+		if (legacy?.branch === branch) return { ...legacy, pairedWebSession: true };
+	}
+	return { branch, sid: 'web:' + main, pairedWebSession: true };
+}
+
+export async function bindWebCashier(
+	platform: App.Platform | undefined,
+	cookies: Pick<Cookies, 'get'>,
+	session: { id: string; branch?: string; userId: string; role: string; expiresAt: number }
+) {
+	const branch = parseSessionBranch(session.id);
+	if (
+		!branch ||
+		branch !== session.branch ||
+		!['kasir', 'pemilik'].includes(session.role) ||
+		session.expiresAt <= Date.now()
+	)
+		return false;
+	const result = await requestDevice(platform, branch, cookies, 'bind-web', {
+		sid: 'web:' + session.id,
+		userId: session.userId,
+		expiresAt: session.expiresAt
+	});
+	return result?.ok === true;
 }
 
 async function requestDevice(
 	platform: App.Platform | undefined,
 	branch: BranchId,
 	cookies: Pick<Cookies, 'get'>,
-	action: 'login' | 'session' | 'logout' | 'shift-open' | 'shift-close' | 'sale',
+	action: 'login' | 'bind-web' | 'session' | 'logout' | 'shift-open' | 'shift-close' | 'sale',
 	fields: Record<string, unknown>
 ) {
 	const token = cookies.get('zatiaras_kiosk_' + branch);

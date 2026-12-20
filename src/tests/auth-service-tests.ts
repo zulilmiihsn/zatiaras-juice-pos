@@ -588,6 +588,58 @@ test('kuota tulis sesi memicu mode kios hanya setelah password benar', async () 
 });
 
 // 1. Sukses: 200 + sessionId + cookie payload user.
+await test('logout saat kuota D1 habis mencabut akses koordinator dan menghapus cookie', async () => {
+	const hook = registerHooks({
+		resolve(specifier, context, next) {
+			return specifier === '$app/environment'
+				? { url: 'data:text/javascript,export const dev=true;', shortCircuit: true }
+				: next(specifier, context);
+		}
+	});
+	const { POST } = await import('../routes/api/logout/+server').finally(() => hook.deregister());
+	const { getCashierScope } = await import('../lib/server/kiosk/kioskSession');
+	const main = 'samarinda.' + crypto.randomUUID();
+	const old = crypto.randomUUID();
+	const jar = new Map([
+		['zatiaras_sid', main],
+		['zatiaras_kiosk_samarinda', crypto.randomUUID()],
+		['zatiaras_pos_sid', 'operasional:samarinda:' + old]
+	]);
+	const cookies = {
+		get: (key: string) => jar.get(key),
+		delete: (key: string) => jar.delete(key),
+		set: (key: string, value: string) => jar.set(key, value)
+	};
+	assert.equal(getCashierScope(cookies, true)?.sid, old);
+	assert.equal(getCashierScope(cookies)?.sid, 'web:' + main);
+	const revoked: string[] = [];
+	const platform = {
+		env: {
+			DB_SAMARINDA_GROUP: {
+				prepare() {
+					throw new Error('D1_ERROR: daily write limit exceeded');
+				}
+			},
+			REALTIME_HUB: {
+				idFromName: (name: string) => name,
+				get: () => ({
+					fetch: async (req: Request) => {
+						assert.equal(new URL(req.url).pathname, '/device/logout');
+						revoked.push((await req.json()).sid);
+						return Response.json({ ok: true });
+					}
+				})
+			}
+		}
+	};
+	const response = await POST({ cookies, platform } as never);
+	assert.equal(response.status, 503);
+	assert.deepEqual(revoked, ['web:' + main, old]);
+	assert.equal(getCashierScope(cookies, true), null);
+	assert.equal(jar.has('zatiaras_sid'), false);
+	assert.equal(jar.has('zatiaras_pos_sid'), false);
+});
+
 {
 	const { db, close } = await createTestD1();
 	try {
