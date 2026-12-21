@@ -1,5 +1,10 @@
 import { subscribeToRealtimeTable } from '$lib/realtime/durableObjectClient';
-import { actOnWebOrder, fetchWebOrders, type WebOrder } from '$lib/services/webOrderService';
+import {
+	actOnWebOrder,
+	fetchWebOrders,
+	type WebOrder,
+	type WebOrderAction
+} from '$lib/services/webOrderService';
 import { orderNotifications } from './orderNotificationState.svelte';
 
 // One queue per signed-in operator. Route changes keep the subscription and the last snapshot.
@@ -31,15 +36,15 @@ function createQueue(identity: string) {
 	let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 	let initialized = false;
+	function arrivalKey(order: WebOrder) {
+		return order.state === 'PENDING_APPROVAL' ? `review:${order.id}` : order.id;
+	}
+
 	function display(next: WebOrder[]) {
 		if (initialized) {
-			const added = next.filter((row) => !orders.some((prior) => prior.id === row.id));
-			if (added.length)
-				void orderNotifications.webArrival(
-					identity,
-					added.map((row) => row.id),
-					() => !disposed
-				);
+			const currentKeys = new Set(orders.map(arrivalKey));
+			const added = next.map(arrivalKey).filter((key) => !currentKeys.has(key));
+			if (added.length) void orderNotifications.webArrival(identity, added, () => !disposed);
 		}
 		initialized = true;
 		orders = next;
@@ -84,21 +89,29 @@ function createQueue(identity: string) {
 		}
 	}
 
-	async function act(order: WebOrder, action: 'terima' | 'tolak', onAccepted: () => void) {
+	async function act(
+		order: WebOrder,
+		action: WebOrderAction,
+		onAccepted?: () => void,
+		verifiedKioskPayTotal?: number
+	) {
 		if (disposed || busyId) return;
 		read?.abort();
 		read = null;
 		busyId = order.id;
 		message = null;
 		try {
-			const result = await actOnWebOrder(order.id, action);
+			const result = await actOnWebOrder(order.id, action, verifiedKioskPayTotal);
 			if (!result.ok) {
 				message = result.message;
 				return;
 			}
 			if (disposed) return;
 			display(orders.filter((candidate) => candidate.id !== order.id));
-			if (action === 'terima') onAccepted();
+			if (result.webSynced === false) {
+				message = `Penjualan ${order.id} sudah tercatat. Status web belum sinkron. Periksa antrean dan jangan tagih ulang.`;
+			}
+			if (action === 'terima') onAccepted?.();
 		} catch (error) {
 			console.warn('[antrean-web] aksi gagal', error);
 			message = 'Tidak bisa menghubungi server. Coba lagi.';

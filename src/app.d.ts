@@ -61,6 +61,16 @@ declare global {
 				WEB_ORDERS_URL?: string;
 				/** Rahasia bersama dengan POS_API_TOKEN di situs pesan. */
 				WEB_ORDERS_TOKEN?: string;
+				/** Kunci HMAC-SHA256 opsional untuk bukti intake notifikasi Android staging. */
+				POS_ANDROID_WEB_INTAKE_KEY?: string;
+				NATIVE_ANDROID_PUSH_MODE?: string;
+				NATIVE_ANDROID_PUSH_HOST?: string;
+				NATIVE_ANDROID_FCM_PROJECT_ID?: string;
+				NATIVE_ANDROID_FCM_CREDENTIALS?: string;
+				NATIVE_ANDROID_PUSH?: {
+					idFromName(nama: string): unknown;
+					get(id: unknown): { fetch(request: Request): Promise<Response> };
+				};
 			};
 			context?: { waitUntil(promise: Promise<unknown>): void };
 		}

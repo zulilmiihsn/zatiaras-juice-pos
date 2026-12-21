@@ -8,11 +8,15 @@ export interface WebItem {
 	size?: 'REG' | 'JUMBO';
 	sweet?: string;
 	ice?: string;
+	addOns?: { id: string; name: string; price: number }[];
+	note?: string;
 }
 
 export interface WebOrder {
 	id: string;
-	state: 'AWAITING_CASHIER' | 'PAID';
+	state: 'AWAITING_CASHIER' | 'PAID' | 'PENDING_APPROVAL';
+	channel?: 'KIOSK';
+	group?: { whatsapp: string; pickupAt: number; retryPayment?: boolean };
 	name: string;
 	pickupNote: string | null;
 	note: string | null;
@@ -29,6 +33,8 @@ export interface WebOrdersPayload {
 	orders: WebOrder[];
 }
 
+export type WebOrderAction = 'terima' | 'tolak' | 'APPROVED' | 'REJECTED';
+
 export async function fetchWebOrders(signal?: AbortSignal): Promise<WebOrdersPayload | null> {
 	const response = await fetch('/api/antrean/web', { cache: 'no-store', signal });
 	if (!response.ok) return null;
@@ -38,14 +44,32 @@ export async function fetchWebOrders(signal?: AbortSignal): Promise<WebOrdersPay
 
 export async function actOnWebOrder(
 	orderId: string,
-	action: 'terima' | 'tolak'
-): Promise<{ ok: true } | { ok: false; message: string }> {
-	const response = await fetchWithCsrfRetry(`/api/antrean/web/${orderId}/${action}`, {
-		method: 'POST'
-	});
+	action: WebOrderAction,
+	verifiedKioskPayTotal?: number
+): Promise<{ ok: true; webSynced?: boolean } | { ok: false; message: string }> {
+	const review = action === 'APPROVED' || action === 'REJECTED';
+	const body = review
+		? { to: action }
+		: verifiedKioskPayTotal === undefined
+			? undefined
+			: { verifiedKioskPayTotal };
+	const response = await fetchWithCsrfRetry(
+		`/api/antrean/web/${orderId}/${review ? 'tinjau' : action}`,
+		{
+			method: 'POST',
+			...(body && {
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(body)
+			})
+		}
+	);
 	if (!response.ok) {
 		const message = await parseApiError(response, 'Gagal memproses pesanan web');
 		return { ok: false, message };
+	}
+	if (action === 'terima' && verifiedKioskPayTotal !== undefined) {
+		const result = (await response.json()) as { data?: { webSynced?: boolean } };
+		return { ok: true, webSynced: result.data?.webSynced };
 	}
 	return { ok: true };
 }

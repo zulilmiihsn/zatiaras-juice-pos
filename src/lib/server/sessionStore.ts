@@ -8,6 +8,7 @@ import { MS_PER_HOUR } from '$lib/constants/time';
 import { parseSessionBranch } from './authSessionReader';
 export { getAuthSession } from './authSessionReader';
 import { revokeNotificationSession } from '$lib/server/orderNotifications/useCase';
+import { revokeStageNativePushSession } from '$lib/server/nativeAndroidPush';
 
 export interface AuthSession {
 	id: string;
@@ -189,6 +190,8 @@ export async function deleteAuthSession(
 		.bind(sessionId, branch)
 		.run();
 	await revokeNotificationSession(platform, branchContext(branch), sessionId);
+	// Best-effort cleanup for staging Android push enrollment on session logout.
+	await revokeStageNativePushSession(platform?.env, branch, sessionId);
 	const hub = platform?.env?.REALTIME_HUB;
 	if (hub) {
 		try {

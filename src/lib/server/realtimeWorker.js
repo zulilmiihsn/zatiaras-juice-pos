@@ -13,6 +13,7 @@ import { drainConfiguredKioskBranch } from './kiosk/scheduledKioskProjection';
 import { checkOpsAlerts } from './opsAlerts';
 import { isLegacyCutoverPaused } from './cutoverMaintenance';
 export { RealtimeDurableObject } from './kiosk/cashierRealtimeHub';
+export { StageAndroidPushRegistry } from './nativeAndroidPush';
 const DAILY_CRON = '0 3 * * *';
 const MINUTE_CRON = '* * * * *';
 const AUDIT_ROWS_PER_SHARD = 1000;

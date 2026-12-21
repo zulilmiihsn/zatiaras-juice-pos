@@ -1,8 +1,10 @@
+import { KIOSK_MAX_ADD_ONS, KIOSK_MAX_LINES, KIOSK_MAX_QUANTITY } from '$lib/utils/kioskSaleInput';
 import { outletForBranch, type BranchId } from '../branchResolver';
 import {
 	WebOrderError,
 	type FetchLike,
 	type WebOrder,
+	type WebOrderAddOn,
 	type WebOrderItem,
 	type WebOrderState,
 	type WebOrdersConfig
@@ -39,70 +41,124 @@ export function readWebOrdersConfig(
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null;
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isCatalogId(value: unknown): value is string {
+	return typeof value === 'string' && !!value && value === value.trim() && value.length <= 128;
+}
+
+export function parseWebAddOns(raw: unknown): WebOrderAddOn[] | null {
+	if (raw === undefined) return [];
+	if (!Array.isArray(raw) || raw.length > KIOSK_MAX_ADD_ONS) return null;
+	const selected: WebOrderAddOn[] = [];
+	for (const entry of raw) {
+		if (!isRecord(entry) || Object.keys(entry).length !== 3) return null;
+		const { id, name, price } = entry;
+		if (
+			!isCatalogId(id) ||
+			selected.some((item) => item.id === id) ||
+			typeof name !== 'string' ||
+			!name.trim() ||
+			typeof price !== 'number' ||
+			!Number.isSafeInteger(price) ||
+			price < 0
+		)
+			return null;
+		selected.push({ id, name, price });
+	}
+	return selected;
 }
 
 function parseItem(raw: unknown): WebOrderItem | null {
 	if (!isRecord(raw)) return null;
-	const qty = Number(raw.qty);
-	const unitPrice = Number(raw.unitPrice);
-	if (typeof raw.menuItemId !== 'string' || !raw.menuItemId) return null;
-	const posProductId = raw.posProductId;
-	if (
-		posProductId !== undefined &&
-		(typeof posProductId !== 'string' ||
-			!posProductId ||
-			posProductId !== posProductId.trim() ||
-			posProductId.length > 128)
-	)
+	const { menuItemId, posProductId, qty, unitPrice, note, size, sweet, ice } = raw;
+	if (typeof menuItemId !== 'string' || !menuItemId.trim()) return null;
+	if (raw.name !== undefined && (typeof raw.name !== 'string' || !raw.name.trim())) return null;
+	if (posProductId !== undefined && !isCatalogId(posProductId)) return null;
+	if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > KIOSK_MAX_QUANTITY)
 		return null;
-	if (!Number.isInteger(qty) || qty < 1 || qty > 99) return null;
-	if (!Number.isFinite(unitPrice) || unitPrice < 0) return null;
-	const pick = <T extends string>(value: unknown, allowed: readonly T[]): T | undefined =>
-		allowed.includes(value as T) ? (value as T) : undefined;
+	if (typeof unitPrice !== 'number' || !Number.isSafeInteger(unitPrice) || unitPrice <= 0)
+		return null;
+	if (note !== undefined && (typeof note !== 'string' || note.length > 120)) return null;
+	if (size !== undefined && size !== 'REG' && size !== 'JUMBO') return null;
+	const isLevel = (value: unknown) =>
+		value === undefined || value === 'NORMAL' || value === 'LESS' || value === 'NONE';
+	if (!isLevel(sweet) || !isLevel(ice)) return null;
+	const addOns = parseWebAddOns(raw.addOns);
+	if (!addOns) return null;
 	return {
-		menuItemId: raw.menuItemId,
+		menuItemId,
 		...(posProductId === undefined ? {} : { posProductId }),
-		name: typeof raw.name === 'string' ? raw.name : undefined,
+		...(addOns.length ? { addOns } : {}),
+		...(note?.trim() ? { note: note.trim() } : {}),
+		name: raw.name,
 		qty,
 		unitPrice,
-		size: pick(raw.size, ['REG', 'JUMBO'] as const),
-		sweet: pick(raw.sweet, ['NORMAL', 'LESS', 'NONE'] as const),
-		ice: pick(raw.ice, ['NORMAL', 'LESS', 'NONE'] as const)
+		size,
+		sweet,
+		ice
 	};
 }
 
 /** Satu pesanan dari API web. Bentuk yang tidak sah dibuang, bukan ditebak. */
 export function parseWebOrder(raw: unknown): WebOrder | null {
 	if (!isRecord(raw)) return null;
-	const { id, outletId, state, name } = raw;
+	const { id, outletId, state, name, channel } = raw;
 	if (typeof id !== 'string' || !WEB_ORDER_ID.test(id)) return null;
 	if (typeof outletId !== 'string' || typeof name !== 'string') {
 		return null;
 	}
-	if (state !== 'AWAITING_CASHIER' && state !== 'PAID') return null;
-	const total = Number(raw.total);
-	const uniqueCode = Number(raw.uniqueCode);
-	const payTotal = Number(raw.payTotal);
-	if (!Number.isInteger(total) || total <= 0) return null;
-	if (state === 'PAID') {
-		if (raw.uniqueCode !== 0 || raw.payTotal !== raw.total) return null;
+	if (state !== 'AWAITING_CASHIER' && state !== 'PAID' && state !== 'PENDING_APPROVAL') return null;
+	if (channel !== undefined && channel !== 'KIOSK') return null;
+	if (channel === 'KIOSK' && (state !== 'AWAITING_CASHIER' || raw.group !== undefined)) return null;
+	let group: WebOrder['group'];
+	if (raw.group != null || state === 'PENDING_APPROVAL') {
+		if (!isRecord(raw.group)) return null;
+		const { whatsapp, pickupAt } = raw.group;
+		if (
+			typeof whatsapp !== 'string' ||
+			!/^\+?[1-9]\d{7,14}$/.test(whatsapp) ||
+			typeof pickupAt !== 'number' ||
+			!Number.isSafeInteger(pickupAt) ||
+			pickupAt <= 0 ||
+			!Number.isFinite(new Date(pickupAt).getTime())
+		)
+			return null;
+		group = { whatsapp, pickupAt, ...(raw.group.retryPayment === true && { retryPayment: true }) };
+	}
+	const { total, uniqueCode, payTotal } = raw;
+	if (typeof total !== 'number' || !Number.isSafeInteger(total) || total <= 0) return null;
+	if (typeof uniqueCode !== 'number' || !Number.isSafeInteger(payTotal)) return null;
+	if (channel === 'KIOSK' || state === 'PAID' || state === 'PENDING_APPROVAL') {
+		if (uniqueCode !== 0 || payTotal !== total) return null;
 	} else if (!Number.isInteger(uniqueCode) || uniqueCode < 1 || uniqueCode > 99) return null;
 	if (payTotal !== total + uniqueCode) return null;
-	if (!Array.isArray(raw.items) || raw.items.length === 0 || raw.items.length > 30) return null;
-	const items = raw.items.map(parseItem);
-	if (items.some((item) => item === null)) return null;
+	if (
+		!Array.isArray(raw.items) ||
+		raw.items.length === 0 ||
+		raw.items.length > (group ? KIOSK_MAX_LINES : 30)
+	)
+		return null;
+	const items: WebOrderItem[] = [];
+	for (const rawItem of raw.items) {
+		const item = parseItem(rawItem);
+		if (!item || ((group || channel === 'KIOSK') && !item.posProductId)) return null;
+		items.push(item);
+	}
 	return {
 		id,
 		outletId,
 		state,
+		...(channel && { channel }),
+		...(group && { group }),
 		name,
 		pickupNote: typeof raw.pickupNote === 'string' ? raw.pickupNote : null,
 		note: typeof raw.note === 'string' ? raw.note : null,
 		total,
 		uniqueCode,
 		payTotal,
-		items: items as WebOrderItem[],
+		items,
 		createdAt: Number(raw.createdAt) || 0
 	};
 }
@@ -192,7 +248,10 @@ export async function listWebOrders(
 	return (await fetchWebOrderQueue(config, outletId, fetchImpl)).orders;
 }
 
-/** 'illegal' = situs pesan menolak perpindahan (sudah di status itu atau tidak boleh dari status sekarang). */
+/**
+ * 'illegal' = situs pesan menolak perpindahan (sudah di status itu atau tidak boleh dari status sekarang).
+ * 'closed' = pesanan (mis. KIOSK_QRIS) sudah kedaluwarsa atau dibatalkan (HTTP 410).
+ */
 export async function setWebOrderState(
 	config: WebOrdersConfig,
 	outletId: string,
@@ -200,7 +259,7 @@ export async function setWebOrderState(
 	to: WebOrderState,
 	fetchImpl: FetchLike = fetch,
 	queueNumber?: number | null
-): Promise<'ok' | 'illegal' | 'not_found'> {
+): Promise<'ok' | 'illegal' | 'not_found' | 'closed'> {
 	if (!WEB_ORDER_ID.test(id)) throw new WebOrderError(400, 'Kode pesanan web tidak valid');
 	let response: Response;
 	try {
@@ -216,6 +275,7 @@ export async function setWebOrderState(
 	}
 	if (response.ok) return 'ok';
 	if (response.status === 409) return 'illegal';
+	if (response.status === 410) return 'closed';
 	if (response.status === 404) return 'not_found';
 	throw new WebOrderError(502, 'Situs pesan menolak perubahan status');
 }

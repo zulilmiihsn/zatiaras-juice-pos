@@ -147,6 +147,181 @@ test('web orders refresh on branch events across tabs, reconnect and manual relo
 	expect(mobileCard!.y).toBeGreaterThanOrEqual(mobileHeader!.y + mobileHeader!.height);
 });
 
+test('outlet order sends the checked QRIS amount only after cashier confirmation', async ({
+	page
+}) => {
+	await loginAsOwner(page);
+	const order = {
+		id: 'ZT-OUT222',
+		name: 'Pelanggan outlet',
+		channel: 'KIOSK',
+		state: 'AWAITING_CASHIER',
+		items: [{ menuItemId: 'm1', name: 'Jus Jeruk', qty: 1 }],
+		total: 15000,
+		uniqueCode: 0,
+		payTotal: 15000
+	};
+	const acceptCalls: unknown[] = [];
+	await page.route('**/api/antrean/web', async (route) => {
+		await route.fulfill({
+			json: {
+				ok: true,
+				data: { enabled: true, unavailable: false, orders: acceptCalls.length ? [] : [order] }
+			}
+		});
+	});
+	await page.route(`**/api/antrean/web/${order.id}/terima`, async (route) => {
+		acceptCalls.push(route.request().postDataJSON());
+		await route.fulfill({ json: { ok: true } });
+	});
+	await page.goto('/antrean');
+	const card = page.getByTestId('web-order-card').filter({ hasText: order.id });
+	await expect(card).toContainText('Di outlet');
+	await expect(card).not.toContainText('kode unik');
+	const accept = card.getByRole('button', { name: 'Cek QRIS dan terima' });
+
+	const dismissed = page.waitForEvent('dialog').then(async (dialog) => {
+		await dialog.dismiss();
+		return dialog.message();
+	});
+	await accept.click();
+	const confirmation = await dismissed;
+	expect(confirmation).toContain(order.id);
+	expect(confirmation).toContain('di depan kasir');
+	expect(confirmation).toContain('nomor referensi');
+	await expect(card).toBeVisible();
+	expect(acceptCalls).toEqual([]);
+
+	page.once('dialog', (dialog) => dialog.accept());
+	await accept.click();
+	await expect(card).toHaveCount(0);
+	expect(acceptCalls).toEqual([{ verifiedKioskPayTotal: order.payTotal }]);
+});
+
+test('group review stays in Masuk and uses the review route before payment', async ({ page }) => {
+	await loginAsOwner(page);
+	const order = {
+		id: 'ZT-GRP222',
+		name: 'Rombongan Kalimantan',
+		state: 'PENDING_APPROVAL',
+		pickupNote: '18 Desember 2026, 15.00 WITA',
+		group: { whatsapp: '6281234567890', pickupAt: 1797577200000, retryPayment: false },
+		items: [{ menuItemId: 'm1', name: 'Jus Jeruk', qty: 25 }],
+		total: 375000,
+		uniqueCode: 0,
+		payTotal: 375000
+	};
+	let available = true;
+	const reviewCalls: unknown[] = [];
+	await page.route('**/api/antrean/web', async (route) => {
+		await route.fulfill({
+			json: {
+				ok: true,
+				data: { enabled: true, unavailable: false, orders: available ? [order] : [] }
+			}
+		});
+	});
+	await page.route('**/api/antrean/web/ZT-GRP222/tinjau', async (route) => {
+		reviewCalls.push(route.request().postDataJSON());
+		if (reviewCalls.length === 1) {
+			order.group.retryPayment = true;
+			await route.fulfill({ status: 502, json: { message: 'QRIS belum tersedia' } });
+			return;
+		}
+		available = false;
+		await route.fulfill({ json: { ok: true } });
+	});
+	await page.goto('/antrean');
+	const card = page.getByTestId('web-order-card').filter({ hasText: order.id });
+	await expect(card).toContainText(order.group.whatsapp);
+	await expect(card).toContainText(order.pickupNote);
+	await expect(card.getByRole('button', { name: 'Tolak permintaan' })).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Uang masuk, terima' })).toHaveCount(0);
+	await card.getByRole('button', { name: 'Setujui pesanan' }).click();
+	await expect(card.getByRole('button', { name: 'Coba lagi' })).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Tolak permintaan' })).toHaveCount(0);
+	await card.getByRole('button', { name: 'Coba lagi' }).click();
+	await expect(card).toHaveCount(0);
+	await expect(page.getByRole('tab', { name: 'Masuk', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	expect(reviewCalls).toEqual([{ to: 'APPROVED' }, { to: 'APPROVED' }]);
+});
+
+test('web order arriving while the browser is offline appears once on reconnect without reload', async ({
+	page,
+	context
+}) => {
+	await loginAsOwner(page);
+	await page.routeWebSocket('**/api/realtime?*', (socket) => {
+		socket.onMessage(() => {});
+	});
+	let waiting = false;
+	let initialLoaded = false;
+	let offlineFetches = 0;
+	await page.route('**/api/antrean/web', async (route) => {
+		if (waiting) offlineFetches += 1;
+		else initialLoaded = true;
+		const orders = waiting
+			? [
+					{
+						id: 'ZT-OFFLINE1',
+						name: 'Pesanan uji offline',
+						state: 'AWAITING_CASHIER',
+						items: [],
+						total: 10000,
+						uniqueCode: 16,
+						payTotal: 10016
+					}
+				]
+			: [];
+		await route.fulfill({
+			json: { ok: true, data: { enabled: true, unavailable: false, orders } }
+		});
+	});
+	await page.route('**/api/antrean?*', async (route) => {
+		await route.fulfill({
+			json: {
+				ok: true,
+				data: {
+					items: [],
+					hasMore: false,
+					nextCursor: null,
+					pending_count: 0,
+					counts: { pending: 0, processing: 0, done: 0 }
+				}
+			}
+		});
+	});
+	await page.goto('/antrean');
+	await expect.poll(() => initialLoaded).toBe(true);
+	await expect(page.getByText('Belum ada pesanan masuk', { exact: true })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Pesanan web menunggu kasir' })).toHaveCount(0);
+	await expect(page.getByTestId('web-order-card')).toHaveCount(0);
+	let navigations = 0;
+	page.on('framenavigated', (frame) => {
+		if (frame === page.mainFrame()) navigations += 1;
+	});
+	const baselineNavigations = navigations;
+	try {
+		await context.setOffline(true);
+		await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+		waiting = true;
+		await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+		await expect(page.getByTestId('web-order-card')).toHaveCount(0);
+		expect(offlineFetches).toBe(0);
+		expect(navigations).toBe(baselineNavigations);
+	} finally {
+		await context.setOffline(false);
+	}
+	await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+	const card = page.getByTestId('web-order-card').filter({ hasText: 'ZT-OFFLINE1' });
+	await expect(card).toBeVisible({ timeout: 15000 });
+	await expect(page.getByTestId('web-order-card')).toHaveCount(1);
+	expect(navigations).toBe(baselineNavigations);
+});
+
 test('owner checkout appears in Antrean with Indonesian labels', async ({ page }) => {
 	await loginAsOwner(page);
 	const customer = `UAT Antrean ${Date.now().toString().slice(-6)}`;
