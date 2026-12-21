@@ -9,7 +9,8 @@ import {
 	type CoordinatedSaleRecord
 } from '../checkout/coordinatedSale';
 import { DomainError } from '../domainError';
-import { WEB_ORDER_ID } from '../webOrders/client';
+import { parseWebAddOns, WEB_ORDER_ID } from '../webOrders/client';
+import type { WebOrderAddOn } from '../webOrders/types';
 import { KIOSK_CATALOG_KEY, readKioskCatalog } from './kioskCatalog';
 import { requestKioskOwner } from './kioskOwnerClient';
 
@@ -27,7 +28,7 @@ type WebOrderCommand =
 			actorId: string;
 			total: number;
 			customerName: string;
-			lines: ReturnType<typeof parseKioskSaleLines>;
+			lines: Array<ReturnType<typeof parseKioskSaleLines>[number] & { addOns?: WebOrderAddOn[] }>;
 	  };
 
 export async function requestKioskWebOrder(
@@ -111,15 +112,29 @@ export async function handleKioskWebOrder(
 		throw new DomainError(400, cause instanceof Error ? cause.message : 'Item pesanan tidak valid');
 	}
 	let total = 0;
-	const items = lines.map((line) => {
+	const items = lines.map((line, index) => {
 		const product = products.find((entry) => entry.id === line.productId);
-		const price = line.portion === 'jumbo' ? product?.hargaJumbo : product?.harga;
-		if (!product || price !== line.unitPrice || line.addOnIds.length)
+		const base = line.portion === 'jumbo' ? product?.hargaJumbo : product?.harga;
+		if (!product || !base)
+			throw new DomainError(409, 'Harga atau produk di kios berbeda dari pesanan web');
+		const selected = parseWebAddOns(command.lines?.[index].addOns);
+		if (!selected || selected.length !== line.addOnIds.length)
+			throw new DomainError(400, 'Tambahan pesanan web tidak valid');
+		const extras = selected.map(({ id, name, price }, i) => {
+			const extra = product.addOns.find((entry) => entry.id === id);
+			if (id !== line.addOnIds[i] || !extra || extra.nama !== name || extra.harga !== price)
+				throw new DomainError(409, 'Tambahan di kios berbeda dari pesanan web');
+			return extra;
+		});
+		const price = base + extras.reduce((sum, extra) => sum + extra.harga, 0);
+		if (price !== line.unitPrice)
 			throw new DomainError(409, 'Harga atau produk di kios berbeda dari pesanan web');
 		total += price * line.qty;
 		return {
 			product_id: product.id,
 			product_price_token: product.price_token,
+			add_on_ids: extras.map((extra) => extra.id),
+			add_on_price_tokens: extras.map((extra) => extra.price_token),
 			porsi: line.portion,
 			jumlah: line.qty,
 			gula: line.gula,

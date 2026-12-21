@@ -33,10 +33,12 @@ import {
 	webKeys,
 	webOrderIdFromKey
 } from './mapping';
+import { loadPublicMenu } from './publicMenu';
 import { findCommittedKeys, findCommittedSales, loadProductIdsByName } from './repository';
 import {
 	WebOrderError,
 	type FetchLike,
+	type GroupReview,
 	type WebOrder,
 	type WebOrderState,
 	type WebOrdersConfig
@@ -104,6 +106,8 @@ async function pushStates(
 		);
 		if (state === 'not_found')
 			throw new WebOrderError(404, 'Pesanan tidak ditemukan di situs pesan');
+		if (state === 'closed')
+			throw new WebOrderError(410, 'Pesanan web sudah kedaluwarsa atau dibatalkan');
 	}
 }
 
@@ -137,7 +141,10 @@ export async function listWebOrdersForBranch(
 	const committed = await findCommittedSales(
 		db,
 		branch,
-		[...orders.map((order) => order.id), ...reconcile.keys()].flatMap(webKeys)
+		[
+			...orders.filter((order) => order.state !== 'PENDING_APPROVAL').map((order) => order.id),
+			...reconcile.keys()
+		].flatMap(webKeys)
 	);
 	// The web retains unfinished progress until the POS projection catches up. Subsequent
 	// polls retry missing transitions only, including a failed READY after the cashier accepted.
@@ -161,6 +168,10 @@ export async function listWebOrdersForBranch(
 	}
 	const waiting: WebOrder[] = [];
 	for (const order of orders) {
+		if (order.state === 'PENDING_APPROVAL') {
+			waiting.push(order);
+			continue;
+		}
 		const key = webKeys(order.id).find((candidate) => committed.has(candidate));
 		if (!key) {
 			if (coordinated) {
@@ -231,7 +242,7 @@ export async function acceptWebOrder(
 	branch: BranchContext,
 	session: CheckoutSession,
 	orderId: string,
-	deps: WebOrderDeps = {}
+	options: WebOrderDeps & { verifiedKioskPayTotal?: number } = {}
 ): Promise<AcceptWebOrderResult> {
 	if (!WEB_ORDER_ID.test(orderId)) throw new WebOrderError(400, 'Kode pesanan web tidak valid');
 	const { config, outletId } = requireSetup(platform, branch);
@@ -245,7 +256,7 @@ export async function acceptWebOrder(
 				outletId,
 				orderId,
 				['CONFIRMED', 'PREPARING'],
-				deps.fetchImpl,
+				options.fetchImpl,
 				nomor_harian
 			);
 			return { nomor_harian, idempotent, webSynced: true };
@@ -265,7 +276,7 @@ export async function acceptWebOrder(
 
 	let orders: WebOrder[];
 	try {
-		orders = await listWebOrders(config, outletId, deps.fetchImpl);
+		orders = await listWebOrders(config, outletId, options.fetchImpl);
 	} catch (error) {
 		if (error instanceof WebOrderError) {
 			throw new WebOrderError(502, 'Situs pesan tidak merespons. Coba lagi sebentar.');
@@ -278,6 +289,15 @@ export async function acceptWebOrder(
 		const committed = await findCommittedKeys(db, branch, webKeys(orderId));
 		if (committed.has(key)) return { nomor_harian: null, idempotent: true, webSynced: true };
 		throw new WebOrderError(404, 'Pesanan web tidak ditemukan atau sudah kedaluwarsa');
+	}
+	if (order.state === 'PENDING_APPROVAL') {
+		throw new WebOrderError(409, 'Setujui pesanan grup dan tunggu pembayaran sebelum menerima.');
+	}
+	if (order.channel === 'KIOSK' && options.verifiedKioskPayTotal !== order.payTotal) {
+		throw new WebOrderError(
+			409,
+			'Cocokkan kode pesanan, bukti bayar, dan nominal QRIS yang masuk.'
+		);
 	}
 
 	const legacyProducts = order.items.some((item) => item.posProductId === undefined)
@@ -298,12 +318,13 @@ export async function acceptWebOrder(
 			actorId: session.userId,
 			total: order.total,
 			customerName: customerLabel(order),
-			lines: items.map((item) => ({
+			lines: items.map((item, index) => ({
 				productId: item.product_id,
 				qty: item.jumlah,
 				unitPrice: item.unitPrice,
 				portion: item.porsi === 'jumbo' ? 'jumbo' : 'reguler',
-				addOnIds: [],
+				addOnIds: item.add_on_ids,
+				addOns: order.items[index].addOns,
 				gula: item.gula ?? undefined,
 				es: item.es ?? undefined,
 				catatan: item.catatan ?? undefined
@@ -314,18 +335,43 @@ export async function acceptWebOrder(
 		return confirm(result.orderNumber, result.status === 'replayed');
 	}
 
+	// Quote POS memeriksa harga tambahan, tetapi hanya menu cabang yang memuat penugasan per produk.
+	if (items.some((item) => item.add_on_ids.length || item.porsi === 'jumbo')) {
+		const menu = await loadPublicMenu(platform, outletId);
+		for (const item of items) {
+			const product = menu.items.find((entry) => entry.id === item.product_id);
+			if (
+				!product ||
+				(item.porsi === 'jumbo' && !product.jumboPrice) ||
+				item.add_on_ids.some((id) => !product.addOns?.some((extra) => extra.id === id))
+			)
+				throw new WebOrderError(409, 'Porsi atau tambahan tidak tersedia untuk produk ini');
+		}
+	}
 	const checkoutItems = items.map(({ unitPrice: _unitPrice, ...rest }) => rest);
 	// Harga selalu dihitung ulang dari katalog POS. Beda dengan harga web ditolak, bukan diam-diam dipilih.
 	const quote = await buildPosQuote(platform, branch, session, { items: checkoutItems });
-	// Perubahan berlawanan antaritem tetap perlu diperiksa meski totalnya sama.
-	const totalChanged = quote.total_amount !== order.total;
-	if (totalChanged || items.some((item, i) => quote.items[i]?.product_price !== item.unitPrice)) {
-		const reason = totalChanged
-			? `Harga di POS (Rp${quote.total_amount.toLocaleString('id-ID')}) berbeda dari harga di web (Rp${order.total.toLocaleString('id-ID')})`
-			: 'Harga per item di POS berbeda dari pesanan web';
+	for (const [index, line] of quote.items.entries()) {
+		const item = order.items[index];
+		const selected = item.addOns ?? [];
+		if (
+			line.line_total !== item.unitPrice * item.qty ||
+			line.add_ons.length !== selected.length ||
+			line.add_ons.some(
+				({ id, nama, harga }, i) =>
+					id !== selected[i].id || nama !== selected[i].name || harga !== selected[i].price
+			)
+		) {
+			throw new WebOrderError(
+				409,
+				'Harga atau tambahan di POS berbeda dari pesanan web. Jangan tagih ulang. Cocokkan bukti QRIS dan riwayat dengan pemilik.'
+			);
+		}
+	}
+	if (quote.total_amount !== order.total) {
 		throw new WebOrderError(
 			409,
-			`${reason}. Jangan tagih ulang. Cocokkan bukti QRIS dan riwayat dengan pemilik.`
+			`Harga di POS (Rp${quote.total_amount.toLocaleString('id-ID')}) berbeda dari harga di web (Rp${order.total.toLocaleString('id-ID')}). Jangan tagih ulang. Cocokkan bukti QRIS dan riwayat dengan pemilik.`
 		);
 	}
 
@@ -361,6 +407,9 @@ export async function rejectWebOrder(
 	const orders = await listWebOrders(config, outletId, deps.fetchImpl);
 	const order = orders.find((item) => item.id === orderId);
 	if (!order) throw new WebOrderError(404, 'Pesanan web tidak ditemukan atau sudah kedaluwarsa');
+	if (order.state === 'PENDING_APPROVAL') {
+		throw new WebOrderError(409, 'Gunakan tombol Tolak permintaan untuk pesanan grup ini.');
+	}
 	if (order.state === 'PAID') {
 		throw new WebOrderError(
 			409,
@@ -374,8 +423,23 @@ export async function rejectWebOrder(
 	}
 	const result = await setWebOrderState(config, outletId, orderId, 'CANCELLED', deps.fetchImpl);
 	if (result === 'not_found') throw new WebOrderError(404, 'Pesanan web tidak ditemukan');
-	if (result === 'illegal') {
+	if (result === 'illegal' || result === 'closed') {
 		throw new WebOrderError(409, 'Pesanan sudah diproses atau kedaluwarsa, tidak bisa ditolak');
+	}
+}
+
+export async function reviewGroupOrder(
+	platform: App.Platform | undefined,
+	branch: BranchContext,
+	orderId: string,
+	to: GroupReview,
+	deps: WebOrderDeps = {}
+): Promise<void> {
+	const { config, outletId } = requireSetup(platform, branch);
+	const result = await setWebOrderState(config, outletId, orderId, to, deps.fetchImpl);
+	if (result === 'not_found') throw new WebOrderError(404, 'Pesanan grup tidak ditemukan');
+	if (result === 'illegal' || result === 'closed') {
+		throw new WebOrderError(409, 'Permintaan grup sudah ditinjau atau tidak tersedia.');
 	}
 }
 

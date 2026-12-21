@@ -49,7 +49,12 @@ export async function publish(
 	action: 'insert' | 'update' | 'delete' | 'upsert',
 	extra: Record<string, unknown> = {}
 ) {
-	if (table === 'produk' || table === 'kategori' || table === 'stock_policy')
+	if (
+		table === 'produk' ||
+		table === 'kategori' ||
+		table === 'stock_policy' ||
+		table === 'tambahan'
+	)
 		notifyMenuChanged(platform, normalizeBranch(branch));
 	await publishBranchEvent(platform?.env, branch, table, action, extra);
 }

@@ -7,7 +7,7 @@ import { branchContext, getD1Database } from '../branchResolver';
 import { extractBranchFromProductImageKey, isPublicProductImageKey } from '../r2ObjectPolicy';
 import { loadBranchStockPolicy } from '../stock/branchStockPolicy';
 import { branchForOutlet } from './mapping';
-import { WebOrderError } from './types';
+import { WebOrderError, type WebOrderAddOn } from './types';
 
 export interface PublicMenuItem {
 	id: string;
@@ -18,6 +18,7 @@ export interface PublicMenuItem {
 	/** Harga jumbo bila ditetapkan di POS; null = situs memakai selisih jumbo standarnya. */
 	jumboPrice: number | null;
 	available: boolean;
+	addOns?: WebOrderAddOn[];
 }
 
 export interface PublicMenu {
@@ -34,6 +35,7 @@ interface ProductRow {
 	harga_jumbo: number | null;
 	stok: number | null;
 	lacak_stok: number | null;
+	extras: string;
 }
 
 export async function loadPublicMenu(
@@ -47,7 +49,16 @@ export async function loadPublicMenu(
 	const { mode } = await loadBranchStockPolicy(platform, branch);
 	const { results } = await db
 		.prepare(
-			`SELECT p.id, k.nama AS kategori, p.nama, p.harga, p.harga_jumbo, p.stok, p.lacak_stok, p.gambar
+			`SELECT p.id, k.nama AS kategori, p.nama, p.harga, p.harga_jumbo, p.stok, p.lacak_stok, p.gambar,
+			    (SELECT json_group_array(json_object('id', t.id, 'name', t.nama, 'price', t.harga))
+			       FROM tambahan t
+			      WHERE t.cabang_id = p.cabang_id AND t.is_active = 1 AND t.harga >= 0
+			        AND t.id IN (
+			          SELECT CAST(value AS TEXT)
+			          FROM json_each(CASE WHEN json_valid(p.ekstra_ids) THEN p.ekstra_ids ELSE '[]' END)
+			          WHERE typeof(key) = 'integer' AND type IN ('integer', 'text')
+			        )
+			    ) AS extras
 			 FROM produk p LEFT JOIN kategori k ON k.id = p.kategori_id AND k.cabang_id = p.cabang_id AND k.is_active = 1
 			 WHERE p.cabang_id = ? AND p.is_active = 1 ORDER BY p.nama, p.id`
 		)
@@ -56,6 +67,16 @@ export async function loadPublicMenu(
 	const items = (results ?? [])
 		.filter((row) => Number(row.harga) > 0)
 		.map((row) => {
+			const addOns = (JSON.parse(row.extras) as WebOrderAddOn[])
+				.filter(
+					(a) =>
+						a.id &&
+						a.id.length <= 128 &&
+						a.id.trim() === a.id &&
+						a.name.trim() &&
+						Number.isSafeInteger(a.price)
+				)
+				.sort((a, b) => a.name.localeCompare(b.name, 'id') || a.id.localeCompare(b.id));
 			const match = /^\/api\/upload\?key=([^&]+)$/.exec(row.gambar ?? '');
 			let imageKey: string | undefined;
 			if (match) {
@@ -69,6 +90,7 @@ export async function loadPublicMenu(
 			}
 			return {
 				...(imageKey ? { imageKey } : {}),
+				...(addOns.length ? { addOns } : {}),
 				id: row.id,
 				category: row.kategori ?? null,
 				name: row.nama,

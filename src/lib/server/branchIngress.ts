@@ -1,5 +1,6 @@
 import { branchForOutlet, type BranchId } from './branchResolver';
 import { WEB_ORDER_NOTIFY_PATH } from './apiAuthPolicy';
+import { WEB_INTAKE_PROOF_HEADER } from './webOrders/intakeProof';
 import { bodyErrorResponse, hasEmptyBody, readJsonBody, RequestBodyError } from './requestBody';
 import { constantTimeEqual } from './secureCompare';
 import { cutoverMaintenanceResponse } from './cutoverMaintenance';
@@ -157,6 +158,11 @@ export function createBranchIngress(options: IngressOptions) {
 			const menuHeaders = new Headers({ accept: 'application/json' });
 			const authorization = request.headers.get('authorization');
 			if (authorization) menuHeaders.set('authorization', authorization);
+			if (notify) {
+				const intakeProof = request.headers.get(WEB_INTAKE_PROOF_HEADER);
+				if (intakeProof && intakeProof.length <= 256)
+					menuHeaders.set(WEB_INTAKE_PROOF_HEADER, intakeProof);
+			}
 			proxied = new Request(url, {
 				method: request.method,
 				signal: request.signal,

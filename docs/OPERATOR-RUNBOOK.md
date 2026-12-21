@@ -1087,11 +1087,23 @@ kios aktif dan katalog kios valid. Koordinator memakai harga dan stoknya sendiri
 penjualan per kode web, lalu menyinkronkannya ke D1. Nomor antrean dari koordinator langsung
 sejalan dengan pelacakan web; kartu POS bisa tertunda hingga proyeksi D1 selesai.
 
+Pesanan dari QR di lokasi bertanda **Di outlet**. Pelanggan membayar harga menu melalui QRIS
+statis tanpa kode unik, lalu menunjukkan kode pesanan dan bukti bayar ke kasir. Tunggu pelanggan
+hadir di depan kasir karena QR cetak bisa difoto dan dipindai dari luar outlet. Cocokkan kode
+pesanan dengan kartu di tab Masuk, lalu cek bukti bayar dan riwayat QRIS outlet. Pastikan nominal
+persis sama dan pembayaran tersebut belum dipakai untuk pesanan lain. Jika cocok, pilih **Cek QRIS
+dan terima**, lalu konfirmasi. Jika bukti belum cocok atau uang belum masuk, tahan pesanan.
+
+Pesanan grup muncul di tab Masuk dengan jadwal pengambilan WITA dan nomor WhatsApp. Kasir memilih
+**Setujui pesanan** untuk membuka pembayaran QRIS pelanggan atau **Tolak permintaan**. Persetujuan
+belum membuat penjualan POS. Jika QRIS belum tersedia setelah persetujuan, pilih **Coba lagi** pada
+kartu tersebut. Setelah pembayaran, pesanan kembali ke tab Masuk untuk diterima seperti biasa.
+
 - Konfigurasi backend POS cabang memakai `WEB_ORDERS_URL` (alamat HTTPS situs pesan) dan `WEB_ORDERS_TOKEN`
   (minimal 24 karakter, nilainya sama dengan `POS_API_TOKEN` di situs pesan). Polling pesanan hanya
-  aktif bila keduanya valid.
+  aktif bila keduanya valid; tanpa keduanya fitur mati dan Antrean kasir tidak berubah.
 - Pemetaan cabang: samarinda = juanda, berau = merah-delima, balikpapan = kutilang.
-- Jika item memuat `posProductId`, periksa ID produk di cabang yang dituju. ID yang
+- Pesanan di outlet dan pesanan grup memakai ID produk aktif di POS (`posProductId`). ID yang
   tidak ditemukan tidak diganti otomatis dengan produk bernama sama. Hanya item lama
   tanpa ID yang dicocokkan berdasarkan nama setelah penyeragaman spasi dan huruf.
   Nama yang tidak cocok atau ganda pada jalur ini membuat Terima ditolak.

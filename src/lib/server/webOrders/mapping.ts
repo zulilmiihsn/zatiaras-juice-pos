@@ -1,6 +1,7 @@
 import { coordinatedWebSaleId } from '../checkout/coordinatedSale';
 import type { PosTransactionItemInput } from '../checkout/types';
-import type { WebOrder } from './types';
+import { ITEM_OPTION_LIMITS } from '../checkout/utils';
+import { WebOrderError, type WebOrder } from './types';
 
 export { branchForOutlet, outletForBranch } from '../branchResolver';
 
@@ -24,7 +25,6 @@ export function productKey(name: string): string {
 
 const LEVEL = { NORMAL: 'normal', LESS: 'less', NONE: 'no' } as const;
 const NAMA_PELANGGAN_MAX = 60;
-const CATATAN_MAX = 160;
 
 /** Nama di kartu antrean memuat kode web supaya kasir bisa mencocokkan dengan yang disebut pelanggan. */
 export function customerLabel(order: WebOrder): string {
@@ -32,7 +32,11 @@ export function customerLabel(order: WebOrder): string {
 	return `${order.name.trim().slice(0, NAMA_PELANGGAN_MAX - suffix.length)}${suffix}`;
 }
 
-type MappedCheckoutItem = PosTransactionItemInput & { product_id: string; unitPrice: number };
+type MappedCheckoutItem = PosTransactionItemInput & {
+	product_id: string;
+	unitPrice: number;
+	add_on_ids: string[];
+};
 
 /**
  * Item checkout POS dari pesanan web. Menu yang tidak ditemukan (atau namanya ganda di POS)
@@ -51,20 +55,22 @@ export function buildCheckoutItems(
 			missing.push(label);
 			return;
 		}
-		const catatan =
-			index === 0
-				? [order.pickupNote ? `Ambil: ${order.pickupNote}` : null, order.note?.trim() || null]
-						.filter(Boolean)
-						.join(' · ')
-						.slice(0, CATATAN_MAX) || undefined
-				: undefined;
+		const pickup = index === 0 ? order.pickupNote?.trim() : undefined;
+		const general = index === 0 ? order.note?.trim() : undefined;
+		// Omit the optional pickup label first so a long note still fits on the ticket.
+		let combined = [item.note, pickup && `Ambil: ${pickup}`, general].filter(Boolean).join(' · ');
+		if (pickup && combined.length > ITEM_OPTION_LIMITS.catatan)
+			combined = [item.note, pickup, general].filter(Boolean).join(' · ');
+		if (item.note && combined.length > ITEM_OPTION_LIMITS.catatan)
+			throw new WebOrderError(422, 'Catatan item dan pengambilan terlalu panjang untuk POS');
 		items.push({
 			product_id: productId,
 			jumlah: item.qty,
 			porsi: item.size === 'JUMBO' ? 'jumbo' : 'reguler',
 			gula: LEVEL[item.sweet ?? 'NORMAL'],
 			es: LEVEL[item.ice ?? 'NORMAL'],
-			catatan,
+			add_on_ids: item.addOns?.map(({ id }) => id) ?? [],
+			catatan: combined.slice(0, ITEM_OPTION_LIMITS.catatan) || undefined,
 			unitPrice: item.unitPrice
 		});
 	});

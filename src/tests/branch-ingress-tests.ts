@@ -183,6 +183,7 @@ function fixture(paused = false) {
 			if (url.pathname === '/api/public/menu' && request.method === 'GET') {
 				assert.equal(internal.headers.get('cookie'), null);
 				assert.equal(internal.headers.get('authorization'), 'Bearer fixture-menu');
+				assert.equal(internal.headers.get('x-zpos-web-intake-proof'), null);
 			}
 			if (url.pathname === '/api/public/web-orders/notify') {
 				assert.equal(internal.method, 'POST');
@@ -204,7 +205,14 @@ function fixture(paused = false) {
 				response.headers.append('set-cookie', 'zatiaras_csrf=csrf; Path=/');
 				return response;
 			}
-			return Response.json({ branch, url: internal.url, body: await internal.text() });
+			return Response.json({
+				branch,
+				url: internal.url,
+				body: await internal.text(),
+				...(internal.headers.has('x-zpos-web-intake-proof')
+					? { intakeProof: internal.headers.get('x-zpos-web-intake-proof') }
+					: {})
+			});
 		}
 	});
 	return { handle, called, outages };
@@ -336,12 +344,17 @@ test('menu publik dirutekan ke cabang outlet tanpa sesi; method lain dan outlet 
 
 test('notifikasi web hanya menuju cabang dari satu outlet dan tanpa sesi atau isi', async () => {
 	const { handle, called } = fixture();
-	const notify = (query: string, method = 'POST', body?: string) =>
+	const notify = (query: string, method = 'POST', body?: string, proof?: string) =>
 		handle(
 			new Request(`${origin}/api/public/web-orders/notify?${query}`, {
 				method,
 				body,
-				headers: { authorization: 'Bearer fixture-notify', cookie: 'fixture', origin }
+				headers: {
+					authorization: 'Bearer fixture-notify',
+					cookie: 'fixture',
+					origin,
+					...(proof ? { 'x-zpos-web-intake-proof': proof } : {})
+				}
 			})
 		);
 	for (const [outlet, branch] of [
@@ -354,8 +367,11 @@ test('notifikasi web hanya menuju cabang dari satu outlet dan tanpa sesi atau is
 		const data = await response.json();
 		assert.equal(data.branch, branch);
 		assert.equal(data.body, '');
+		assert.equal(data.intakeProof, undefined);
 	}
-	assert.equal((await notify('outlet=juanda', 'POST', '')).status, 200);
+	const withProof = await notify('outlet=juanda', 'POST', '', 'v1.ZT-AAA222.1.' + 'a'.repeat(64));
+	assert.equal(withProof.status, 200);
+	assert.equal((await withProof.json()).intakeProof, 'v1.ZT-AAA222.1.' + 'a'.repeat(64));
 	assert.equal((await notify('outlet=asing')).status, 404);
 	assert.equal((await notify('outlet=juanda&outlet=kutilang')).status, 400);
 	assert.equal((await notify('outlet=juanda&branch=berau')).status, 400);

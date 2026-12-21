@@ -18,13 +18,7 @@ import {
 } from '../src/lib/server/pausedBranchConnection.ts';
 export { BranchMaintenanceAlarm } from '../src/lib/server/branchMaintenanceAlarm.ts';
 export { RealtimeDurableObject } from '../src/lib/server/kiosk/cashierRealtimeHub.ts';
-
-/** Dormant placeholder retaining the already-provisioned staging Samarinda SQLite DO namespace. */
-export class StageAndroidPushRegistry {
-	fetch() {
-		return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
-	}
-}
+export { StageAndroidPushRegistry } from '../src/lib/server/nativeAndroidPush.ts';
 
 const isPublicAsset = (path) =>
 	pagesRoutes.exclude.some((rule) =>
