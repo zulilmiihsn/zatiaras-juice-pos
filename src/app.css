@@ -119,7 +119,7 @@ body {
 
 /* Keep native sizing in forced-colors mode. Standard scrollbar properties
    override WebKit button and size rules when both APIs are supported. */
-@media (forced-colors: none) {
+@media (forced-colors: none) and (pointer: fine) {
 	@supports not selector(::-webkit-scrollbar) {
 		* {
 			scrollbar-width: thin;
