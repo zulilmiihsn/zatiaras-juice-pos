@@ -706,6 +706,18 @@ await test('branch staging gateway has no data bindings and backends are account
 			config.migrations.some((item) => item.tag === 'v3-native-android-push'),
 			branch === 'samarinda'
 		);
+		assert.equal(
+			config.vars.NATIVE_ANDROID_PUSH_MODE,
+			branch === 'samarinda' ? 'staging' : undefined
+		);
+		assert.equal(
+			config.vars.NATIVE_ANDROID_PUSH_HOST,
+			branch === 'samarinda' ? 'zatiaraspos-staging.pages.dev' : undefined
+		);
+		assert.equal(
+			config.vars.NATIVE_ANDROID_FCM_PROJECT_ID,
+			branch === 'samarinda' ? 'zatiaraspos-staging' : undefined
+		);
 		assert.equal(config.triggers, undefined);
 		assert.equal(config.r2_buckets, undefined);
 		assert.equal(config.vars.BRANCH_PUBLIC_ORIGIN, 'https://zatiaraspos-staging.pages.dev');

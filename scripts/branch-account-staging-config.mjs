@@ -92,7 +92,7 @@ export function buildBranchStagingConfigs({
 			{ tag: 'v2', new_sqlite_classes: ['BranchMaintenanceAlarm'] }
 		];
 		if (branch === 'samarinda' && config.name === 'zpos-samarinda-staging') {
-			// Retain the already-provisioned staging SQLite DO namespace so Wrangler deploys cleanly.
+			// Retain the already-provisioned staging SQLite DO namespace and enable the Samarinda FCM pilot.
 			config.migrations.push({
 				tag: 'v3-native-android-push',
 				new_sqlite_classes: ['StageAndroidPushRegistry']
@@ -100,6 +100,11 @@ export function buildBranchStagingConfigs({
 			config.durable_objects.bindings.push({
 				name: 'NATIVE_ANDROID_PUSH',
 				class_name: 'StageAndroidPushRegistry'
+			});
+			Object.assign(config.vars, {
+				NATIVE_ANDROID_PUSH_MODE: 'staging',
+				NATIVE_ANDROID_PUSH_HOST: `${STAGING_PAGES_PROJECT}.pages.dev`,
+				NATIVE_ANDROID_FCM_PROJECT_ID: STAGING_PAGES_PROJECT
 			});
 		}
 		backendConfigs[branch] = config;
