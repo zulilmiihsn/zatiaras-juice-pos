@@ -258,9 +258,11 @@ test('web order arriving while the browser is offline appears once on reconnect 
 		socket.onMessage(() => {});
 	});
 	let waiting = false;
+	let initialLoaded = false;
 	let offlineFetches = 0;
 	await page.route('**/api/antrean/web', async (route) => {
 		if (waiting) offlineFetches += 1;
+		else initialLoaded = true;
 		const orders = waiting
 			? [
 					{
@@ -293,7 +295,9 @@ test('web order arriving while the browser is offline appears once on reconnect 
 		});
 	});
 	await page.goto('/antrean');
-	await expect(page.getByRole('region', { name: 'Pesanan web menunggu kasir' })).toBeVisible();
+	await expect.poll(() => initialLoaded).toBe(true);
+	await expect(page.getByText('Belum ada pesanan masuk', { exact: true })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Pesanan web menunggu kasir' })).toHaveCount(0);
 	await expect(page.getByTestId('web-order-card')).toHaveCount(0);
 	let navigations = 0;
 	page.on('framenavigated', (frame) => {
