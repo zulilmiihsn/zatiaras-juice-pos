@@ -78,13 +78,22 @@ export async function hasEmptyBody(request: Request): Promise<boolean> {
 
 export async function readJsonBody(
 	request: Request,
-	maxBytes: number = DEFAULT_MAX_BODY_BYTES
+	maxBytes: number = DEFAULT_MAX_BODY_BYTES,
+	options: { allowEmpty?: boolean } = {}
 ): Promise<unknown> {
+	if (!request.body && options.allowEmpty) {
+		if (Number(request.headers.get('content-length')) > maxBytes) throw tooLarge();
+		return null;
+	}
 	const decoder = new TextDecoder();
 	let text = '';
-	for await (const chunk of readBoundedChunks(request, maxBytes))
+	let hasBytes = false;
+	for await (const chunk of readBoundedChunks(request, maxBytes)) {
+		hasBytes ||= chunk.byteLength > 0;
 		text += decoder.decode(chunk, { stream: true });
+	}
 	text += decoder.decode();
+	if (options.allowEmpty && !hasBytes) return null;
 	try {
 		return JSON.parse(text) as unknown;
 	} catch {
