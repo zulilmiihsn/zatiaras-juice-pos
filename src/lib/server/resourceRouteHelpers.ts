@@ -35,9 +35,12 @@ export function apiKitError(status: number, message: string, code?: ApprovedErro
  * Body JSON untuk route tier A (`kitError`). JSON rusak 400, terlalu besar 413; isi yang
  * bukan objek tetap divalidasi caller. Kembalian nullable agar caller memeriksa bentuknya.
  */
-export async function parseBody<T = WriteBody>(request: Request): Promise<T | null> {
+export async function parseBody<T = WriteBody>(
+	request: Request,
+	options: { allowEmpty?: boolean } = {}
+): Promise<T | null> {
 	try {
-		return ((await readJsonBody(request)) ?? null) as T | null;
+		return ((await readJsonBody(request, undefined, options)) ?? null) as T | null;
 	} catch (cause) {
 		if (cause instanceof RequestBodyError) {
 			throw kitError(cause.status, { message: cause.message, code: cause.code });

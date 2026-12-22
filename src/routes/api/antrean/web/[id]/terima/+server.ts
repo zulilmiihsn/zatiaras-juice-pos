@@ -9,7 +9,7 @@ export const POST: RequestHandler = async ({ request, params, platform, locals }
 	const session = requireAuthSession(locals);
 	requireAnyRole(session.role, ['kasir', 'pemilik']);
 	const branch = requireSessionBranch(locals);
-	const body = request.body ? await parseBody<{ verifiedKioskPayTotal?: unknown }>(request) : null;
+	const body = await parseBody<{ verifiedKioskPayTotal?: unknown }>(request, { allowEmpty: true });
 	const verifiedKioskPayTotal = body?.verifiedKioskPayTotal;
 	if (
 		verifiedKioskPayTotal !== undefined &&

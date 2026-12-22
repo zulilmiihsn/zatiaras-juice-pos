@@ -286,9 +286,26 @@ try {
 	assert.equal(web.orders.get('ZT-ABC234')?.state, 'AWAITING_CASHIER');
 
 	// Terima: checkout QRIS nyata, kartu langsung di Diproses, omzet = harga menu (tanpa kode unik).
-	const accepted = await acceptWebOrder(platform, samarinda, session, 'ZT-ABC234', {
-		fetchImpl: web.fetchImpl
-	});
+	const originalRouteFetch = globalThis.fetch;
+	let accepted: Awaited<ReturnType<typeof acceptWebOrder>>;
+	try {
+		globalThis.fetch = web.fetchImpl as typeof fetch;
+		const response = await acceptWebOrderRoute({
+			locals: { authSession: { ...session, branch: 'samarinda' } },
+			params: { id: 'ZT-ABC234' },
+			platform,
+			// Workers can expose a bodyless POST as a zero-length stream.
+			request: new Request('https://pos.test/api/antrean/web/ZT-ABC234/terima', {
+				method: 'POST',
+				body: ''
+			})
+		} as never);
+		assert.equal(response.status, 200);
+		accepted = ((await response.json()) as { data: Awaited<ReturnType<typeof acceptWebOrder>> })
+			.data;
+	} finally {
+		globalThis.fetch = originalRouteFetch;
+	}
 	assert.equal(accepted.idempotent, false);
 	assert.equal(accepted.webSynced, true);
 	assert.equal(web.orders.get('ZT-ABC234')?.state, 'PREPARING');
@@ -680,17 +697,23 @@ try {
 	assert.equal(outletWeb.orders.get(outlet.id)?.state, 'AWAITING_CASHIER');
 	const verifiedOutlet = { ...outletDeps, verifiedKioskPayTotal: outlet.total };
 	const routeSession = { ...kasirSession, branch: 'samarinda' };
-	const acceptOutletRequest = (authSession: unknown, amount?: number | string) =>
+	const acceptOutletRequest = (
+		authSession: unknown,
+		amount?: number | string,
+		bodyOverride?: string | ArrayBuffer
+	) =>
 		acceptWebOrderRoute({
 			locals: { authSession },
 			params: { id: outlet.id },
 			platform,
 			request: new Request(`https://pos.test/api/antrean/web/${outlet.id}/terima`, {
 				method: 'POST',
-				...(amount !== undefined && {
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ verifiedKioskPayTotal: amount })
-				})
+				...(amount !== undefined || bodyOverride !== undefined
+					? { headers: { 'content-type': 'application/json' } }
+					: {}),
+				body:
+					bodyOverride ??
+					(amount === undefined ? '' : JSON.stringify({ verifiedKioskPayTotal: amount }))
 			})
 		} as never);
 	const originalFetch = globalThis.fetch;
@@ -705,6 +728,11 @@ try {
 			status: 400
 		});
 		await assert.rejects(async () => acceptOutletRequest(routeSession), { status: 409 });
+		await assert.rejects(
+			async () =>
+				acceptOutletRequest(routeSession, undefined, new Uint8Array([0xef, 0xbb, 0xbf]).buffer),
+			{ status: 400 }
+		);
 		await assert.rejects(async () => acceptOutletRequest(routeSession, outlet.total), {
 			status: 409
 		});
