@@ -11,7 +11,6 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Check from '@lucide/svelte/icons/check';
 	import Play from '@lucide/svelte/icons/play';
-	import Printer from '@lucide/svelte/icons/printer';
 	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import WifiOff from '@lucide/svelte/icons/wifi-off';
 	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
@@ -21,6 +20,7 @@
 	import { formatNomorHarian } from '$lib/utils/orderNumber';
 	import NomorPesananLabel from '$lib/components/shared/NomorPesananLabel.svelte';
 	import OrderItemsList from '$lib/components/antrean/OrderItemsList.svelte';
+	import PrintWebOrderButton from '$lib/components/antrean/PrintWebOrderButton.svelte';
 	import WebOrdersPanel from '$lib/components/antrean/WebOrdersPanel.svelte';
 	import { webOrders } from '$lib/stores/webOrders.svelte';
 	import { getOfflineSessionRevision, hasManagedCashierSession } from '$lib/auth/offlineSession';
@@ -29,9 +29,6 @@
 	import { isKioskTransportError } from '$lib/services/kioskPosSession';
 	import { clearUserRole } from '$lib/stores/userRole.svelte';
 	import { requireAuth } from '$lib/utils/authGuard';
-	import { webOrderIdFromKey } from '$lib/utils/webOrderKey';
-	import { printStrukPesananWeb } from '$lib/services/riwayatPrint';
-	import { showToast } from '$lib/stores/toastState.svelte';
 
 	const s = createOrderQueueState(
 		untrack(() => (page.url.searchParams.get('tab') === 'processing' ? 'processing' : 'pending'))
@@ -43,7 +40,6 @@
 	const incomingCount = $derived((s.tabCounts?.pending ?? 0) + webCount);
 	const unfinishedCount = $derived(s.pendingCount + webCount);
 	let selectedKey = $state<string | null>(null);
-	let printingKey = $state<string | null>(null);
 	let now = $state<Date | null>(null);
 	let searchOpen = $state(false);
 	let searchInput: HTMLInputElement | undefined = $state();
@@ -144,34 +140,7 @@
 	function isSyncing(card: UiOrder): boolean {
 		return Boolean(s.syncing[card.idempotency_key]);
 	}
-
-	async function printStruk(card: UiOrder) {
-		if (printingKey) return;
-		printingKey = card.idempotency_key;
-		try {
-			await printStrukPesananWeb(card.idempotency_key);
-			showToast('Struk dikirim ke printer.', 'success');
-		} catch (error) {
-			showToast(error instanceof Error ? error.message : 'Gagal mencetak struk.', 'error');
-		} finally {
-			printingKey = null;
-		}
-	}
 </script>
-
-{#snippet cetakStruk(card: UiOrder)}
-	{#if !s.kioskOnly && webOrderIdFromKey(card.idempotency_key)}
-		<button
-			type="button"
-			class="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-pink-200 bg-white px-3 text-sm font-bold text-pink-700 hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60"
-			disabled={printingKey !== null}
-			onclick={() => printStruk(card)}
-		>
-			<Printer class="size-4 shrink-0" aria-hidden="true" />
-			{printingKey === card.idempotency_key ? 'Menyiapkan struk…' : 'Cetak struk'}
-		</button>
-	{/if}
-{/snippet}
 
 <svelte:window
 	onkeydown={(event) => {
@@ -538,7 +507,9 @@
 								</div>
 							{:else if s.activeTab === 'processing'}
 								<div class="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row">
-									{@render cetakStruk(card)}
+									{#if !s.kioskOnly}
+										<PrintWebOrderButton orderKey={card.idempotency_key} />
+									{/if}
 									<button
 										type="button"
 										disabled={isSyncing(card)}
@@ -573,7 +544,9 @@
 										: 'Total belum tersedia'}
 								</span>
 								<div class="flex flex-wrap items-center gap-2">
-									{@render cetakStruk(card)}
+									{#if !s.kioskOnly}
+										<PrintWebOrderButton orderKey={card.idempotency_key} />
+									{/if}
 									<button
 										type="button"
 										class="min-h-[44px] cursor-pointer rounded-full px-4 text-sm font-bold text-pink-700 hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600"
