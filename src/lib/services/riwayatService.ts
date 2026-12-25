@@ -9,9 +9,10 @@ import { transactionService } from '$lib/services/transactionService';
 import { decodeLedgerRevision } from '$lib/utils/ledgerRevision';
 import type { BukuKasRecord, HistoryItem } from '$lib/types/laporan';
 import type { DataPage, DataRecord } from '$lib/services/dataApiClient';
-import { dbGetPage } from '$lib/services/dataApiClient';
+import { dbGet, dbGetPage } from '$lib/services/dataApiClient';
 import { captureOfflineRecords, readOfflineRecords, readRecordsScope } from './offlineRecords';
 import { decodeReceiptSnapshot } from '$lib/utils/receiptSnapshot';
+import { readOfflineSummaryScope } from './offlineSummary';
 
 /** Preset rentang Riwayat. Default 'hari-ini' = perilaku lama. */
 export type RentangRiwayat = 'hari-ini' | '7-hari';
@@ -74,6 +75,26 @@ function toRiwayatPage(page: DataPage<DataRecord>): RiwayatPage {
 		.map(toHistoryItem)
 		.filter((t) => t.nominal > 0);
 	return { items, nextCursor: page.nextCursor, hasMore: page.hasMore };
+}
+
+export async function fetchRiwayatPesananByKey(key: string): Promise<HistoryItem | null> {
+	const scope = readOfflineSummaryScope();
+	if (!scope) throw new Error('Sesi kasir tidak tersedia. Masuk kembali untuk cetak struk.');
+	const rows = await dbGet<BukuKasRecord & DataRecord>(
+		'riwayat_pesanan',
+		{ idempotency_key: key, rentang: '7-hari', limit: '1' },
+		scope.branch
+	);
+	const active = readOfflineSummaryScope();
+	if (
+		active?.revision !== scope.revision ||
+		active.branch !== scope.branch ||
+		active.userId !== scope.userId
+	) {
+		throw new Error('Sesi kasir berubah. Buka kembali pesanan untuk cetak struk.');
+	}
+	const row = rows.find((item) => item.idempotency_key === key && item.sumber === 'pos');
+	return row ? toHistoryItem(row) : null;
 }
 
 /** Operator history uses a bounded POS-only endpoint; ledger PIN gates remain independent. */

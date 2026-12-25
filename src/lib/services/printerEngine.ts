@@ -498,8 +498,10 @@ function sendToLocalServerWs(intentUrl: string, url: string): Promise<boolean> {
 	});
 }
 
+type ReceiptSource = ReceiptData | (() => Promise<ReceiptData>);
+
 interface UnifiedPrintPayload {
-	receiptData: ReceiptData;
+	receiptData: ReceiptSource;
 }
 
 /**
@@ -510,7 +512,7 @@ export async function printReceiptUnified(payload: UnifiedPrintPayload): Promise
 	await executePrint(payload.receiptData, getPrinterConfig());
 }
 
-async function executePrint(data: ReceiptData, config: PrinterConfig): Promise<void> {
+async function executePrint(data: ReceiptSource, config: PrinterConfig): Promise<void> {
 	if (!browser) throw new Error('Cetak struk hanya tersedia di browser.');
 	if (printing) throw new Error('Pencetakan masih berlangsung. Tunggu sampai pengiriman selesai.');
 	printing = true;
@@ -533,7 +535,7 @@ async function executePrint(data: ReceiptData, config: PrinterConfig): Promise<v
 		// The HTML print-intent helper prints a picture, so it never takes the printer-font mode.
 		const htmlOnly = config.method === 'intent' && config.androidApp !== 'rawbt';
 		const rendered = await renderReceipt(
-			data,
+			typeof data === 'function' ? await data() : data,
 			config.paperSize,
 			htmlOnly ? 'image' : config.printMode
 		);

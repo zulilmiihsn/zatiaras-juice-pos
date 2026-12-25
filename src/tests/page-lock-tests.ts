@@ -162,6 +162,15 @@ try {
 			.bind(id, branch, waktu, sumber, tipe, id, nama, nama, metode)
 			.run();
 	}
+	for (const [id, key] of [
+		['order-today-a', 'web-ZT-ABC234'],
+		['order-today-b', 'kiosk:web:ZT-ABC234'],
+		['other-branch-private', 'web-ZT-OTH234'],
+		['manual-private', 'web-ZT-MAN234'],
+		['order-too-old', 'web-ZT-OLD234']
+	]) {
+		await db.prepare('UPDATE buku_kas SET idempotency_key = ? WHERE id = ?').bind(key, id).run();
+	}
 	type OrderPage = {
 		data: Array<Record<string, unknown>>;
 		hasMore: boolean;
@@ -177,6 +186,17 @@ try {
 		today.data.map((row) => row.id),
 		['order-today-b', 'order-today-a']
 	);
+	assert.deepEqual(
+		(await orders('idempotency_key=web-ZT-ABC234')).data.map((row) => row.id),
+		['order-today-a']
+	);
+	assert.deepEqual(
+		(await orders('idempotency_key=kiosk%3Aweb%3AZT-ABC234')).data.map((row) => row.id),
+		['order-today-b']
+	);
+	for (const key of ['web-ZT-OTH234', 'web-ZT-MAN234', 'web-ZT-OLD234']) {
+		assert.deepEqual((await orders('rentang=7-hari&idempotency_key=' + key)).data, []);
+	}
 	for (const row of today.data) {
 		assert.equal(row.sumber, 'pos');
 		assert.equal(row.tipe, 'in');
@@ -215,6 +235,7 @@ try {
 	assert.equal(await status(ORDER_HISTORY_GET, 'branch=berau', 'kasir'), 403);
 	for (const query of [
 		'rentang=semua',
+		'idempotency_key=%25',
 		'start=2000-01-01',
 		'sumber=catat',
 		'tipe=out',

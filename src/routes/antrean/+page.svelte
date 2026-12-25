@@ -20,6 +20,7 @@
 	import { formatNomorHarian } from '$lib/utils/orderNumber';
 	import NomorPesananLabel from '$lib/components/shared/NomorPesananLabel.svelte';
 	import OrderItemsList from '$lib/components/antrean/OrderItemsList.svelte';
+	import PrintWebOrderButton from '$lib/components/antrean/PrintWebOrderButton.svelte';
 	import WebOrdersPanel from '$lib/components/antrean/WebOrdersPanel.svelte';
 	import { webOrders } from '$lib/stores/webOrders.svelte';
 	import { getOfflineSessionRevision, hasManagedCashierSession } from '$lib/auth/offlineSession';
@@ -505,16 +506,21 @@
 									</button>
 								</div>
 							{:else if s.activeTab === 'processing'}
-								<button
-									type="button"
-									disabled={isSyncing(card)}
-									class="flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 px-5 text-sm font-bold text-white shadow-md transition-all active:scale-95 disabled:cursor-wait disabled:opacity-60"
-									onclick={() => s.setStatus(card, 'done')}
-									aria-label={`Tandai selesai pesanan ${card.nama_pelanggan || card.idempotency_key}`}
-								>
-									<Check class="h-4 w-4 stroke-[2.5]" />
-									{isSyncing(card) ? 'Menyimpan' : 'Selesai'}
-								</button>
+								<div class="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row">
+									{#if !s.kioskOnly}
+										<PrintWebOrderButton orderKey={card.idempotency_key} />
+									{/if}
+									<button
+										type="button"
+										disabled={isSyncing(card)}
+										class="flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 px-5 text-sm font-bold text-white shadow-md transition-all active:scale-95 disabled:cursor-wait disabled:opacity-60"
+										onclick={() => s.setStatus(card, 'done')}
+										aria-label={`Tandai selesai pesanan ${card.nama_pelanggan || card.idempotency_key}`}
+									>
+										<Check class="h-4 w-4 stroke-[2.5]" />
+										{isSyncing(card) ? 'Menyimpan' : 'Selesai'}
+									</button>
+								</div>
 							{:else if !card.production}
 								<button
 									type="button"
@@ -537,14 +543,19 @@
 										? `Total Rp${formatRupiah(card.nominal)}`
 										: 'Total belum tersedia'}
 								</span>
-								<button
-									type="button"
-									class="min-h-[44px] cursor-pointer rounded-full px-4 text-sm font-bold text-pink-700 hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600"
-									onclick={() => (selectedKey = card.idempotency_key)}
-									aria-label={`Lihat detail pesanan ${card.nama_pelanggan || formatNomorHarian(card.nomor_harian) || 'tanpa nama'}`}
-								>
-									Lihat detail
-								</button>
+								<div class="flex flex-wrap items-center gap-2">
+									{#if !s.kioskOnly}
+										<PrintWebOrderButton orderKey={card.idempotency_key} />
+									{/if}
+									<button
+										type="button"
+										class="min-h-[44px] cursor-pointer rounded-full px-4 text-sm font-bold text-pink-700 hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600"
+										onclick={() => (selectedKey = card.idempotency_key)}
+										aria-label={`Lihat detail pesanan ${card.nama_pelanggan || formatNomorHarian(card.nomor_harian) || 'tanpa nama'}`}
+									>
+										Lihat detail
+									</button>
+								</div>
 							</div>
 						{:else}
 							<OrderItemsList items={card.items} />

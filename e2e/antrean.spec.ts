@@ -2,6 +2,117 @@ import { expect, test } from '@playwright/test';
 import { loginAsOwner } from './helpers';
 import { checkoutUatOrder, cleanupTransaction, selectTab } from './antreanHelpers';
 
+test('cashier prints the saved web receipt directly from the queue', async ({ page }) => {
+	await loginAsOwner(page);
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.evaluate(() => {
+		localStorage.setItem(
+			'pos_printer_config',
+			JSON.stringify({
+				method: 'server',
+				paperSize: '58mm',
+				printMode: 'text'
+			})
+		);
+	});
+	const key = 'kiosk:web:ZT-ABC234';
+	const waktu = new Date().toISOString();
+	let receiptReady = false;
+	const jobs: string[] = [];
+	await page.routeWebSocket('ws://localhost:40213/', (socket) => {
+		socket.onMessage((message) => jobs.push(String(message)));
+	});
+	await page.route('**/api/antrean?*', async (route) => {
+		const state = new URL(route.request().url()).searchParams.get('state');
+		await route.fulfill({
+			json: {
+				ok: true,
+				data: {
+					items:
+						state === 'processing' || state === 'done'
+							? [
+									{
+										idempotency_key: key,
+										buku_kas_id: 'receipt-web',
+										nomor_harian: 42,
+										nominal: 22000,
+										nama_pelanggan: 'Pembeli uji',
+										waktu,
+										preparation_state: state,
+										items: [{ nama: 'Nama pada antrean', jumlah: 1, tambahan: [] }]
+									}
+								]
+							: [],
+					nextCursor: null,
+					hasMore: false,
+					counts: { pending: 0, processing: 1, done: 1 },
+					pending_count: 1
+				}
+			}
+		});
+	});
+	await page.route('**/api/pos/history?*', async (route) => {
+		const params = new URL(route.request().url()).searchParams;
+		expect(params.get('idempotency_key')).toBe(key);
+		expect(params.get('branch')).toBe('samarinda');
+		await route.fulfill({
+			json: receiptReady
+				? [
+						{
+							id: 'receipt-web',
+							waktu,
+							nomor_harian: 42,
+							idempotency_key: key,
+							sumber: 'pos',
+							tipe: 'in',
+							nominal: 22000,
+							receipt_snapshot: JSON.stringify({
+								schema_version: 1,
+								items: [
+									{
+										nama: 'Jus dari struk',
+										jumlah: 1,
+										harga: 22000,
+										nominal: 22000,
+										harga_dasar: 22000,
+										total_tambahan: 0
+									}
+								],
+								total_amount: 22000,
+								total_qty: 1,
+								metode_bayar: 'non-tunai',
+								committed_at: waktu,
+								settings: { nama_toko: 'Zatiaras Juice' }
+							})
+						}
+					]
+				: []
+		});
+	});
+	await page.goto('/antrean');
+	const printButton = page.getByRole('button', { name: 'Cetak struk', exact: true });
+	await expect(printButton).toHaveCount(0);
+	await selectTab(page, 'Diproses');
+	await printButton.click();
+	await expect(
+		page.getByText('Struk belum tersedia. Muat ulang antrean lalu coba lagi.')
+	).toBeVisible();
+	expect(jobs).toHaveLength(0);
+
+	receiptReady = true;
+	await printButton.click();
+	await expect.poll(() => jobs.length).toBe(1);
+	const payload = jobs[0].match(/^intent:base64,([^#]+)#/)?.[1];
+	expect(Buffer.from(payload ?? '', 'base64').toString('latin1')).toContain('Jus dari struk');
+	await expect(page).toHaveURL(/\/antrean/);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+	await selectTab(page, 'Selesai');
+	await printButton.click();
+	await expect.poll(() => jobs.length).toBe(2);
+	expect(jobs[1]).toBe(jobs[0]);
+});
+
 test('queue defaults to Masuk with wider tabs and badges only for active orders', async ({
 	page
 }) => {
