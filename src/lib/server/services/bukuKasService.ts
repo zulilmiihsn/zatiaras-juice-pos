@@ -4,6 +4,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { toCursorPage } from '$lib/server/dataPagination';
+import { webOrderIdFromKey } from '$lib/utils/webOrderKey';
 import { sanitizeUpdatePayload } from '$lib/server/payloadFields';
 import { containsPosLedger, POS_LEDGER_ROUTE_MESSAGE } from '$lib/server/ledgerPolicy';
 import {
@@ -63,6 +64,7 @@ interface BukuKasFilter {
 	tipe?: string | null;
 	id?: string | null;
 	transactionId?: string | null;
+	idempotencyKey?: string | null;
 	idSesiToko?: string | null;
 	/** 'asc' default lama; 'desc' untuk riwayat terbaru dulu. */
 	direction?: string | null;
@@ -110,6 +112,7 @@ async function getBukuKasQuery(
 	if (filter.tipe) filters.push(eq(bukuKas.tipe, filter.tipe));
 	if (filter.id) filters.push(eq(bukuKas.id, filter.id));
 	if (filter.transactionId) filters.push(eq(bukuKas.transaction_id, filter.transactionId));
+	if (filter.idempotencyKey) filters.push(eq(bukuKas.idempotency_key, filter.idempotencyKey));
 	if (filter.idSesiToko) filters.push(eq(bukuKas.id_sesi_toko, filter.idSesiToko));
 	if (filter.metode) {
 		if (filter.metode === 'tunai') filters.push(eq(bukuKas.metode_bayar, 'tunai'));
@@ -514,7 +517,12 @@ export async function deleteBukuKasByTransaction(
 export async function getOrderHistoryForBranch(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
-	filter: { rentang?: string | null; search?: string | null; metode?: string | null },
+	filter: {
+		rentang?: string | null;
+		search?: string | null;
+		metode?: string | null;
+		idempotencyKey?: string | null;
+	},
 	limit: number,
 	cursor: { sortValue: string; id: string } | null,
 	cursorPagination: boolean
@@ -527,6 +535,9 @@ export async function getOrderHistoryForBranch(
 		throw new DomainError(400, 'Metode pembayaran tidak valid');
 	const search = filter.search?.trim() || null;
 	if (search && search.length > 200) throw new DomainError(400, 'Pencarian maksimal 200 karakter');
+	const key = filter.idempotencyKey;
+	if (key != null && !webOrderIdFromKey(key))
+		throw new DomainError(400, 'Kode transaksi web tidak valid');
 	const { startUtc, endUtc } = rentangHariWitaUtc(rentang === '7-hari' ? 7 : 1);
 	const result = await getBukuKasListForBranch(
 		platform,
@@ -538,6 +549,7 @@ export async function getOrderHistoryForBranch(
 			tipe: 'in',
 			direction: 'desc',
 			search,
+			idempotencyKey: key,
 			metode
 		},
 		limit,

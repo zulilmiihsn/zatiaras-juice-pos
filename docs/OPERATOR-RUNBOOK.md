@@ -862,6 +862,11 @@ Jika tidak ada penjualan pasca-cutover, catat _belum bisa diverifikasi_, bukan _
 
 ### Pemeriksaan struk
 
+Untuk pesanan web yang sudah diterima, pilih **Cetak struk** pada kartu di
+**Antrean > Diproses**. Tombol yang sama tersedia di tab **Selesai** untuk
+cetak ulang. Jika struk belum tersedia, muat ulang antrean setelah transaksi
+selesai disinkronkan. Cetak memakai data yang tersimpan saat penjualan.
+
 Di **Pengaturan > Pengaturan Printer > Tampilan Struk**, pilih ukuran kertas yang
 sama dengan printer. 58 mm memakai area cetak 48 mm (384 titik), 80 mm memakai
 72 mm (576 titik), untuk printer thermal 203 dpi. **Mode cetak Gambar** mengirim

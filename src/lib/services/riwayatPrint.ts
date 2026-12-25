@@ -8,6 +8,7 @@ import { transactionService } from '$lib/services/transactionService';
 import { buildHistoryEscPosData, prepareHistoryReceipt } from '$lib/utils/historyReceipt';
 import { printReceiptUnified } from '$lib/services/printerEngine';
 import type { HistoryItem } from '$lib/types/laporan';
+import { fetchRiwayatPesananByKey } from './riwayatService';
 
 export async function printRiwayatStruk(trx: HistoryItem): Promise<void> {
 	let historicalItems: Record<string, unknown>[] = [];
@@ -18,4 +19,16 @@ export async function printRiwayatStruk(trx: HistoryItem): Promise<void> {
 	}
 	const receipt = prepareHistoryReceipt(trx, historicalItems);
 	await printReceiptUnified({ receiptData: buildHistoryEscPosData(receipt) });
+}
+
+export async function printStrukPesananWeb(key: string): Promise<void> {
+	await printReceiptUnified({
+		receiptData: async () => {
+			const transaction = await fetchRiwayatPesananByKey(key);
+			if (!transaction?.receipt_snapshot) {
+				throw new Error('Struk belum tersedia. Muat ulang antrean lalu coba lagi.');
+			}
+			return buildHistoryEscPosData(prepareHistoryReceipt(transaction));
+		}
+	});
 }

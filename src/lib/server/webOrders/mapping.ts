@@ -4,6 +4,7 @@ import { ITEM_OPTION_LIMITS } from '../checkout/utils';
 import { WebOrderError, type WebOrder } from './types';
 
 export { branchForOutlet, outletForBranch } from '../branchResolver';
+export { webOrderIdFromKey } from '$lib/utils/webOrderKey';
 
 /** Kunci idempotency POS untuk satu pesanan web. Satu kode web = paling banyak satu penjualan. */
 export function webKey(orderId: string): string {
@@ -12,10 +13,6 @@ export function webKey(orderId: string): string {
 
 export function webKeys(orderId: string): [string, string] {
 	return [webKey(orderId), `kiosk:${coordinatedWebSaleId(orderId)}`];
-}
-
-export function webOrderIdFromKey(key: string): string | null {
-	return /^(?:web-|kiosk:web:)(ZT-[A-Z2-9]{6})$/.exec(key)?.[1] ?? null;
 }
 
 /** Nama menu dibandingkan tanpa beda huruf besar/kecil dan spasi ganda. */

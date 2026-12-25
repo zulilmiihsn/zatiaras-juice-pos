@@ -10,6 +10,7 @@ const QUERY_KEYS = new Set([
 	'rentang',
 	'search',
 	'metode',
+	'idempotency_key',
 	'limit',
 	'cursor',
 	'pagination'
@@ -35,6 +36,7 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 			{
 				rentang: url.searchParams.get('rentang'),
 				search: url.searchParams.get('search'),
+				idempotencyKey: url.searchParams.get('idempotency_key'),
 				metode: url.searchParams.get('metode')
 			},
 			limit,

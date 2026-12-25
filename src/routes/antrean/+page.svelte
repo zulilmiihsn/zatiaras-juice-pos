@@ -11,6 +11,7 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Check from '@lucide/svelte/icons/check';
 	import Play from '@lucide/svelte/icons/play';
+	import Printer from '@lucide/svelte/icons/printer';
 	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import WifiOff from '@lucide/svelte/icons/wifi-off';
 	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
@@ -28,6 +29,9 @@
 	import { isKioskTransportError } from '$lib/services/kioskPosSession';
 	import { clearUserRole } from '$lib/stores/userRole.svelte';
 	import { requireAuth } from '$lib/utils/authGuard';
+	import { webOrderIdFromKey } from '$lib/utils/webOrderKey';
+	import { printStrukPesananWeb } from '$lib/services/riwayatPrint';
+	import { showToast } from '$lib/stores/toastState.svelte';
 
 	const s = createOrderQueueState(
 		untrack(() => (page.url.searchParams.get('tab') === 'processing' ? 'processing' : 'pending'))
@@ -39,6 +43,7 @@
 	const incomingCount = $derived((s.tabCounts?.pending ?? 0) + webCount);
 	const unfinishedCount = $derived(s.pendingCount + webCount);
 	let selectedKey = $state<string | null>(null);
+	let printingKey = $state<string | null>(null);
 	let now = $state<Date | null>(null);
 	let searchOpen = $state(false);
 	let searchInput: HTMLInputElement | undefined = $state();
@@ -139,7 +144,34 @@
 	function isSyncing(card: UiOrder): boolean {
 		return Boolean(s.syncing[card.idempotency_key]);
 	}
+
+	async function printStruk(card: UiOrder) {
+		if (printingKey) return;
+		printingKey = card.idempotency_key;
+		try {
+			await printStrukPesananWeb(card.idempotency_key);
+			showToast('Struk dikirim ke printer.', 'success');
+		} catch (error) {
+			showToast(error instanceof Error ? error.message : 'Gagal mencetak struk.', 'error');
+		} finally {
+			printingKey = null;
+		}
+	}
 </script>
+
+{#snippet cetakStruk(card: UiOrder)}
+	{#if !s.kioskOnly && webOrderIdFromKey(card.idempotency_key)}
+		<button
+			type="button"
+			class="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-pink-200 bg-white px-3 text-sm font-bold text-pink-700 hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60"
+			disabled={printingKey !== null}
+			onclick={() => printStruk(card)}
+		>
+			<Printer class="size-4 shrink-0" aria-hidden="true" />
+			{printingKey === card.idempotency_key ? 'Menyiapkan struk…' : 'Cetak struk'}
+		</button>
+	{/if}
+{/snippet}
 
 <svelte:window
 	onkeydown={(event) => {
@@ -505,16 +537,19 @@
 									</button>
 								</div>
 							{:else if s.activeTab === 'processing'}
-								<button
-									type="button"
-									disabled={isSyncing(card)}
-									class="flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 px-5 text-sm font-bold text-white shadow-md transition-all active:scale-95 disabled:cursor-wait disabled:opacity-60"
-									onclick={() => s.setStatus(card, 'done')}
-									aria-label={`Tandai selesai pesanan ${card.nama_pelanggan || card.idempotency_key}`}
-								>
-									<Check class="h-4 w-4 stroke-[2.5]" />
-									{isSyncing(card) ? 'Menyimpan' : 'Selesai'}
-								</button>
+								<div class="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row">
+									{@render cetakStruk(card)}
+									<button
+										type="button"
+										disabled={isSyncing(card)}
+										class="flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 px-5 text-sm font-bold text-white shadow-md transition-all active:scale-95 disabled:cursor-wait disabled:opacity-60"
+										onclick={() => s.setStatus(card, 'done')}
+										aria-label={`Tandai selesai pesanan ${card.nama_pelanggan || card.idempotency_key}`}
+									>
+										<Check class="h-4 w-4 stroke-[2.5]" />
+										{isSyncing(card) ? 'Menyimpan' : 'Selesai'}
+									</button>
+								</div>
 							{:else if !card.production}
 								<button
 									type="button"
@@ -537,14 +572,17 @@
 										? `Total Rp${formatRupiah(card.nominal)}`
 										: 'Total belum tersedia'}
 								</span>
-								<button
-									type="button"
-									class="min-h-[44px] cursor-pointer rounded-full px-4 text-sm font-bold text-pink-700 hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600"
-									onclick={() => (selectedKey = card.idempotency_key)}
-									aria-label={`Lihat detail pesanan ${card.nama_pelanggan || formatNomorHarian(card.nomor_harian) || 'tanpa nama'}`}
-								>
-									Lihat detail
-								</button>
+								<div class="flex flex-wrap items-center gap-2">
+									{@render cetakStruk(card)}
+									<button
+										type="button"
+										class="min-h-[44px] cursor-pointer rounded-full px-4 text-sm font-bold text-pink-700 hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600"
+										onclick={() => (selectedKey = card.idempotency_key)}
+										aria-label={`Lihat detail pesanan ${card.nama_pelanggan || formatNomorHarian(card.nomor_harian) || 'tanpa nama'}`}
+									>
+										Lihat detail
+									</button>
+								</div>
 							</div>
 						{:else}
 							<OrderItemsList items={card.items} />
