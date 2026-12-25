@@ -127,7 +127,15 @@ function fakeWeb(initial: Array<Record<string, unknown>>) {
 					: from === 'PAID'
 						? body.to === 'CONFIRMED'
 						: order.indexOf(body.to) === order.indexOf(from) + 1;
-			if (!legal) return new Response('{}', { status: 409 });
+			if (!legal) {
+				if (
+					order.indexOf(body.to) > 0 &&
+					order.indexOf(from) >= order.indexOf(body.to) &&
+					(body.queueNumber === undefined || target.queueNumber === body.queueNumber)
+				)
+					return Response.json({ ok: true });
+				return new Response('{}', { status: 409 });
+			}
 			target.state = body.to;
 			if (body.to === 'CONFIRMED') target.queueNumber = body.queueNumber;
 			return Response.json({ ok: true });
@@ -346,6 +354,46 @@ try {
 		fetchImpl: web.fetchImpl
 	});
 	assert.equal(again.idempotent, true);
+	assert.equal(again.nomor_harian, accepted.nomor_harian);
+	const conflict = await acceptWebOrder(platform, samarinda, session, 'ZT-ABC234', {
+		fetchImpl: async (url, init) =>
+			init?.method === 'POST'
+				? Response.json({ error: 'illegal_transition' }, { status: 409 })
+				: web.fetchImpl(url, init)
+	});
+	assert.equal(conflict.webSynced, false, 'a conflicting refund must not be reported as synced');
+	const expired = outletOrder('ZT-LAT222');
+	// Validation sees an open window, but the receipt clock is already past the deadline.
+	const realNow = Date.now;
+	const deadline = realNow() - 100;
+	try {
+		Date.now = () => deadline - 1;
+		for (const order of [outletOrder('ZT-END222'), webOrder('ZT-END333')]) {
+			await assert.rejects(
+				acceptWebOrder(platform, samarinda, session, order.id, {
+					verifiedKioskPayTotal: order.payTotal,
+					fetchImpl: fakeWeb([{ ...order, expiresAt: deadline }]).fetchImpl
+				}),
+				{ status: 409, message: 'Waktu pembayaran pesanan sudah habis.' }
+			);
+			assert.equal(
+				await db
+					.prepare('SELECT id FROM buku_kas WHERE idempotency_key = ?')
+					.bind(webKey(order.id))
+					.first(),
+				null
+			);
+		}
+	} finally {
+		Date.now = realNow;
+	}
+	await assert.rejects(
+		acceptWebOrder(platform, samarinda, session, expired.id, {
+			verifiedKioskPayTotal: expired.payTotal,
+			fetchImpl: fakeWeb([{ ...expired, expiresAt: 1 }]).fetchImpl
+		}),
+		{ status: 409 }
+	);
 	const count = await db
 		.prepare(`SELECT COUNT(*) AS n FROM buku_kas WHERE idempotency_key = ?`)
 		.bind(webKey('ZT-ABC234'))
@@ -368,6 +416,27 @@ try {
 	});
 	await Promise.all(repairs);
 	assert.deepEqual(reconciling.orders, []);
+	const recoveredStates: string[] = [];
+	await listWebOrdersForBranch(pollingPlatform, samarinda, {
+		fetchImpl: async (_url, init) => {
+			if (init?.method !== 'POST')
+				return Response.json({
+					outletId: 'juanda',
+					orders: [],
+					reconcile: [{ id: 'ZT-ABC234', outletId: 'juanda', state: 'EXPIRED' }]
+				});
+			const body = JSON.parse(String(init.body));
+			if (body.to === 'CONFIRMED') {
+				assert.equal(body.queueNumber, accepted.nomor_harian);
+				assert.equal(body.sale.total, 15000);
+				assert.ok(Number.isSafeInteger(body.sale.committedAt));
+			}
+			recoveredStates.push(body.to);
+			return Response.json({ ok: true });
+		}
+	});
+	await Promise.all(repairs);
+	assert.deepEqual(recoveredStates, ['CONFIRMED', 'PREPARING']);
 	assert.equal(confirmed.orders.get('ZT-ABC234')?.state, 'PREPARING');
 	assert.deepEqual(confirmed.calls, ['ZT-ABC234:PREPARING']);
 	await listWebOrdersForBranch(pollingPlatform, samarinda, { fetchImpl: confirmed.fetchImpl });
@@ -771,7 +840,8 @@ try {
 			        ('p-m2', 'samarinda', 'Jus Menu Nonaktif', 12000, NULL, 0, 0, 0, 0, NULL),
 			        ('p-m3', 'berau', 'Jus Berau', 15000, NULL, 0, 0, 0, 1, NULL),
 			        ('p-m4', 'samarinda', 'Jus Tanpa Kategori', 15000, NULL, 0, 0, 0, 1, 'other-menu'),
-			        ('p-m5', 'balikpapan', 'Jus Balikpapan', 16000, NULL, 0, 0, 0, 1, NULL)`
+			        ('p-m5', 'balikpapan', 'Jus Balikpapan', 16000, NULL, 0, 0, 0, 1, NULL),
+			        ('p-last', 'samarinda', 'Jus Terakhir', 15000, NULL, 1, 1, 0, 1, NULL)`
 		),
 		db.prepare(`INSERT INTO kategori (id, cabang_id, nama, is_active)
 		 VALUES ('local-menu', 'samarinda', 'Camilan', 1), ('other-menu', 'berau', 'Kategori Berau', 1)`)
@@ -794,8 +864,11 @@ try {
 		name: 'Jus Menu Habis',
 		price: 18000,
 		jumboPrice: 26000,
+		availableQty: 0,
 		available: false
 	});
+	assert.equal(menu.items.find((item) => item.id === 'p-last')?.availableQty, 1);
+	assert.equal(menu.items.find((item) => item.id === 'p-m4')?.availableQty, undefined);
 	assert.equal(menu.items.find((item) => item.id === 'p-m4')?.category, null);
 	assert.equal(menu.items.find((item) => item.id === 'p-m4')?.imageKey, undefined);
 	assert.ok(menu.items.find((item) => item.name === 'Jus  Web')?.available);
@@ -931,6 +1004,7 @@ try {
 		now: '2026-12-01T00:00:00.000Z'
 	});
 	const dbPolicyMenu = await loadPublicMenu(menuPlatform, 'juanda');
+	assert.equal(dbPolicyMenu.items.find((item) => item.id === 'p-last')?.availableQty, undefined);
 	assert.ok(dbPolicyMenu.items.find((item) => item.id === 'p-m1')?.available);
 
 	// Once a branch is fenced, POS must use the durable coordinator even before D1 projection.

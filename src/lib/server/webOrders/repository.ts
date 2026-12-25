@@ -25,6 +25,8 @@ export async function loadProductIdsByName(
 const MAX_KEYS = 90;
 
 interface CommittedSale {
+	waktu: string;
+	nominal: number;
 	idempotency_key: string;
 	nomor_harian: number | null;
 	preparation_state: string | null;
@@ -44,7 +46,7 @@ export async function findCommittedSales(
 		const marks = batch.map(() => '?').join(',');
 		const { results } = await db
 			.prepare(
-				`SELECT idempotency_key, nomor_harian, preparation_state, preparation_started_at FROM buku_kas
+				`SELECT idempotency_key, nomor_harian, preparation_state, preparation_started_at, waktu, nominal FROM buku_kas
 				 WHERE cabang_id = ? AND sumber = 'pos' AND idempotency_key IN (${marks})`
 			)
 			.bind(branch, ...batch)

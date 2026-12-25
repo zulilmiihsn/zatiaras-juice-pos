@@ -41,6 +41,7 @@ import {
 	type GroupReview,
 	type WebOrder,
 	type WebOrderState,
+	type WebSaleReceipt,
 	type WebOrdersConfig
 } from './types';
 
@@ -92,18 +93,22 @@ async function pushStates(
 	id: string,
 	states: WebOrderState[],
 	fetchImpl: FetchLike | undefined,
-	nomorHarian?: number | null
+	nomorHarian?: number | null,
+	sale?: WebSaleReceipt
 ): Promise<void> {
 	for (const to of states) {
-		// 'illegal' berarti situs pesan sudah di status itu atau lebih jauh: tidak perlu diulang.
+		// Web acknowledges already-applied progress with 200. A conflict can instead mean a refund.
 		const state = await setWebOrderState(
 			config,
 			outletId,
 			id,
 			to,
 			fetchImpl,
-			to === 'CONFIRMED' ? nomorHarian : undefined
+			to === 'CONFIRMED' ? nomorHarian : undefined,
+			to === 'CONFIRMED' ? sale : undefined
 		);
+		if (state === 'illegal')
+			throw new WebOrderError(409, 'Status pesanan berbeda. Periksa pembayaran di situs pesanan.');
 		if (state === 'not_found')
 			throw new WebOrderError(404, 'Pesanan tidak ditemukan di situs pesan');
 		if (state === 'closed')
@@ -153,8 +158,8 @@ export async function listWebOrdersForBranch(
 		const header = committed.get(kiosk) ?? committed.get(legacy);
 		if (!header) continue;
 		const states = statesFromHeader(header);
-		const index = states.indexOf(current);
-		if (index === -1 || index === states.length - 1) continue;
+		const index = current === 'EXPIRED' ? -1 : states.indexOf(current);
+		if (index === states.length - 1 || (index === -1 && current !== 'EXPIRED')) continue;
 		void scheduleBestEffort(platform, `susul status ${branch}/${id}/${current}`, () =>
 			pushStates(
 				ready.config,
@@ -162,7 +167,8 @@ export async function listWebOrdersForBranch(
 				id,
 				states.slice(index + 1),
 				deps.fetchImpl,
-				header.nomor_harian
+				header.nomor_harian,
+				{ committedAt: Date.parse(header.waktu), total: header.nominal }
 			)
 		);
 	}
@@ -202,7 +208,8 @@ export async function listWebOrdersForBranch(
 								order.id,
 								['CONFIRMED', 'PREPARING'],
 								deps.fetchImpl,
-								prior.orderNumber
+								prior.orderNumber,
+								prior.sale
 							);
 						});
 						continue;
@@ -223,7 +230,8 @@ export async function listWebOrdersForBranch(
 				order.id,
 				statesFromHeader(header),
 				deps.fetchImpl,
-				header.nomor_harian
+				header.nomor_harian,
+				{ committedAt: Date.parse(header.waktu), total: header.nominal }
 			)
 		);
 	}
@@ -249,7 +257,11 @@ export async function acceptWebOrder(
 	const db = getD1Database(platform?.env as Env, branch);
 	const key = webKey(orderId);
 	const coordinated = await hasKioskFence(db, branch);
-	const confirm = async (nomor_harian: number | null, idempotent: boolean) => {
+	const confirm = async (
+		nomor_harian: number | null,
+		idempotent: boolean,
+		sale: WebSaleReceipt
+	) => {
 		try {
 			await pushStates(
 				config,
@@ -257,7 +269,8 @@ export async function acceptWebOrder(
 				orderId,
 				['CONFIRMED', 'PREPARING'],
 				options.fetchImpl,
-				nomor_harian
+				nomor_harian,
+				sale
 			);
 			return { nomor_harian, idempotent, webSynced: true };
 		} catch (error) {
@@ -268,9 +281,13 @@ export async function acceptWebOrder(
 	if (coordinated) {
 		// A retry may arrive before the coordinator's outbox has projected to D1.
 		const legacy = await getHeaderByIdempotency(db, branch, key);
-		if (legacy) return confirm(legacy.nomor_harian, true);
+		if (legacy)
+			return confirm(legacy.nomor_harian, true, {
+				committedAt: Date.parse(legacy.waktu),
+				total: legacy.nominal
+			});
 		const prior = await requestKioskWebOrder(platform, branch, { action: 'inspect', orderId });
-		if ('orderNumber' in prior) return confirm(prior.orderNumber, true);
+		if ('orderNumber' in prior) return confirm(prior.orderNumber, true, prior.sale);
 		if (prior.status === 'rejected') throw new WebOrderError(409, 'Pesanan web sudah ditolak');
 	}
 
@@ -286,13 +303,20 @@ export async function acceptWebOrder(
 	const order = orders.find((candidate) => candidate.id === orderId);
 	if (!order) {
 		// Sudah diterima di perangkat lain: jawab idempoten lewat checkout yang sama bila datanya ada.
-		const committed = await findCommittedKeys(db, branch, webKeys(orderId));
-		if (committed.has(key)) return { nomor_harian: null, idempotent: true, webSynced: true };
+		const committed = await findCommittedSales(db, branch, webKeys(orderId));
+		const prior = committed.get(key);
+		if (prior)
+			return confirm(prior.nomor_harian, true, {
+				committedAt: Date.parse(prior.waktu),
+				total: prior.nominal
+			});
 		throw new WebOrderError(404, 'Pesanan web tidak ditemukan atau sudah kedaluwarsa');
 	}
 	if (order.state === 'PENDING_APPROVAL') {
 		throw new WebOrderError(409, 'Setujui pesanan grup dan tunggu pembayaran sebelum menerima.');
 	}
+	if (order.expiresAt !== undefined && order.expiresAt < Date.now())
+		throw new WebOrderError(409, 'Waktu pembayaran pesanan sudah habis.');
 	if (order.channel === 'KIOSK' && options.verifiedKioskPayTotal !== order.payTotal) {
 		throw new WebOrderError(
 			409,
@@ -314,6 +338,7 @@ export async function acceptWebOrder(
 	if (coordinated) {
 		const result = await requestKioskWebOrder(platform, branch, {
 			action: 'accept',
+			expiresAt: order.expiresAt,
 			orderId,
 			actorId: session.userId,
 			total: order.total,
@@ -332,7 +357,7 @@ export async function acceptWebOrder(
 		});
 		if (!('orderNumber' in result))
 			throw new WebOrderError(409, 'Pesanan web tidak dapat diterima');
-		return confirm(result.orderNumber, result.status === 'replayed');
+		return confirm(result.orderNumber, result.status === 'replayed', result.sale);
 	}
 
 	// Quote POS memeriksa harga tambahan, tetapi hanya menu cabang yang memuat penugasan per produk.
@@ -376,6 +401,7 @@ export async function acceptWebOrder(
 	}
 
 	const result = await executeCheckout({
+		webOrderExpiresAt: order.expiresAt,
 		db,
 		branch,
 		session,
@@ -389,7 +415,10 @@ export async function acceptWebOrder(
 		}
 	});
 
-	return confirm(result.data.nomor_harian, result.idempotent);
+	return confirm(result.data.nomor_harian, result.idempotent, {
+		committedAt: Date.parse(result.data.committed_at),
+		total: result.data.total_amount
+	});
 }
 
 export async function rejectWebOrder(

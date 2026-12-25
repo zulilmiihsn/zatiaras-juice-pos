@@ -74,6 +74,8 @@ export { CheckoutUseCaseError } from './utils';
 export type { CheckoutResult, CheckoutResultData, CheckoutSession } from './types';
 
 interface CheckoutInput {
+	/** Trusted web order deadline, never read from the cashier's checkout payload. */
+	webOrderExpiresAt?: number;
 	db: D1Database;
 	branch: BranchContext;
 	session: CheckoutSession;
@@ -311,7 +313,10 @@ export async function executeCheckout(input: CheckoutInput): Promise<CheckoutRes
 
 	const transactionId = crypto.randomUUID();
 	const bukuKasId = crypto.randomUUID();
-	const createdAt = new Date().toISOString();
+	const receiptTime = new Date();
+	if (input.webOrderExpiresAt !== undefined && receiptTime.getTime() > input.webOrderExpiresAt)
+		fail(409, 'Waktu pembayaran pesanan sudah habis.');
+	const createdAt = receiptTime.toISOString();
 	// Jam bisnis transaksi. Replay offline memakai queued_at yang sudah dibatasi umur
 	// maksimal dan jendela sesi, agar penjualan 23.50 tetap masuk laporan hari itu.
 	const soldAt = isOfflineReplay ? new Date(Number(body.queued_at)).toISOString() : createdAt;
