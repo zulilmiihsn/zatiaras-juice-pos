@@ -922,9 +922,7 @@ reloginTest(
 			expect(rebound.context_id).not.toBe(before.context_id);
 			expect(rebound.events).toEqual([]);
 			await b.page.reload({ waitUntil: 'domcontentloaded' });
-			await expect(
-				b.page.getByText('Notifikasi dalam aplikasi siap untuk cabang sesi ini.', { exact: true })
-			).toBeVisible();
+			await waitForNotificationSettings(b.page);
 			expect((await local(b.page)).events).toEqual([]);
 		} finally {
 			releaseValidation?.();
