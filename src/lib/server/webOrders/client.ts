@@ -7,6 +7,7 @@ import {
 	type WebOrderAddOn,
 	type WebOrderItem,
 	type WebOrderState,
+	type WebSaleReceipt,
 	type WebOrdersConfig
 } from './types';
 
@@ -112,6 +113,12 @@ export function parseWebOrder(raw: unknown): WebOrder | null {
 	if (state !== 'AWAITING_CASHIER' && state !== 'PAID' && state !== 'PENDING_APPROVAL') return null;
 	if (channel !== undefined && channel !== 'KIOSK') return null;
 	if (channel === 'KIOSK' && (state !== 'AWAITING_CASHIER' || raw.group !== undefined)) return null;
+	const expiresAt = raw.expiresAt;
+	if (
+		expiresAt !== undefined &&
+		(typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= 0)
+	)
+		return null;
 	let group: WebOrder['group'];
 	if (raw.group != null || state === 'PENDING_APPROVAL') {
 		if (!isRecord(raw.group)) return null;
@@ -151,6 +158,7 @@ export function parseWebOrder(raw: unknown): WebOrder | null {
 		outletId,
 		state,
 		...(channel && { channel }),
+		...(state === 'AWAITING_CASHIER' && typeof expiresAt === 'number' && { expiresAt }),
 		...(group && { group }),
 		name,
 		pickupNote: typeof raw.pickupNote === 'string' ? raw.pickupNote : null,
@@ -195,7 +203,7 @@ export function notifyMenuChanged(
 
 export interface WebOrderQueue {
 	orders: WebOrder[];
-	reconcile: Map<string, 'CONFIRMED' | 'PREPARING'>;
+	reconcile: Map<string, 'CONFIRMED' | 'PREPARING' | 'EXPIRED'>;
 }
 
 export async function fetchWebOrderQueue(
@@ -230,7 +238,9 @@ export async function fetchWebOrderQueue(
 				candidate.outletId === outletId &&
 				typeof candidate.id === 'string' &&
 				WEB_ORDER_ID.test(candidate.id) &&
-				(candidate.state === 'CONFIRMED' || candidate.state === 'PREPARING')
+				(candidate.state === 'CONFIRMED' ||
+					candidate.state === 'PREPARING' ||
+					candidate.state === 'EXPIRED')
 			) {
 				reconcile.set(candidate.id, candidate.state);
 			}
@@ -258,7 +268,8 @@ export async function setWebOrderState(
 	id: string,
 	to: WebOrderState,
 	fetchImpl: FetchLike = fetch,
-	queueNumber?: number | null
+	queueNumber?: number | null,
+	sale?: WebSaleReceipt
 ): Promise<'ok' | 'illegal' | 'not_found' | 'closed'> {
 	if (!WEB_ORDER_ID.test(id)) throw new WebOrderError(400, 'Kode pesanan web tidak valid');
 	let response: Response;
@@ -266,7 +277,8 @@ export async function setWebOrderState(
 		response = await fetchImpl(`${config.baseUrl}/api/pos/orders/${id}/state`, {
 			method: 'POST',
 			headers: { ...authHeaders(config), 'content-type': 'application/json' },
-			body: JSON.stringify({ outletId, to, queueNumber: queueNumber ?? undefined }),
+			body: JSON.stringify({ outletId, to, queueNumber: queueNumber ?? undefined, sale }),
+			redirect: 'manual',
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
 		});
 	} catch (error) {

@@ -10,7 +10,7 @@ import {
 } from '../checkout/coordinatedSale';
 import { DomainError } from '../domainError';
 import { parseWebAddOns, WEB_ORDER_ID } from '../webOrders/client';
-import type { WebOrderAddOn } from '../webOrders/types';
+import type { WebOrderAddOn, WebSaleReceipt } from '../webOrders/types';
 import { KIOSK_CATALOG_KEY, readKioskCatalog } from './kioskCatalog';
 import { requestKioskOwner } from './kioskOwnerClient';
 
@@ -18,12 +18,14 @@ import { requestKioskOwner } from './kioskOwnerClient';
 export const KIOSK_WEB_ORDER = '/web-order/command';
 
 type WebOrderResult =
-	{ status: 'waiting' | 'rejected' } | { status: 'recorded' | 'replayed'; orderNumber: number };
+	| { status: 'waiting' | 'rejected' }
+	| { status: 'recorded' | 'replayed'; orderNumber: number; sale: WebSaleReceipt };
 
 type WebOrderCommand =
 	| { action: 'inspect' | 'reject'; orderId: string }
 	| {
 			action: 'accept';
+			expiresAt?: number;
 			orderId: string;
 			actorId: string;
 			total: number;
@@ -73,7 +75,8 @@ export async function handleKioskWebOrder(
 	const rejectionKey = rejectedWebSaleKey(id);
 	const replay = (saved: CoordinatedSaleRecord): WebOrderResult => ({
 		status: 'replayed',
-		orderNumber: saved.orderNumber
+		orderNumber: saved.orderNumber,
+		sale: { committedAt: Date.parse(saved.receipt.committed_at), total: saved.receipt.total_amount }
 	});
 
 	if (command.action === 'inspect' || command.action === 'reject') {
@@ -99,6 +102,11 @@ export async function handleKioskWebOrder(
 		throw new DomainError(400, 'Data penerimaan pesanan web tidak valid');
 	const saved = await storage.get<CoordinatedSaleRecord>(saleKey);
 	if (saved) return replay(saved);
+	if (
+		command.expiresAt !== undefined &&
+		(!Number.isSafeInteger(command.expiresAt) || command.expiresAt < now)
+	)
+		throw new DomainError(409, 'Waktu pembayaran pesanan sudah habis.');
 	if (await storage.get(rejectionKey)) return { status: 'rejected' };
 	const shift = await storage.get<{ id: string } | null>('shift:active');
 	if (!shift) throw new DomainError(409, 'Buka shift kios sebelum menerima pesanan web');
@@ -162,7 +170,14 @@ export async function handleKioskWebOrder(
 			alarmAt,
 			'web'
 		);
-		return { status: result.status, orderNumber: result.orderNumber };
+		return {
+			status: result.status,
+			orderNumber: result.orderNumber,
+			sale: {
+				committedAt: Date.parse(result.receipt.committed_at),
+				total: result.receipt.total_amount
+			}
+		};
 	} catch (cause) {
 		// Two authorized cashiers may accept the same order concurrently. Only one commit wins.
 		const committed = await storage.get<CoordinatedSaleRecord>(saleKey);

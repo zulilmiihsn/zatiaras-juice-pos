@@ -1006,6 +1006,7 @@ try {
 				openingCash: 0
 			});
 			assert.equal(opened.status, 'opened');
+			assert.equal((await command({ ...webOrder, expiresAt: 1 })).status, 409);
 			assert.equal((await command({ ...webOrder, total: 9000 })).status, 409);
 			assert.equal(
 				(await command({ ...webOrder, lines: [{ ...webOrder.lines[0], unitPrice: 9000 }] })).status,
@@ -1034,9 +1035,15 @@ try {
 			);
 			assert.deepEqual(accepted.map(({ status }) => status).sort(), ['recorded', 'replayed']);
 			assert.equal(accepted[0].orderNumber, accepted[1].orderNumber);
+			const { sale, orderNumber } = accepted[0];
+			assert.equal(sale.total, webOrder.total);
+			assert.ok(Number.isSafeInteger(sale.committedAt) && sale.committedAt > 0);
+			assert.deepEqual(accepted[1].sale, sale);
+			const replay = { status: 'replayed', orderNumber, sale };
+			assert.deepEqual(await (await command({ ...webOrder, expiresAt: 1 })).json(), replay);
 			assert.deepEqual(
 				await (await command({ action: 'reject', orderId: webOrder.orderId })).json(),
-				{ status: 'replayed', orderNumber: accepted[0].orderNumber }
+				replay
 			);
 			assert.deepEqual(await (await command({ action: 'reject', orderId: 'ZT-REJ234' })).json(), {
 				status: 'rejected'
@@ -1052,12 +1059,16 @@ try {
 				assert.deepEqual(await post(branch, 'project', null), { ok: true });
 			const projected = await db
 				.prepare(
-					'SELECT nominal, nomor_harian FROM buku_kas WHERE cabang_id=? AND idempotency_key=?'
+					'SELECT nominal, nomor_harian, waktu FROM buku_kas WHERE cabang_id=? AND idempotency_key=?'
 				)
 				.bind(branch, 'kiosk:web:ZT-ABC234')
 				.all();
 			assert.deepEqual(projected.results, [
-				{ nominal: 10000, nomor_harian: accepted[0].orderNumber }
+				{
+					nominal: 10000,
+					nomor_harian: orderNumber,
+					waktu: new Date(sale.committedAt).toISOString()
+				}
 			]);
 			assert.equal(
 				await db

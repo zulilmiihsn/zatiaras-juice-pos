@@ -18,6 +18,8 @@ export interface PublicMenuItem {
 	/** Harga jumbo bila ditetapkan di POS; null = situs memakai selisih jumbo standarnya. */
 	jumboPrice: number | null;
 	available: boolean;
+	/** Batas unit untuk validasi di server situs pesan, hanya untuk produk yang dilacak. */
+	availableQty?: number;
 	addOns?: WebOrderAddOn[];
 }
 
@@ -88,7 +90,12 @@ export async function loadPublicMenu(
 					// Broken legacy references do not block catalog browsing.
 				}
 			}
+			const availableQty =
+				mode === 'tracked' && Number(row.lacak_stok) === 1
+					? Math.max(0, Math.floor(row.stok ?? 0))
+					: undefined;
 			return {
+				...(availableQty !== undefined ? { availableQty } : {}),
 				...(imageKey ? { imageKey } : {}),
 				...(addOns.length ? { addOns } : {}),
 				id: row.id,
@@ -98,8 +105,7 @@ export async function loadPublicMenu(
 				jumboPrice: Number(row.harga_jumbo) > 0 ? Math.round(Number(row.harga_jumbo)) : null,
 				// Produk yang stoknya dilacak dan habis dianggap tidak tersedia; lainnya tersedia.
 				// Aturan ini berlaku saat cabang menggunakan pengelolaan stok.
-				available:
-					mode === 'ignored' || !(Number(row.lacak_stok) === 1 && Number(row.stok ?? 0) <= 0)
+				available: availableQty === undefined || availableQty > 0
 			};
 		});
 	return { outletId, items };

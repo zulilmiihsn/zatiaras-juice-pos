@@ -20,6 +20,7 @@ export interface WebOrderItem {
 }
 
 export interface WebOrder {
+	expiresAt?: number;
 	/** Kode pesanan web, mis. ZT-ABC234. Dipakai juga sebagai bagian idempotency key POS. */
 	id: string;
 	outletId: string;
@@ -43,6 +44,11 @@ export interface WebOrder {
 export interface WebOrdersConfig {
 	baseUrl: string;
 	token: string;
+}
+
+export interface WebSaleReceipt {
+	committedAt: number;
+	total: number;
 }
 
 export type GroupReview = 'APPROVED' | 'REJECTED';
