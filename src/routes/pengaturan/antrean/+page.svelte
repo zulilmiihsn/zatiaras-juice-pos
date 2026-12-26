@@ -54,7 +54,7 @@
 						</div>
 					</div>
 					<p class="text-sm leading-relaxed text-slate-600">
-						Bunyikan tiga nada berulang untuk pesanan baru dari perangkat lain di cabang yang sama.
+						Pesanan web di Masuk berbunyi tiga kali. Pesanan kasir memakai nada biasa.
 					</p>
 					<label
 						class="mt-4 flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-2xl border border-pink-100 bg-pink-50/30 p-3.5"
@@ -111,9 +111,7 @@
 							: 'Suara belum siap. Tekan Tes suara untuk mengizinkan audio browser.'}
 					</p>
 					<p id="sound-help" class="mt-3 text-xs leading-relaxed text-slate-500">
-						Suara berhenti saat Antrean terlihat di perangkat ini, bukan saat pesanan ditandai
-						selesai. Pilihan tersimpan untuk profil browser ini dan berlaku di semua tab. Perangkat
-						lain memiliki pilihan sendiri.
+						Pilihan suara berlaku untuk semua tab di browser ini.
 					</p>
 				</section>
 
