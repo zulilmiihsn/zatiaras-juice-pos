@@ -9,20 +9,20 @@
 	const busyId = $derived(queue?.busyId ?? null);
 	const message = $derived(queue?.message);
 	const unavailable = $derived(queue?.unavailable);
-	const LEVEL: Record<string, string> = { NORMAL: 'normal', LESS: 'sedikit', NONE: 'tanpa' };
 	const pickupDate = new Intl.DateTimeFormat('id-ID', {
 		dateStyle: 'long',
 		timeStyle: 'short',
 		timeZone: 'Asia/Makassar'
 	});
 
-	function describe(item: WebItem): string {
-		const options = [
-			item.size === 'JUMBO' ? 'Jumbo' : null,
-			item.sweet && item.sweet !== 'NORMAL' ? `gula ${LEVEL[item.sweet] ?? item.sweet}` : null,
-			item.ice && item.ice !== 'NORMAL' ? `es ${LEVEL[item.ice] ?? item.ice}` : null
-		].filter(Boolean);
-		return `${item.qty}× ${item.name ?? item.menuItemId}${options.length ? ` (${options.join(', ')})` : ''}`;
+	function options(item: WebItem): string {
+		return [
+			item.sweet === 'NONE' ? 'Tanpa gula' : item.sweet === 'LESS' ? 'Gula sedikit' : null,
+			item.ice === 'NONE' ? 'Tanpa es' : item.ice === 'LESS' ? 'Es sedikit' : null,
+			...(item.addOns ?? []).map((extra) => '+ ' + extra.name)
+		]
+			.filter(Boolean)
+			.join(' · ');
 	}
 
 	function accept(order: WebOrder) {
@@ -53,72 +53,66 @@
 		{#each orders as order (order.id)}
 			{@const pendingApproval = order.state === 'PENDING_APPROVAL'}
 			<article
-				class="rounded-[24px] border border-pink-200 bg-white p-4 shadow-xs md:p-5"
+				class="rounded-[22px] border border-pink-100 bg-white p-4 wrap-anywhere text-slate-900 shadow-xs md:p-5"
 				data-testid="web-order-card"
 			>
-				<div class="flex flex-wrap items-start justify-between gap-3">
-					<div class="min-w-0">
-						<div class="flex items-center gap-1.5 text-xs font-bold text-pink-700">
-							<Globe class="h-3.5 w-3.5" aria-hidden="true" />
-							{order.id}
-						</div>
-						<div class="truncate text-base font-extrabold text-slate-900">{order.name}</div>
-						{#if order.channel === 'KIOSK'}
-							<div class="text-xs font-semibold text-pink-700">Di outlet</div>
-						{:else if order.group}
-							<div class="text-xs font-semibold text-pink-700">Pesanan grup</div>
-							<div class="text-xs text-slate-600">
-								Ambil: <time datetime={new Date(order.group.pickupAt).toISOString()}
-									>{order.pickupNote ?? `${pickupDate.format(order.group.pickupAt)} WITA`}</time
-								>
-							</div>
-							<div class="text-xs text-slate-600">WhatsApp: {order.group.whatsapp}</div>
-						{:else if order.pickupNote}
-							<div class="text-xs text-slate-500">Ambil: {order.pickupNote}</div>
-						{/if}
-					</div>
-					<div class="shrink-0 text-right">
-						<div class="text-[11px] font-bold text-slate-500">
-							{#if pendingApproval}
-								{order.group?.retryPayment ? 'QRIS belum tersedia' : 'Menunggu persetujuan'}
-							{:else}
-								{order.state === 'PAID' ? 'Pembayaran terverifikasi' : 'Cocokkan dengan QRIS masuk'}
-							{/if}
-						</div>
-						<div class="text-2xl font-extrabold text-pink-700 tabular-nums">
-							{formatRupiah(order.payTotal)}
-						</div>
-					</div>
+				<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-bold">
+					<span class="inline-flex items-center gap-1.5 text-pink-700">
+						<Globe class="size-3.5" aria-hidden="true" />{order.id}
+					</span>
+					{#if order.channel === 'KIOSK'}
+						<span class="text-slate-600">Di outlet</span>
+					{:else if order.group}
+						<span class="text-slate-600">Pesanan grup</span>
+					{:else if order.pickupNote}
+						<span class="text-slate-600">Ambil {order.pickupNote}</span>
+					{/if}
 				</div>
-				<ul class="mt-2 space-y-0.5 text-sm text-slate-700">
+				<h3 class="mt-1 text-xl leading-tight font-extrabold">{order.name}</h3>
+				{#if order.group}
+					<p class="mt-1 text-sm text-slate-600">
+						Ambil <time datetime={new Date(order.group.pickupAt).toISOString()}
+							>{order.pickupNote ?? `${pickupDate.format(order.group.pickupAt)} WITA`}</time
+						>
+					</p>
+					<p class="text-sm text-slate-600">WhatsApp {order.group.whatsapp}</p>
+				{/if}
+				<ul class="my-3 space-y-2.5 border-y border-slate-100 py-3">
 					{#each order.items as item, index (index)}
-						<li class="wrap-anywhere">
-							{describe(item)}
-							{#if item.addOns?.length}
-								<div class="pl-3 text-xs font-semibold">
-									+ {item.addOns.map((extra) => extra.name).join(', ')}
+						{@const extras = options(item)}
+						<li class="flex items-start gap-3">
+							<span
+								class="min-w-8 shrink-0 rounded-lg bg-pink-50 px-1.5 py-1 text-center text-sm leading-5 font-extrabold text-pink-700 tabular-nums"
+								>{item.qty}×</span
+							>
+							<div class="min-w-0">
+								<div class="text-[15px] leading-5 font-bold">
+									{item.name ?? item.menuItemId}{item.size === 'JUMBO' ? ' · Jumbo' : ''}
 								</div>
-							{/if}
-							{#if item.note}
-								<div class="pl-3 text-xs text-pink-900">Catatan minuman: {item.note}</div>
-							{/if}
+								{#if extras}<div class="mt-0.5 text-[13px] leading-5 text-slate-600">
+										{extras}
+									</div>{/if}
+								{#if item.note}<div class="text-[13px] text-pink-900">
+										Catatan minuman: {item.note}
+									</div>{/if}
+							</div>
 						</li>
 					{/each}
 				</ul>
-				{#if order.note}
-					<p class="mt-1 text-xs text-slate-500">Catatan: {order.note}</p>
-				{/if}
-				{#if order.channel === 'KIOSK'}
-					<p class="mt-2 text-xs text-slate-700">
-						Terima saat pelanggan hadir. Cocokkan kode pesanan dan bukti bayar dengan mutasi QRIS
-						outlet.
-					</p>
-				{:else if order.state === 'AWAITING_CASHIER'}
-					<p class="mt-1 text-[11px] text-slate-500">
-						Harga menu {formatRupiah(order.total)} + kode unik {order.uniqueCode}. Omzet tercatat
-						sebesar harga menu.
-					</p>
-				{/if}
+				{#if order.note}<p class="mb-3 text-sm text-slate-700">Catatan: {order.note}</p>{/if}
+				<div class="flex flex-col gap-0.5">
+					<span class="text-[13px] font-bold text-slate-600">
+						{#if pendingApproval}
+							{order.group?.retryPayment ? 'QRIS belum tersedia' : 'Menunggu persetujuan'}
+						{:else}
+							{order.state === 'PAID' ? 'QRIS terverifikasi' : 'Cek QRIS masuk'}
+						{/if}
+					</span>
+					<strong
+						class="text-[clamp(1.75rem,8vw,2.25rem)] leading-tight font-extrabold tracking-tight text-pink-700 tabular-nums"
+						>Rp {formatRupiah(order.payTotal)}</strong
+					>
+				</div>
 				<div class="mt-3 flex gap-2">
 					{#if pendingApproval}
 						{#if !order.group?.retryPayment}
@@ -158,7 +152,7 @@
 							type="button"
 							disabled={busyId !== null}
 							onclick={() => accept(order)}
-							class="min-h-[44px] flex-[2] cursor-pointer rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 px-4 text-sm font-bold text-white shadow-md transition active:scale-[0.98] disabled:opacity-50"
+							class="min-h-12 flex-[2] cursor-pointer rounded-full bg-emerald-700 px-3 text-sm font-bold text-white transition hover:bg-emerald-800 active:scale-[0.98] disabled:opacity-50"
 						>
 							{busyId === order.id
 								? 'Memproses'
