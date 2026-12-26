@@ -124,12 +124,13 @@ async function loadLocal(): Promise<void> {
 	}
 	context = local;
 	if (!local) pushActive = false;
-	if (!context?.events.length || !soundEnabled) audioController.stop();
+	if (!soundEnabled) audioController.stop();
+	else if (!context?.events.length) audioController.stop(false);
 }
 
 async function acknowledgeVisible(): Promise<void> {
 	if (!context || !visibleQueue() || !notificationScopeMatches(context)) return;
-	audioController.stop();
+	audioController.stop(false);
 	const captured = context;
 	const generation = disposedGeneration;
 	let cursor = captured.read_cursor;
@@ -350,6 +351,7 @@ async function ring(): Promise<void> {
 }
 
 export const orderNotifications = {
+	stopIncoming: audioController.stopIncoming,
 	async webArrival(identity: string, ids: string[], active: () => boolean) {
 		// The first web order can arrive before the initial notification sync loads the preference.
 		const canPlay = () => running && audioReady && soundEnabled !== false && active();
@@ -357,7 +359,7 @@ export const orderNotifications = {
 		try {
 			if (!(await readNotificationSound()) || !canPlay()) return;
 			const claimed = await claimWebOrderChime(identity, ids);
-			if (claimed && canPlay()) audioController.chime();
+			if (claimed && canPlay()) audioController.chime(true);
 		} catch {
 			// Visual alerts remain available when device storage is inaccessible.
 			soundUnreadable = true;

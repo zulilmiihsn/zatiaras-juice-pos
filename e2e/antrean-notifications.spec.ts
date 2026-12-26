@@ -163,13 +163,13 @@ test('web order rings once outside Antrean and opens its waiting queue', async (
 		orderId = 'ZT-ABC234';
 		signal!();
 		await expect(page.getByText('1 pesanan web menunggu kasir')).toBeVisible({ timeout: 4000 });
-		await expect.poll(() => chimeStarts(page)).toBe(before + 3);
+		await expect.poll(() => chimeStarts(page)).toBe(before + 9);
 		const readCount = reads;
 		signal!();
 		await expect.poll(() => reads).toBeGreaterThan(readCount);
 		await page.getByRole('link', { name: 'Buka Antrean', exact: true }).click();
 		await expect(page.getByTestId('web-order-card')).toContainText('ZT-ABC234');
-		expect(await chimeStarts(page)).toBe(before + 3);
+		expect(await chimeStarts(page)).toBe(before + 9);
 		await page.evaluate(async () => {
 			const path = '/src/lib/stores/orderNotificationState.svelte.ts';
 			await (await import(/* @vite-ignore */ path)).orderNotifications.setSound(false);
@@ -177,7 +177,7 @@ test('web order rings once outside Antrean and opens its waiting queue', async (
 		orderId = 'ZT-ABC235';
 		signal!();
 		await expect(page.getByTestId('web-order-card')).toContainText('ZT-ABC235');
-		expect(await chimeStarts(page)).toBe(before + 3);
+		expect(await chimeStarts(page)).toBe(before + 9);
 	} finally {
 		await context.close();
 	}

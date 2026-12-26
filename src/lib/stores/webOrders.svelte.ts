@@ -41,13 +41,20 @@ function createQueue(identity: string) {
 	}
 
 	function display(next: WebOrder[]) {
+		const previous = orders;
+		orders = next;
 		if (initialized) {
-			const currentKeys = new Set(orders.map(arrivalKey));
+			const currentKeys = new Set(previous.map(arrivalKey));
 			const added = next.map(arrivalKey).filter((key) => !currentKeys.has(key));
-			if (added.length) void orderNotifications.webArrival(identity, added, () => !disposed);
+			if (!next.length) orderNotifications.stopIncoming();
+			if (added.length)
+				void orderNotifications.webArrival(
+					identity,
+					added,
+					() => !disposed && orders.some((order) => added.includes(arrivalKey(order)))
+				);
 		}
 		initialized = true;
-		orders = next;
 	}
 	// Coalesce connection, focus and WebSocket events; retain an invalidation during a read.
 	function refresh() {
@@ -99,6 +106,7 @@ function createQueue(identity: string) {
 		read?.abort();
 		read = null;
 		busyId = order.id;
+		orderNotifications.stopIncoming();
 		message = null;
 		try {
 			const result = await actOnWebOrder(order.id, action, verifiedKioskPayTotal);
@@ -150,6 +158,7 @@ function createQueue(identity: string) {
 		act,
 		stop() {
 			disposed = true;
+			orderNotifications.stopIncoming();
 			read?.abort();
 			read = null;
 			clearTimeout(refreshTimer);
