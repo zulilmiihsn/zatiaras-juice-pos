@@ -22,6 +22,8 @@
 	import OrderItemsList from '$lib/components/antrean/OrderItemsList.svelte';
 	import PrintWebOrderButton from '$lib/components/antrean/PrintWebOrderButton.svelte';
 	import WebOrdersPanel from '$lib/components/antrean/WebOrdersPanel.svelte';
+	import OrderContact from '$lib/components/antrean/OrderContact.svelte';
+	import { webOrderIdFromKey } from '$lib/utils/webOrderKey';
 	import { webOrders } from '$lib/stores/webOrders.svelte';
 	import { getOfflineSessionRevision, hasManagedCashierSession } from '$lib/auth/offlineSession';
 	import { readKioskOfflineSession } from '$lib/auth/kioskOfflineSession';
@@ -441,6 +443,7 @@
 		{:else}
 			<div class="space-y-3">
 				{#each s.filteredItems as card (card.idempotency_key)}
+					{@const orderId = webOrderIdFromKey(card.idempotency_key)}
 					<article
 						class="rounded-[24px] border border-white/60 bg-white/90 p-4 shadow-xl backdrop-blur-lg md:p-5"
 					>
@@ -452,7 +455,7 @@
 									kelas="text-3xl font-extrabold tabular-nums leading-none tracking-tight text-pink-700"
 									kelasMenunggu="text-3xl font-extrabold tabular-nums leading-none tracking-tight text-amber-600"
 								/>
-								<div class="mt-1 truncate text-base font-extrabold text-slate-900">
+								<div class="mt-1 text-base font-extrabold wrap-anywhere text-slate-900">
 									{card.nama_pelanggan || 'Tanpa nama'}
 								</div>
 								<div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -534,6 +537,9 @@
 								</button>
 							{/if}
 						</div>
+						{#if orderId && !s.kioskOnly}
+							<OrderContact {orderId} phone={webOrders.current?.contactFor(orderId)} />
+						{/if}
 						{#if s.activeTab === 'done'}
 							<div
 								class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"

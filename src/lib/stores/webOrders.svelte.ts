@@ -28,6 +28,7 @@ function createQueue(identity: string) {
 	let enabled = $state(false);
 	let unavailable = $state(false);
 	let orders = $state<WebOrder[]>([]);
+	let contacts = $state.raw<Record<string, string>>({});
 	let busyId = $state<string | null>(null);
 	let message = $state<string | null>(null);
 	let read: AbortController | null = null;
@@ -82,6 +83,7 @@ function createQueue(identity: string) {
 			}
 			enabled = data.enabled;
 			unavailable = data.unavailable;
+			contacts = enabled && !unavailable ? (data.contacts ?? {}) : {};
 			if (!unavailable) display(enabled ? data.orders : []);
 		} catch (error) {
 			if (read !== controller) return;
@@ -139,6 +141,9 @@ function createQueue(identity: string) {
 	document.addEventListener('visibilitychange', refresh);
 	refresh();
 	return {
+		contactFor(id: string) {
+			return enabled && !unavailable ? contacts[id] : undefined;
+		},
 		get orders() {
 			return orders;
 		},

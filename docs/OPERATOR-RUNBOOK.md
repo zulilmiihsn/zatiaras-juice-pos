@@ -862,6 +862,10 @@ Jika tidak ada penjualan pasca-cutover, catat _belum bisa diverifikasi_, bukan _
 
 ### Pemeriksaan struk
 
+Untuk menghubungi pemesan, pilih **WhatsApp** pada kartu pesanan di Antrean.
+Tautan membuka draf pesan berisi kode pesanan. Periksa tujuan dan isi sebelum mengirim.
+Tombol muncul jika pelanggan mengisi nomor dan pesanan masih aktif di outlet tersebut.
+
 Untuk pesanan web yang sudah diterima, pilih **Cetak struk** pada kartu di
 **Antrean > Diproses**. Tombol yang sama tersedia di tab **Selesai** untuk
 cetak ulang. Jika struk belum tersedia, muat ulang antrean setelah transaksi
@@ -1099,7 +1103,7 @@ pesanan dengan kartu di tab Masuk, lalu cek bukti bayar dan riwayat QRIS outlet.
 persis sama dan pembayaran tersebut belum dipakai untuk pesanan lain. Jika cocok, pilih **Cek QRIS
 dan terima**, lalu konfirmasi. Jika bukti belum cocok atau uang belum masuk, tahan pesanan.
 
-Pesanan grup muncul di tab Masuk dengan jadwal pengambilan WITA dan nomor WhatsApp. Kasir memilih
+Pesanan grup muncul di tab Masuk dengan jadwal pengambilan WITA dan tombol **WhatsApp**. Kasir memilih
 **Setujui pesanan** untuk membuka pembayaran QRIS pelanggan atau **Tolak permintaan**. Persetujuan
 belum membuat penjualan POS. Jika QRIS belum tersedia setelah persetujuan, pilih **Coba lagi** pada
 kartu tersebut. Setelah pembayaran, pesanan kembali ke tab Masuk untuk diterima seperti biasa.

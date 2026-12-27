@@ -50,6 +50,7 @@ export interface WebOrderDeps {
 }
 
 export interface WebOrderList {
+	contacts?: Record<string, string>;
 	/** False bila situs pesan belum disambungkan atau cabang ini tidak menerima pesanan web. */
 	enabled: boolean;
 	/** True bila situs pesan tidak bisa dihubungi saat ini; daftar kosong bukan berarti tidak ada pesanan. */
@@ -235,7 +236,12 @@ export async function listWebOrdersForBranch(
 			)
 		);
 	}
-	return { enabled: true, unavailable: false, orders: waiting };
+	return {
+		enabled: true,
+		unavailable: false,
+		orders: waiting,
+		...(Object.keys(queue.contacts).length ? { contacts: queue.contacts } : {})
+	};
 }
 
 export interface AcceptWebOrderResult {
