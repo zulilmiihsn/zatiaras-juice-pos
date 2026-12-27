@@ -17,6 +17,19 @@ test('cashier prints the saved web receipt directly from the queue', async ({ pa
 	});
 	const key = 'kiosk:web:ZT-ABC234';
 	const waktu = new Date().toISOString();
+	await page.route('**/api/antrean/web', (route) =>
+		route.fulfill({
+			json: {
+				ok: true,
+				data: {
+					enabled: true,
+					unavailable: false,
+					orders: [],
+					contacts: { 'ZT-ABC234': '6281234567890' }
+				}
+			}
+		})
+	);
 	let receiptReady = false;
 	const jobs: string[] = [];
 	await page.routeWebSocket('ws://localhost:40213/', (socket) => {
@@ -93,6 +106,14 @@ test('cashier prints the saved web receipt directly from the queue', async ({ pa
 	const printButton = page.getByRole('button', { name: 'Cetak struk', exact: true });
 	await expect(printButton).toHaveCount(0);
 	await selectTab(page, 'Diproses');
+	const contact = page.getByRole('link', { name: 'WhatsApp', exact: true });
+	await expect(contact).toHaveAttribute(
+		'href',
+		'https://wa.me/6281234567890?text=' +
+			encodeURIComponent(
+				'Halo, Kak! Kami dari Zatiaras Juice. Mohon izin mengonfirmasi pesanan Kakak dengan kode ZT-ABC234.'
+			)
+	);
 	await printButton.click();
 	await expect(
 		page.getByText('Struk belum tersedia. Muat ulang antrean lalu coba lagi.')
@@ -108,6 +129,7 @@ test('cashier prints the saved web receipt directly from the queue', async ({ pa
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
 	await selectTab(page, 'Selesai');
+	await expect(contact).toBeVisible();
 	await printButton.click();
 	await expect.poll(() => jobs.length).toBe(2);
 	expect(jobs[1]).toBe(jobs[0]);
@@ -195,6 +217,7 @@ test('web orders refresh on branch events across tabs, reconnect and manual relo
 					{
 						id: 'ZT-ABC234',
 						name: 'Pesanan uji daring',
+						whatsapp: '6281234567890',
 						state: 'AWAITING_CASHIER',
 						items: [],
 						total: 10000,
@@ -236,6 +259,10 @@ test('web orders refresh on branch events across tabs, reconnect and manual relo
 	await selectTab(page, 'Masuk');
 	const card = page.getByTestId('web-order-card');
 	await expect(card).toContainText('ZT-ABC234');
+	await expect(card.getByRole('link', { name: 'WhatsApp', exact: true })).toHaveAttribute(
+		'href',
+		/^https:\/\/wa\.me\/6281234567890\?text=.*ZT-ABC234/
+	);
 	await expect(panel).toBeVisible();
 	await expect(panel.getByText('Pesanan web menunggu kasir')).toHaveCount(0);
 	await expect(empty).toHaveCount(0);
@@ -344,7 +371,18 @@ test('group review stays in Masuk and uses the review route before payment', asy
 	});
 	await page.goto('/antrean');
 	const card = page.getByTestId('web-order-card').filter({ hasText: order.id });
-	await expect(card).toContainText(order.group.whatsapp);
+	await expect(card).not.toContainText(order.group.whatsapp);
+	await expect(card.getByRole('link', { name: 'WhatsApp', exact: true })).toHaveAttribute(
+		'href',
+		'https://wa.me/' +
+			order.group.whatsapp +
+			'?text=' +
+			encodeURIComponent(
+				'Halo, Kak! Kami dari Zatiaras Juice. Mohon izin mengonfirmasi pesanan Kakak dengan kode ' +
+					order.id +
+					'.'
+			)
+	);
 	await expect(card).toContainText(order.pickupNote);
 	await expect(card.getByRole('button', { name: 'Tolak permintaan' })).toBeVisible();
 	await expect(card.getByRole('button', { name: 'Uang masuk, terima' })).toHaveCount(0);

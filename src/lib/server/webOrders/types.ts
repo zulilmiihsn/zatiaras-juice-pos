@@ -20,6 +20,7 @@ export interface WebOrderItem {
 }
 
 export interface WebOrder {
+	whatsapp?: string;
 	expiresAt?: number;
 	/** Kode pesanan web, mis. ZT-ABC234. Dipakai juga sebagai bagian idempotency key POS. */
 	id: string;

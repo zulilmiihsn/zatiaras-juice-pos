@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Globe from '@lucide/svelte/icons/globe';
+	import OrderContact from './OrderContact.svelte';
 	import { webOrders } from '$lib/stores/webOrders.svelte';
 	import type { WebItem, WebOrder } from '$lib/services/webOrderService';
 	import { formatRupiah } from '$lib/utils/currency';
@@ -52,6 +53,7 @@
 		{/if}
 		{#each orders as order (order.id)}
 			{@const pendingApproval = order.state === 'PENDING_APPROVAL'}
+			{@const phone = order.group?.whatsapp ?? order.whatsapp}
 			<article
 				class="rounded-[22px] border border-pink-100 bg-white p-4 wrap-anywhere text-slate-900 shadow-xs md:p-5"
 				data-testid="web-order-card"
@@ -75,7 +77,9 @@
 							>{order.pickupNote ?? `${pickupDate.format(order.group.pickupAt)} WITA`}</time
 						>
 					</p>
-					<p class="text-sm text-slate-600">WhatsApp {order.group.whatsapp}</p>
+				{/if}
+				{#if phone && order.channel !== 'KIOSK'}
+					<OrderContact orderId={order.id} {phone} />
 				{/if}
 				<ul class="my-3 space-y-2.5 border-y border-slate-100 py-3">
 					{#each order.items as item, index (index)}

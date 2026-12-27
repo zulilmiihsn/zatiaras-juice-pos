@@ -13,6 +13,7 @@ export interface WebItem {
 }
 
 export interface WebOrder {
+	whatsapp?: string;
 	id: string;
 	state: 'AWAITING_CASHIER' | 'PAID' | 'PENDING_APPROVAL';
 	channel?: 'KIOSK';
@@ -28,6 +29,7 @@ export interface WebOrder {
 }
 
 export interface WebOrdersPayload {
+	contacts?: Record<string, string>;
 	enabled: boolean;
 	unavailable: boolean;
 	orders: WebOrder[];

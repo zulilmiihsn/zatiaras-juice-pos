@@ -160,6 +160,9 @@ export function parseWebOrder(raw: unknown): WebOrder | null {
 		...(channel && { channel }),
 		...(state === 'AWAITING_CASHIER' && typeof expiresAt === 'number' && { expiresAt }),
 		...(group && { group }),
+		...(!group && !channel && typeof raw.whatsapp === 'string' && /^628\d{7,12}$/.test(raw.whatsapp)
+			? { whatsapp: raw.whatsapp }
+			: {}),
 		name,
 		pickupNote: typeof raw.pickupNote === 'string' ? raw.pickupNote : null,
 		note: typeof raw.note === 'string' ? raw.note : null,
@@ -202,6 +205,7 @@ export function notifyMenuChanged(
 }
 
 export interface WebOrderQueue {
+	contacts: Record<string, string>;
 	orders: WebOrder[];
 	reconcile: Map<string, 'CONFIRMED' | 'PREPARING' | 'EXPIRED'>;
 }
@@ -247,7 +251,22 @@ export async function fetchWebOrderQueue(
 		}
 	}
 	for (const order of orders) reconcile.delete(order.id);
-	return { orders, reconcile };
+	const contacts: Record<string, string> = {};
+	if (Array.isArray(payload.contacts)) {
+		for (const row of payload.contacts.slice(0, 100)) {
+			if (
+				isRecord(row) &&
+				row.outletId === outletId &&
+				typeof row.id === 'string' &&
+				WEB_ORDER_ID.test(row.id) &&
+				typeof row.whatsapp === 'string' &&
+				/^628\d{7,12}$/.test(row.whatsapp)
+			) {
+				contacts[row.id] = row.whatsapp;
+			}
+		}
+	}
+	return { orders, reconcile, contacts };
 }
 
 export async function listWebOrders(

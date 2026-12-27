@@ -24,6 +24,7 @@ import { POST as acceptWebOrderRoute } from '../routes/api/antrean/web/[id]/teri
 import { createTestD1 } from './helpers/testD1';
 import {
 	checkWebItemParser,
+	checkWebContacts,
 	checkWebOptionsD1,
 	checkWebOrderOptions,
 	seedWebOrderOptions
@@ -224,6 +225,11 @@ try {
 	assert.equal(parseWebOrder(webOrder('bukan-kode')), null);
 	checkWebItemParser();
 	assert.ok(parseWebOrder(webOrder('ZT-ABC234')));
+	const contact = { whatsapp: '6281234567890' };
+	assert.equal(parseWebOrder(webOrder('ZT-ABC234', contact))?.whatsapp, contact.whatsapp);
+	assert.equal(parseWebOrder({ ...outletOrder('ZT-KSK234'), ...contact })?.whatsapp, undefined);
+	assert.equal(parseWebOrder(webOrder('ZT-ABC234', { whatsapp: 'invalid' }))?.whatsapp, undefined);
+	await checkWebContacts();
 	const paid = webOrder('ZT-PSP222', { state: 'PAID', uniqueCode: 0, payTotal: 15000 });
 	assert.ok(parseWebOrder(paid));
 	assert.equal(parseWebOrder({ ...paid, uniqueCode: null }), null);

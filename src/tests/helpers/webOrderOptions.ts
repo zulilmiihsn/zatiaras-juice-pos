@@ -3,7 +3,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { KIOSK_CATALOG_KEY } from '../../lib/server/kiosk/kioskCatalog';
 import type { CoordinatedSaleRecord } from '../../lib/server/checkout/coordinatedSale';
 import { signPosPricingToken } from '../../lib/server/posPricingToken';
-import { parseWebOrder } from '../../lib/server/webOrders/client';
+import { fetchWebOrderQueue, parseWebOrder } from '../../lib/server/webOrders/client';
 import { webKey } from '../../lib/server/webOrders/mapping';
 
 const jelly = { id: 'web-jelly', name: 'Jelly', price: 2000 };
@@ -39,6 +39,25 @@ const order = {
 	items: [jumbo, regular]
 };
 const combined = 'Susu terpisah · Ambil: jam 3 · Bawa tas';
+
+export async function checkWebContacts() {
+	const whatsapp = '6281234567890';
+	const active = await fetchWebOrderQueue(
+		{ baseUrl: 'https://shop.test', token: 'fixture-for-local-web-contact-test' },
+		'juanda',
+		async () =>
+			Response.json({
+				outletId: 'juanda',
+				orders: [],
+				contacts: [
+					{ id: 'ZT-ABC234', outletId: 'juanda', whatsapp },
+					{ id: 'ZT-ABC235', outletId: 'kutilang', whatsapp },
+					{ id: 'ZT-ABC236', outletId: 'juanda', whatsapp: 'invalid' }
+				]
+			})
+	);
+	assert.deepEqual(active.contacts, { 'ZT-ABC234': whatsapp });
+}
 
 export function checkWebItemParser() {
 	assert.deepEqual(parseWebOrder(order)?.items[0].addOns, [milk, jelly]);
