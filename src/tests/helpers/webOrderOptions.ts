@@ -5,6 +5,7 @@ import type { CoordinatedSaleRecord } from '../../lib/server/checkout/coordinate
 import { signPosPricingToken } from '../../lib/server/posPricingToken';
 import { fetchWebOrderQueue, parseWebOrder } from '../../lib/server/webOrders/client';
 import { webKey } from '../../lib/server/webOrders/mapping';
+import { loadPublicMenu } from '../../lib/server/webOrders/publicMenu';
 
 const jelly = { id: 'web-jelly', name: 'Jelly', price: 2000 };
 const milk = { id: 'web-milk', name: 'Susu', price: 1000 };
@@ -179,6 +180,44 @@ export async function checkWebOptionsD1(db: D1Database) {
 			.first('stok_saat_ini'),
 		0
 	);
+	await checkIngredientAvailability(db);
+}
+
+/** Bahan resep yang tidak cukup menutup menu dan tambahan di situs pesan, lalu membukanya lagi. */
+async function checkIngredientAvailability(db: D1Database) {
+	const platform = { env: { DB_SAMARINDA_GROUP: db } } as unknown as App.Platform;
+	const find = async (id: string) =>
+		(await loadPublicMenu(platform, 'juanda')).items.find((item) => item.id === id);
+	const stock = (amount: number) =>
+		db.prepare("UPDATE bahan SET stok_saat_ini = ? WHERE id = 'web-stock'").bind(amount).run();
+	// Jelly sudah habis dipakai pesanan di atas: tambahannya hilang, menunya tetap dijual.
+	assert.deepEqual((await find('p-options'))?.addOns, [milk]);
+	assert.equal((await find('p-options'))?.available, true);
+	await db.batch([
+		db.prepare(`INSERT INTO produk (id,cabang_id,nama,harga,harga_jumbo,lacak_stok,lacak_bahan,is_active)
+			VALUES ('p-resep','samarinda','Jus Resep',15000,20000,0,1,1),
+			       ('p-resep-reg','samarinda','Jus Resep Reguler',15000,NULL,0,1,1)`),
+		db.prepare(`INSERT INTO resep_produk (id,cabang_id,produk_id,bahan_id,porsi,jumlah_per_item,jumlah_dasar_per_item)
+			VALUES ('r-reg','samarinda','p-resep','web-stock','reguler',4,4),
+			       ('r-jumbo','samarinda','p-resep','web-stock','jumbo',6,6),
+			       ('r-only','samarinda','p-resep-reg','web-stock','reguler',4,4)`)
+	]);
+	for (const [amount, qty, regularQty] of [
+		[0, 0, 0],
+		[5, 0, 1],
+		[13, 2, 3]
+	]) {
+		await stock(amount);
+		const both = await find('p-resep');
+		const regularOnly = await find('p-resep-reg');
+		assert.deepEqual([both?.availableQty, both?.available], [qty, qty > 0]);
+		assert.deepEqual(
+			[regularOnly?.availableQty, regularOnly?.available],
+			[regularQty, regularQty > 0]
+		);
+	}
+	assert.deepEqual((await find('p-options'))?.addOns, [jelly, milk]);
+	await stock(0);
 }
 
 export async function seedKioskOptions(

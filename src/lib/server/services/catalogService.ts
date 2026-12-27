@@ -1,11 +1,14 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { kategori, produk, resepProduk, tambahan } from '$lib/database/schema';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { auditDataChange, getDb, getRawDb, publish } from '$lib/server/dataApiHelpers';
 import { DomainError } from '$lib/server/domainError';
 import { publishBranchEvent } from '$lib/server/realtimePublisher';
 import { hasKioskFence } from '$lib/server/kiosk/kioskFence';
-import { requestKioskCatalogCommand } from '$lib/server/kiosk/kioskCatalogCommand';
+import {
+	DELETED_PRODUCT_TYPE,
+	requestKioskCatalogCommand
+} from '$lib/server/kiosk/kioskCatalogCommand';
 import { pickColumns, sanitizeUpdatePayload } from '$lib/server/payloadFields';
 
 export type SessionUser = App.Locals['authSession'];
@@ -177,7 +180,7 @@ export async function getProdukListForBranch(
 	return db
 		.select(PRODUK_SELECT_COLUMNS)
 		.from(produk)
-		.where(eq(produk.cabang_id, branch))
+		.where(and(eq(produk.cabang_id, branch), sql`${produk.tipe} IS NOT ${DELETED_PRODUCT_TYPE}`))
 		.orderBy(desc(produk.created_at))
 		.limit(limit);
 }

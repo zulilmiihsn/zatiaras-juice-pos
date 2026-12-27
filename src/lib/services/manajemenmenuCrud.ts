@@ -55,6 +55,8 @@ export function createMenuCrud() {
 			);
 			if (!response.ok) throw new Error(`Gagal menyimpan resep: HTTP ${response.status}`);
 		},
+		setAvailable: (id: string | number, available: boolean) =>
+			transactionService.updateRows('produk', { is_active: available }, { id: String(id) }),
 		remove: (id: string | number) => transactionService.deleteRows('produk', { id: String(id) }),
 		updateCategories: (ids: Array<string | number>, kategoriId: string | number | null) =>
 			transactionService.updateRows(

@@ -844,6 +844,7 @@ try {
 			`INSERT INTO produk (id, cabang_id, nama, harga, harga_jumbo, stok, lacak_stok, lacak_bahan, is_active, kategori_id)
 			 VALUES ('p-m1', 'samarinda', 'Jus Menu Habis', 18000, 26000, 0, 1, 0, 1, 'local-menu'),
 			        ('p-m2', 'samarinda', 'Jus Menu Nonaktif', 12000, NULL, 0, 0, 0, 0, NULL),
+			        ('p-m2-lama', 'samarinda', 'jus  tanpa kategori', 9000, NULL, 0, 0, 0, 0, NULL), ('p-m2-hapus', 'samarinda', 'Jus Menu Dihapus', 9000, NULL, 0, 0, 0, 0, NULL),
 			        ('p-m3', 'berau', 'Jus Berau', 15000, NULL, 0, 0, 0, 1, NULL),
 			        ('p-m4', 'samarinda', 'Jus Tanpa Kategori', 15000, NULL, 0, 0, 0, 1, 'other-menu'),
 			        ('p-m5', 'balikpapan', 'Jus Balikpapan', 16000, NULL, 0, 0, 0, 1, NULL),
@@ -860,6 +861,7 @@ try {
 		.prepare("UPDATE produk SET gambar = ? WHERE id = 'p-m4'")
 		.bind('/api/upload?key=produk%2Fberau%2Faabb.webp')
 		.run();
+	await db.prepare("UPDATE produk SET tipe = 'dihapus' WHERE id = 'p-m2-hapus'").run();
 	const menu = await loadPublicMenu(platform, 'juanda');
 	assert.equal(menu.outletId, 'juanda');
 	const habis = menu.items.find((item) => item.name === 'Jus Menu Habis');
@@ -879,9 +881,10 @@ try {
 	assert.equal(menu.items.find((item) => item.id === 'p-m4')?.imageKey, undefined);
 	assert.ok(menu.items.find((item) => item.name === 'Jus  Web')?.available);
 	assert.equal(menu.items.find((item) => item.name === 'Jus  Web')?.jumboPrice, null);
-	assert.equal(
-		menu.items.some((item) => item.name === 'Jus Menu Nonaktif'),
-		false
+	assert.deepEqual(
+		menu.items.filter((item) => item.id.startsWith('p-m2')).map((i) => [i.id, i.available]),
+		[['p-m2', false]],
+		'menu habis tampil terkunci; yang terhapus atau senama dengan menu aktif tidak dikirim'
 	);
 	assert.equal(
 		menu.items.some((item) => item.name === 'Jus Berau'),
@@ -1011,7 +1014,7 @@ try {
 	});
 	const dbPolicyMenu = await loadPublicMenu(menuPlatform, 'juanda');
 	assert.equal(dbPolicyMenu.items.find((item) => item.id === 'p-last')?.availableQty, undefined);
-	assert.ok(dbPolicyMenu.items.find((item) => item.id === 'p-m1')?.available);
+	assert.ok(dbPolicyMenu.items.find((item) => item.id === 'p-resep')?.available);
 
 	// Once a branch is fenced, POS must use the durable coordinator even before D1 projection.
 	await db.prepare("INSERT INTO kiosk_shift_cutover (cabang_id) VALUES ('samarinda')").run();

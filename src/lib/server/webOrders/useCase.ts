@@ -368,7 +368,7 @@ export async function acceptWebOrder(
 
 	// Quote POS memeriksa harga tambahan, tetapi hanya menu cabang yang memuat penugasan per produk.
 	if (items.some((item) => item.add_on_ids.length || item.porsi === 'jumbo')) {
-		const menu = await loadPublicMenu(platform, outletId);
+		const menu = await loadPublicMenu(platform, outletId, true);
 		for (const item of items) {
 			const product = menu.items.find((entry) => entry.id === item.product_id);
 			if (

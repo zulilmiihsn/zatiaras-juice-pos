@@ -47,6 +47,7 @@ export function createMenuState(deps: MenuDeps) {
 	let searchKeyword = $state('');
 	let isGridView = $state(true);
 	let isLoadingMenus = $state(true);
+	let savingAvailability = $state<string | number | null>(null);
 
 	let menuForm = $state({
 		nama: '',
@@ -277,6 +278,22 @@ export function createMenuState(deps: MenuDeps) {
 		);
 	}
 
+	async function toggleAvailable(menu: Product) {
+		if (savingAvailability !== null) return;
+		const available = menu.is_active === false;
+		savingAvailability = menu.id;
+		try {
+			await menuCrud.setAvailable(menu.id, available);
+			menus = menus.map((m) => (m.id === menu.id ? { ...m, is_active: available } : m));
+			deps.showNotif(`${menu.nama} ${available ? 'tersedia lagi' : 'ditandai habis'}.`, 'success');
+			await deps.afterUpdate();
+		} catch (error) {
+			deps.showNotif('Gagal mengubah status: ' + ErrorHandler.extractErrorMessage(error), 'error');
+		} finally {
+			savingAvailability = null;
+		}
+	}
+
 	function confirmDeleteMenu(id: string | number) {
 		menuIdToDelete = id;
 		showDeleteModal = true;
@@ -441,6 +458,9 @@ export function createMenuState(deps: MenuDeps) {
 		get isLoadingMenus() {
 			return isLoadingMenus;
 		},
+		get savingAvailability() {
+			return savingAvailability;
+		},
 		get isSavingMenu() {
 			return isSavingMenu;
 		},
@@ -448,6 +468,7 @@ export function createMenuState(deps: MenuDeps) {
 		openMenuForm,
 		closeMenuForm,
 		saveMenu,
+		toggleAvailable,
 		confirmDeleteMenu,
 		doDeleteMenu,
 		cancelDeleteMenu,

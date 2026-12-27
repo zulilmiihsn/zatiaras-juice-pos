@@ -13,6 +13,9 @@ import { createMenuState } from '$lib/stores/menuState.svelte';
 import { createKategoriState } from '$lib/stores/kategoriState.svelte';
 import { createEkstraState } from '$lib/stores/ekstraState.svelte';
 import { createBahanHppState } from '$lib/stores/bahanHppState.svelte';
+import { stockPolicyState } from '$lib/stores/stockPolicyState.svelte';
+import { getWebStockAvailability } from '$lib/services/stockAlertService';
+import type { Product } from '$lib/types/product';
 
 export function createManajemenmenuState() {
 	// ── Shared notif ──────────────────────────────────────────────────────────
@@ -100,6 +103,13 @@ export function createManajemenmenuState() {
 		}))
 	);
 
+	/** Alasan menu terkunci otomatis di situs pesan; kosong bila stok tidak dipantau. */
+	function shortageOf(menu: Product): string | undefined {
+		if (!stockPolicyState.loaded || stockPolicyState.error || stockPolicyState.ignored) return;
+		const stock = getWebStockAvailability(menu, bahanHppSt.bahanList, bahanHppSt.allRecipes);
+		return stock.isOutOfStock ? stock.limitingReason : undefined;
+	}
+
 	// ── Branch-reactive loading ───────────────────────────────────────────────
 	$effect(() => {
 		const _branch = selectedBranch.value;
@@ -111,7 +121,8 @@ export function createManajemenmenuState() {
 					ekstraSt.fetchEkstra(),
 					bahanHppSt.fetchBahan(),
 					bahanHppSt.fetchRecipes(),
-					bahanHppSt.fetchHppSettings()
+					bahanHppSt.fetchHppSettings(),
+					stockPolicyState.refresh()
 				]);
 			})();
 		}
@@ -195,6 +206,9 @@ export function createManajemenmenuState() {
 		get isLoadingMenus() {
 			return menuSt.isLoadingMenus;
 		},
+		get savingAvailability() {
+			return menuSt.savingAvailability;
+		},
 		get isSavingMenu() {
 			return menuSt.isSavingMenu;
 		},
@@ -204,9 +218,11 @@ export function createManajemenmenuState() {
 		openMenuForm: menuSt.openMenuForm,
 		closeMenuForm: menuSt.closeMenuForm,
 		saveMenu: menuSt.saveMenu,
+		toggleAvailable: menuSt.toggleAvailable,
 		confirmDeleteMenu: menuSt.confirmDeleteMenu,
 		doDeleteMenu: menuSt.doDeleteMenu,
 		cancelDeleteMenu: menuSt.cancelDeleteMenu,
+		shortageOf,
 		addRecipeItem: menuSt.addRecipeItem,
 		removeRecipeItem: menuSt.removeRecipeItem,
 		handleFileChange: menuSt.handleFileChange,

@@ -4,6 +4,8 @@ import type { BranchContext } from '$lib/server/branchResolver';
 import { getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { loadStockPolicy } from '$lib/server/stock/stockPolicy';
 import { DomainError } from '$lib/server/domainError';
+import { hasKioskFence } from '$lib/server/kiosk/kioskFence';
+import { insertProdukRowsForBranch, updateProdukForBranch } from './catalogService';
 
 export type SessionUser = App.Locals['authSession'];
 
@@ -41,6 +43,28 @@ export class SaveAtomicError extends DomainError {
 		super(status, message);
 		this.name = 'SaveAtomicError';
 	}
+}
+
+async function recipesUnchanged(
+	rawDb: D1Database,
+	branch: BranchContext,
+	productId: string,
+	next: Array<{ bahan_id: string; porsi: string; qty: number; baseQty: number }>
+): Promise<boolean> {
+	const { results } = await rawDb
+		.prepare(
+			`SELECT bahan_id, LOWER(COALESCE(NULLIF(porsi, ''), 'reguler')) AS porsi, jumlah_per_item AS qty,
+			        COALESCE(NULLIF(jumlah_dasar_per_item, 0), jumlah_per_item) AS baseQty
+			   FROM resep_produk WHERE cabang_id = ? AND produk_id = ?`
+		)
+		.bind(branch, productId)
+		.all<(typeof next)[number]>();
+	const key = (rows: typeof next) =>
+		rows
+			.map((row) => JSON.stringify([row.bahan_id, row.porsi, row.qty, row.baseQty]))
+			.sort()
+			.join();
+	return key(results) === key(next);
 }
 
 /**
@@ -84,7 +108,7 @@ export async function saveProductAtomic(
 			: null;
 	let lacakStok = Boolean(prod.lacak_stok);
 	const lacakBahan = Boolean(prod.lacak_bahan);
-	const isActive = prod.is_active !== undefined ? Boolean(prod.is_active) : true;
+	let isActive = prod.is_active !== undefined ? Boolean(prod.is_active) : true;
 	const tipe = prod.tipe ? String(prod.tipe).trim().toLowerCase() : 'minuman';
 
 	const ekstraIdsJson = Array.isArray(prod.ekstra_ids)
@@ -97,14 +121,25 @@ export async function saveProductAtomic(
 	// payload basi) dan guard lacak di mode ignored.
 	let existingStok: number | null = null;
 	let existingLacak: boolean | null = null;
+	let existingLacakBahan = false;
 	if (isEdit) {
 		const current = (await rawDb
-			.prepare('SELECT stok, lacak_stok FROM produk WHERE cabang_id = ? AND id = ? LIMIT 1')
+			.prepare(
+				'SELECT stok, lacak_stok, lacak_bahan, is_active FROM produk WHERE cabang_id = ? AND id = ? LIMIT 1'
+			)
 			.bind(branch, productId)
-			.first()) as { stok?: number | null; lacak_stok?: number | null } | null;
+			.first()) as {
+			stok?: number | null;
+			lacak_stok?: number | null;
+			lacak_bahan?: number | null;
+			is_active?: number | null;
+		} | null;
 		if (current) {
 			existingStok = current.stok ?? null;
 			existingLacak = current.lacak_stok == null ? null : Boolean(current.lacak_stok);
+			existingLacakBahan = Boolean(current.lacak_bahan);
+			// Form edit tidak mengirim status; menu yang ditandai habis tidak boleh tersedia lagi diam-diam.
+			if (prod.is_active === undefined) isActive = current.is_active !== 0;
 		}
 	}
 
@@ -194,6 +229,51 @@ export async function saveProductAtomic(
 				baseQty
 			});
 		}
+	}
+
+	const savedProduct = {
+		id: productId,
+		cabang_id: branch,
+		nama: prod.nama.trim(),
+		harga,
+		harga_jumbo: hargaJumbo,
+		kategori_id: prod.kategori_id || null,
+		tipe,
+		// Edit mengembalikan saldo aktual (payload stok basi diabaikan).
+		stok: isEdit ? existingStok : stok,
+		lacak_stok: lacakStok,
+		lacak_bahan: lacakBahan,
+		ekstra_ids: ekstraIdsJson,
+		gambar: prod.gambar || null,
+		is_active: isActive
+	};
+
+	// Cabang terkoordinasi menolak tulis langsung: menu lewat koordinator, resep dan pelacakan
+	// stok tetap terkunci karena salinannya dipegang koordinator.
+	if (await hasKioskFence(rawDb, branch)) {
+		if (
+			lacakStok !== Boolean(existingLacak) ||
+			lacakBahan !== existingLacakBahan ||
+			(lacakBahan && !(await recipesUnchanged(rawDb, branch, productId, normalizedRecipes)))
+		) {
+			fail(
+				409,
+				'Resep dan pelacakan stok belum bisa diubah di cabang ini. Batalkan perubahan resep, lalu simpan lagi.'
+			);
+		}
+		const fields = {
+			nama: savedProduct.nama,
+			harga,
+			harga_jumbo: hargaJumbo,
+			kategori_id: savedProduct.kategori_id,
+			tipe,
+			ekstra_ids: ekstraIdsJson,
+			gambar: savedProduct.gambar,
+			...(prod.is_active === undefined ? {} : { is_active: isActive })
+		};
+		if (isEdit) await updateProdukForBranch(platform, branch, session, { id: productId }, fields);
+		else await insertProdukRowsForBranch(platform, branch, session, [{ id: productId, ...fields }]);
+		return { ok: true, data: { product: savedProduct, recipes: normalizedRecipes } };
 	}
 
 	const statements: D1PreparedStatement[] = [];
@@ -312,22 +392,7 @@ export async function saveProductAtomic(
 	return {
 		ok: true,
 		data: {
-			product: {
-				id: productId,
-				cabang_id: branch,
-				nama: prod.nama.trim(),
-				harga,
-				harga_jumbo: hargaJumbo,
-				kategori_id: prod.kategori_id || null,
-				tipe,
-				// Edit mengembalikan saldo aktual (payload stok basi diabaikan).
-				stok: isEdit ? existingStok : stok,
-				lacak_stok: lacakStok,
-				lacak_bahan: lacakBahan,
-				ekstra_ids: ekstraIdsJson,
-				gambar: prod.gambar || null,
-				is_active: isActive
-			},
+			product: savedProduct,
 			recipes: normalizedRecipes
 		}
 	};

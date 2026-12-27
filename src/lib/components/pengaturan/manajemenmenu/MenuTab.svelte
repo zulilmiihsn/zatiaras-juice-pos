@@ -18,6 +18,9 @@
 		kategoriList,
 		filteredMenus,
 		openMenuForm,
+		savingAvailability,
+		toggleAvailable,
+		shortageOf,
 		confirmDeleteMenu,
 		handleImgError
 	}: {
@@ -29,10 +32,43 @@
 		kategoriList: Category[];
 		filteredMenus: Product[];
 		openMenuForm: (menu?: Product | null) => void;
+		savingAvailability: string | number | null;
+		toggleAvailable: (menu: Product) => void;
+		shortageOf: (menu: Product) => string | undefined;
 		confirmDeleteMenu: (id: string | number) => void;
 		handleImgError: (menuId: string | number) => void;
 	} = $props();
 </script>
+
+{#snippet availability(menu: Product)}
+	{@const available = menu.is_active !== false}
+	{@const shortage = available ? shortageOf(menu) : undefined}
+	<button
+		type="button"
+		role="switch"
+		aria-checked={available}
+		aria-label="{menu.nama} tersedia"
+		disabled={savingAvailability !== null}
+		onclick={() => toggleAvailable(menu)}
+		class="flex min-h-11 shrink-0 cursor-pointer items-center gap-2 text-xs font-bold disabled:cursor-wait {available &&
+		!shortage
+			? 'text-slate-600'
+			: 'text-rose-600'} {savingAvailability === menu.id ? 'opacity-50' : ''}"
+	>
+		<span
+			class="inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 {available
+				? 'bg-pink-600'
+				: 'bg-slate-300'}"
+		>
+			<span
+				class="h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {available
+					? 'translate-x-5'
+					: 'translate-x-0'}"
+			></span>
+		</span>
+		{shortage ?? (available ? 'Tersedia' : 'Habis')}
+	</button>
+{/snippet}
 
 <div in:fade={{ duration: 150 }} class="flex min-h-0 flex-1 flex-col">
 	<!-- Fixed Controls Section -->
@@ -178,6 +214,7 @@
 									</div>
 								</div>
 							</button>
+							{@render availability(menu)}
 						</div>
 					{/each}
 				</div>
@@ -224,6 +261,8 @@
 									</div>
 								</div>
 							</button>
+
+							{@render availability(menu)}
 
 							<!-- Delete -->
 							<button

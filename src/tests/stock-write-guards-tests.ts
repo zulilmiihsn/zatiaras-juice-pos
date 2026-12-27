@@ -73,7 +73,7 @@ try {
 
 	// Form basi tak menimpa saldo. Buka (stok 3) -> checkout susutkan
 	// jadi 1 -> simpan metadata dengan stok tangkapan 3: saldo tetap 1.
-	await db.prepare(`UPDATE produk SET stok = 1 WHERE id = 'guard-product'`).run();
+	await db.prepare(`UPDATE produk SET stok = 1, is_active = 0 WHERE id = 'guard-product'`).run();
 	const staleSave = (await ProductSave(
 		event({
 			produk: { id: 'guard-product', nama: 'Guard Stale', harga: 11000, stok: 3, lacak_stok: true }
@@ -88,7 +88,16 @@ try {
 		await db.prepare("SELECT nama FROM produk WHERE id = 'guard-product'").first<string>('nama'),
 		'Guard Stale'
 	);
-	await db.prepare(`UPDATE produk SET stok = 3, nama = 'Guard' WHERE id = 'guard-product'`).run();
+	assert.equal(
+		await db
+			.prepare("SELECT is_active FROM produk WHERE id = 'guard-product'")
+			.first<number>('is_active'),
+		0,
+		'edit tanpa status tidak membuat menu habis tersedia lagi'
+	);
+	await db
+		.prepare(`UPDATE produk SET stok = 3, nama = 'Guard', is_active = 1 WHERE id = 'guard-product'`)
+		.run();
 
 	// PATCH metadata bahan menolak field saldo; mutasi bersamaan utuh.
 	await db.prepare(`UPDATE bahan SET stok_saat_ini = 7 WHERE id = 'guard-bahan'`).run();

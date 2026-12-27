@@ -190,6 +190,25 @@ export function getProductStockAvailability(
 	return { isOutOfStock: false, availableStock: null };
 }
 
+type StockArgs = Required<Parameters<typeof getProductStockAvailability>>;
+
+/**
+ * Ketersediaan di situs pesan: ukuran yang porsinya paling sedikit menentukan. Pelanggan web
+ * membayar dulu, jadi menu tidak boleh dijual bila salah satu ukurannya tak bisa dibuat.
+ */
+export function getWebStockAvailability(
+	product: NonNullable<StockArgs[0]> & { harga_jumbo?: number | null },
+	ingredients: StockArgs[2],
+	recipes: StockArgs[3]
+): PosStockAvailability {
+	const regular = getProductStockAvailability(product, 'reguler', ingredients, recipes);
+	if (!(Number(product.harga_jumbo) > 0)) return regular;
+	const jumbo = getProductStockAvailability(product, 'jumbo', ingredients, recipes);
+	return (jumbo.availableStock ?? Infinity) < (regular.availableStock ?? Infinity)
+		? jumbo
+		: regular;
+}
+
 /**
  * Memeriksa apakah produk tertentu sedang habis stok (baik stok unit maupun bahan baku resepnya).
  */

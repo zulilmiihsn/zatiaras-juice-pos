@@ -44,6 +44,74 @@ test.describe('Menu Management Behavioral Flows', () => {
 		await expect(page.getByRole('heading', { name: 'Hapus Menu?' })).toBeHidden();
 	});
 
+	test('owner marks a menu sold out, survives a reload, then makes it available again', async ({
+		page
+	}) => {
+		await loginAsOwner(page);
+		await page.goto('/pengaturan/pemilik/manajemenmenu');
+		const status = page.getByRole('switch').first();
+		await expect(status).toHaveAttribute('aria-checked', 'true', { timeout: 60_000 });
+		await expect(async () => {
+			await status.click();
+			await expect(status).toHaveAttribute('aria-checked', 'false', { timeout: 5000 });
+		}).toPass({ timeout: 60_000 });
+		await expect(status).toContainText('Habis');
+		await page.reload();
+		await expect(status).toHaveAttribute('aria-checked', 'false', { timeout: 60_000 });
+		await expect(status).toBeEnabled();
+		await expect(async () => {
+			await status.click();
+			await expect(status).toHaveAttribute('aria-checked', 'true', { timeout: 5000 });
+		}).toPass({ timeout: 60_000 });
+		await expect(status).toContainText('Tersedia');
+	});
+
+	test('owner sees which ingredient locks a menu while stock is tracked', async ({ page }) => {
+		await loginAsOwner(page);
+		await page.route(/\/api\/produk\?/, (route) =>
+			route.fulfill({
+				json: [
+					{
+						id: 'm-kurang',
+						nama: 'Jus Kurang Bahan',
+						harga: 15000,
+						lacak_bahan: true,
+						is_active: true
+					},
+					{
+						id: 'm-cukup',
+						nama: 'Jus Cukup Bahan',
+						harga: 15000,
+						lacak_bahan: true,
+						is_active: true
+					}
+				]
+			})
+		);
+		await page.route(/\/api\/bahan\?/, (route) =>
+			route.fulfill({
+				json: [
+					{ id: 'b-alpukat', nama: 'Alpukat', satuan: 'gram', stok_saat_ini: 50, is_active: true },
+					{ id: 'b-apel', nama: 'Apel', satuan: 'gram', stok_saat_ini: 500, is_active: true }
+				]
+			})
+		);
+		await page.route(/\/api\/resep-produk/, (route) =>
+			route.fulfill({
+				json: [
+					{ id: 'r1', produk_id: 'm-kurang', bahan_id: 'b-alpukat', jumlah_per_item: 100 },
+					{ id: 'r2', produk_id: 'm-cukup', bahan_id: 'b-apel', jumlah_per_item: 100 }
+				]
+			})
+		);
+		await page.goto('/pengaturan/pemilik/manajemenmenu');
+		await expect(page.getByRole('switch', { name: 'Jus Kurang Bahan' })).toContainText(
+			'Bahan Alpukat habis',
+			{ timeout: 60_000 }
+		);
+		await expect(page.getByRole('switch', { name: 'Jus Cukup Bahan' })).toContainText('Tersedia');
+	});
+
 	test('kategori form creates then deletes without leftovers', async ({ page }) => {
 		await loginAsOwner(page);
 		await page.goto('/pengaturan/pemilik/manajemenmenu');
