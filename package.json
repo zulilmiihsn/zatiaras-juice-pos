@@ -91,6 +91,7 @@
 		"test:session-renew": "tsx src/tests/session-renew-tests.ts",
 		"test:catalog-routes": "tsx src/tests/catalog-route-tests.ts",
 		"test:stock-write-guards": "tsx src/tests/stock-write-guards-tests.ts",
+		"test:kiosk-recipe": "tsx src/tests/kiosk-recipe-command-tests.ts",
 		"test:signing-key": "tsx src/tests/signing-key-tests.ts",
 		"test:antrean": "tsx src/tests/antrean-tests.ts",
 		"test:web-orders": "tsx src/tests/web-orders-tests.ts",

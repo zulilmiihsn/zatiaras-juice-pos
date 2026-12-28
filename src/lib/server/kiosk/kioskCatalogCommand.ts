@@ -5,7 +5,12 @@ import type {
 } from '@cloudflare/workers-types';
 import type { BranchContext } from '../branchResolver';
 import { DomainError } from '../domainError';
-import { KIOSK_INVENTORY_MODE } from './kioskInventory';
+import {
+	DELETED_PRODUCT_TYPE,
+	ingredientKey,
+	KIOSK_INVENTORY_MODE,
+	type ProductStock
+} from './kioskInventory';
 import { requestKioskOwner } from './kioskOwnerClient';
 import { enqueueKioskProjection, KIOSK_RECONCILIATION_PENDING } from './kioskProjectionQueue';
 
@@ -13,6 +18,7 @@ export const OWNER_KIOSK_CATALOG = '/owner/catalog';
 
 const MAX_ROWS = 50;
 const MAX_TARGET_IDS = 100;
+const MAX_RESEP_ROWS = 100;
 const MAX_NAME_LEN = 120;
 
 export interface KioskProdukInsertRow {
@@ -43,8 +49,24 @@ export interface KioskProdukUpdateFields {
 	updated_at?: string;
 }
 
+/** Takaran dasar dipakai untuk pengurangan stok kios; takaran biasa untuk tampilan form. */
+export interface KioskResepRow {
+	id: string;
+	bahan_id: string;
+	porsi: 'reguler' | 'jumbo';
+	jumlah_per_item: number;
+	satuan_resep: string | null;
+	jumlah_dasar_per_item: number;
+}
+
 export type KioskCatalogCommand =
 	| { action: 'insert'; rows: KioskProdukInsertRow[] }
+	| {
+			action: 'recipe';
+			produk_id: string;
+			rows: KioskResepRow[];
+			fields: KioskProdukUpdateFields & { updated_at: string };
+	  }
 	| {
 			action: 'update';
 			target: { id?: string; ids?: string[]; kategori_id?: string };
@@ -56,7 +78,7 @@ export type KioskCatalogCommand =
  * Cabang terkoordinasi tidak bisa menghapus baris produk secara fisik. Tipe ini membedakan menu
  * yang dihapus dari menu yang hanya sedang habis (keduanya is_active = 0).
  */
-export const DELETED_PRODUCT_TYPE = 'dihapus';
+export { DELETED_PRODUCT_TYPE };
 
 export interface KioskCatalogRecord {
 	command: KioskCatalogCommand;
@@ -168,7 +190,38 @@ function parseInsertRow(raw: unknown, nowIso: string): KioskProdukInsertRow {
 	};
 }
 
-function parseUpdateFields(raw: unknown, nowIso: string): KioskProdukUpdateFields {
+function parseResepRow(raw: unknown): KioskResepRow {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+		throw new DomainError(400, 'Baris resep tidak valid', 'VALIDATION_ERROR');
+	}
+	const row = raw as Record<string, unknown>;
+	const porsi =
+		typeof row.porsi === 'string' && row.porsi.trim() ? row.porsi.trim().toLowerCase() : 'reguler';
+	if (porsi !== 'reguler' && porsi !== 'jumbo') {
+		throw new DomainError(
+			400,
+			`Porsi resep tidak valid (harus reguler atau jumbo): ${porsi}`,
+			'VALIDATION_ERROR'
+		);
+	}
+	const jumlah = toPositivePrice(row.jumlah_per_item, 'Takaran resep');
+	return {
+		id: toRequiredId(row.id),
+		bahan_id: toRequiredId(row.bahan_id, 'bahan_id'),
+		porsi,
+		jumlah_per_item: jumlah,
+		satuan_resep: toNullableString(row.satuan_resep, 64, 'Satuan resep'),
+		jumlah_dasar_per_item: toPositivePrice(
+			row.jumlah_dasar_per_item ?? jumlah,
+			'Takaran dasar resep'
+		)
+	};
+}
+
+function parseUpdateFields(
+	raw: unknown,
+	nowIso: string
+): KioskProdukUpdateFields & { updated_at: string } {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
 		throw new DomainError(400, 'Data pembaruan produk tidak valid', 'VALIDATION_ERROR');
 	}
@@ -206,9 +259,11 @@ function parseUpdateFields(raw: unknown, nowIso: string): KioskProdukUpdateField
 	if (Object.keys(out).length === 0) {
 		throw new DomainError(400, 'Tidak ada data katalog yang diperbarui', 'VALIDATION_ERROR');
 	}
-	out.updated_at =
-		typeof obj.updated_at === 'string' && obj.updated_at.trim() ? obj.updated_at : nowIso;
-	return out;
+	return {
+		...out,
+		updated_at:
+			typeof obj.updated_at === 'string' && obj.updated_at.trim() ? obj.updated_at : nowIso
+	};
 }
 
 export function parseKioskCatalogCommand(raw: unknown, nowIso: string): KioskCatalogCommand {
@@ -225,6 +280,29 @@ export function parseKioskCatalogCommand(raw: unknown, nowIso: string): KioskCat
 			throw new DomainError(400, 'ID produk dalam satu permintaan tidak boleh ganda');
 		}
 		return { action: 'insert', rows };
+	}
+	if (input.action === 'recipe') {
+		if (
+			!Array.isArray(input.rows) ||
+			input.rows.length === 0 ||
+			input.rows.length > MAX_RESEP_ROWS
+		) {
+			throw new DomainError(400, 'Jumlah baris resep tidak valid', 'VALIDATION_ERROR');
+		}
+		const rows = input.rows.map(parseResepRow);
+		if (new Set(rows.map((r) => `${r.bahan_id}:${r.porsi}`)).size !== rows.length) {
+			throw new DomainError(
+				400,
+				'Resep duplikat untuk bahan pada porsi yang sama',
+				'VALIDATION_ERROR'
+			);
+		}
+		return {
+			action: 'recipe',
+			produk_id: toRequiredId(input.produk_id, 'produk_id'),
+			rows,
+			fields: parseUpdateFields(input.fields, nowIso)
+		};
 	}
 	if (input.action === 'update') {
 		const targetRaw = input.target as Record<string, unknown> | undefined;
@@ -300,6 +378,29 @@ export async function recordKioskCatalogCommand(
 					});
 				}
 			}
+		}
+		if (command.action === 'recipe' && mode === 'tracked') {
+			const key = 'inventory:product:' + command.produk_id;
+			const product = await tx.get<ProductStock>(key);
+			if (!product || product.recipe === null) {
+				throw new DomainError(
+					409,
+					'Resep hanya bisa diubah untuk produk dengan pelacakan bahan di kios'
+				);
+			}
+			for (const row of command.rows) {
+				if ((await tx.get(ingredientKey(row.bahan_id))) === undefined) {
+					throw new DomainError(409, 'Bahan belum tersedia di stok kios.');
+				}
+			}
+			await tx.put(key, {
+				...product,
+				recipe: command.rows.map((row) => ({
+					ingredientId: row.bahan_id,
+					amount: row.jumlah_dasar_per_item,
+					porsi: row.porsi
+				}))
+			});
 		}
 		const nextSeq = ((await tx.get<number>('projection:tail')) ?? 0) + 1;
 		const key = `catalog:change:${nextSeq}`;
@@ -433,6 +534,37 @@ export async function projectKioskCatalog(
 		}
 	} else if (command.action === 'update') {
 		statements.push(...buildUpdateStatements(db, branch, command.target, command.fields));
+	} else if (command.action === 'recipe') {
+		// Replace-all dalam satu batch permit: resep lama dan baru tidak pernah terlihat bersamaan.
+		statements.push(
+			...buildUpdateStatements(db, branch, { id: command.produk_id }, command.fields),
+			db
+				.prepare('DELETE FROM resep_produk WHERE cabang_id = ? AND produk_id = ?')
+				.bind(branch, command.produk_id)
+		);
+		for (const row of command.rows) {
+			statements.push(
+				db
+					.prepare(
+						`INSERT INTO resep_produk (
+							id, cabang_id, produk_id, bahan_id, porsi,
+							jumlah_per_item, satuan_resep, jumlah_dasar_per_item, created_at, updated_at
+						) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+					)
+					.bind(
+						row.id,
+						branch,
+						command.produk_id,
+						row.bahan_id,
+						row.porsi,
+						row.jumlah_per_item,
+						row.satuan_resep,
+						row.jumlah_dasar_per_item,
+						command.fields.updated_at,
+						command.fields.updated_at
+					)
+			);
+		}
 	} else if (command.action === 'deactivate') {
 		statements.push(
 			db

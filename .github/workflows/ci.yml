@@ -349,6 +349,8 @@ jobs:
 
       - name: Run Sesi Toko Suite
         run: pnpm test:sesi-toko
+      - name: Run Kiosk Recipe Command Suite
+        run: pnpm test:kiosk-recipe
       - name: Concurrent shift without D1 (local workerd)
         run: pnpm test:shift-workerd
 

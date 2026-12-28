@@ -39,17 +39,25 @@ export function parseArgs(argv) {
 		throw new Error('--branch wajib samarinda, balikpapan, atau berau');
 	}
 	if (out.branch === 'balikpapan' && !catalogMigrations.includes(out.migration)) {
-		throw new Error('Balikpapan hanya didukung untuk migrasi 0057, 0058, dan 0059');
+		throw new Error('Balikpapan hanya didukung untuk migrasi 0057, 0058, 0059, dan 0060');
 	}
 	if (!out.activeInventory) throw new Error('--active-inventory wajib diisi');
 	if (!out.migration) throw new Error('--migration wajib diisi secara eksplisit');
 	return out;
 }
 
+const catalogChecks = [
+	'EXPLAIN INSERT INTO produk DEFAULT VALUES',
+	'EXPLAIN UPDATE produk SET id = id',
+	'EXPLAIN INSERT INTO resep_produk DEFAULT VALUES',
+	'EXPLAIN UPDATE resep_produk SET id = id',
+	'EXPLAIN DELETE FROM resep_produk'
+];
 const catalogMigrations = [
 	'0057_kiosk_catalog_projection.sql',
 	'0058_kiosk_product_photo.sql',
-	'0059_antrean_laporan_indexes.sql'
+	'0059_antrean_laporan_indexes.sql',
+	'0060_kiosk_recipe_projection.sql'
 ];
 
 function canonicalSql(sql) {
@@ -64,10 +72,9 @@ function canonicalSql(sql) {
 export async function verifyCatalogSchema(client, ledger) {
 	for (const name of ['0050_kiosk_inventory_fence.sql', ...catalogMigrations])
 		loadVerifiedMigration(name);
-	await client.query('EXPLAIN INSERT INTO produk DEFAULT VALUES');
-	await client.query('EXPLAIN UPDATE produk SET id = id');
+	for (const sql of catalogChecks) await client.query(sql);
 	const definitions = await client.query(
-		"SELECT name, sql FROM sqlite_master WHERE name IN ('kiosk_inventory_produk_insert','kiosk_inventory_produk_update','idx_buku_kas_pos_done_recent','idx_buku_kas_manual_wita')"
+		"SELECT name, sql FROM sqlite_master WHERE name IN ('kiosk_inventory_produk_insert','kiosk_inventory_produk_update','kiosk_inventory_resep_produk_insert','kiosk_inventory_resep_produk_update','kiosk_inventory_resep_produk_delete','idx_buku_kas_pos_done_recent','idx_buku_kas_manual_wita')"
 	);
 	const actual = new Map(definitions.map(({ name, sql }) => [name, canonicalSql(sql)]));
 	const has57 = ledger.includes(catalogMigrations[0]);
@@ -83,8 +90,20 @@ export async function verifyCatalogSchema(client, ledger) {
 				: has57
 					? catalogMigrations[0]
 					: '0050_kiosk_inventory_fence.sql';
-	for (const name of ['kiosk_inventory_produk_insert', 'kiosk_inventory_produk_update']) {
-		const source = readFileSync(resolve('drizzle', triggerFile(name)), 'utf8');
+	const has60 = ledger.includes(catalogMigrations[3]);
+	const resepFile = has60 ? catalogMigrations[3] : '0050_kiosk_inventory_fence.sql';
+	const fenceTriggers = [
+		...['kiosk_inventory_produk_insert', 'kiosk_inventory_produk_update'].map((name) => [
+			name,
+			triggerFile(name)
+		]),
+		...['insert', 'update', 'delete'].map((action) => [
+			`kiosk_inventory_resep_produk_${action}`,
+			resepFile
+		])
+	];
+	for (const [name, file] of fenceTriggers) {
+		const source = readFileSync(resolve('drizzle', file), 'utf8');
 		const match = source.match(new RegExp(`CREATE TRIGGER ${name}\\b[\\s\\S]*?\\bEND;`));
 		assert.ok(match, `Definisi ${name} tidak ditemukan dalam migrasi`);
 		assert.equal(actual.get(name), canonicalSql(match[0]), `Definisi trigger ${name} tidak cocok`);
@@ -99,10 +118,7 @@ export async function verifyCatalogSchema(client, ledger) {
 		assert.ok(match, `Definisi ${name} tidak ditemukan`);
 		assert.equal(actual.get(name), canonicalSql(match[0]), `Definisi indeks ${name} tidak cocok`);
 	}
-	return definitions.filter(
-		({ name }) =>
-			name === 'kiosk_inventory_produk_insert' || name === 'kiosk_inventory_produk_update'
-	);
+	return definitions.filter(({ name }) => fenceTriggers.some(([trigger]) => trigger === name));
 }
 
 function loadVerifiedMigration(migrationName) {
@@ -220,10 +236,7 @@ async function main() {
 			...(args.migration === catalogMigrations[2] ? reportIndexPreconditions() : [])
 		],
 		postconditions: catalogMigrations.includes(args.migration)
-			? [
-					{ sql: 'EXPLAIN INSERT INTO produk DEFAULT VALUES' },
-					{ sql: 'EXPLAIN UPDATE produk SET id = id' }
-				]
+			? catalogChecks.map((sql) => ({ sql }))
 			: []
 	});
 	if (catalogMigrations.includes(args.migration)) {
@@ -247,7 +260,7 @@ async function main() {
 	// 3. Readback schema objects for 0056. Report catalog objects for later versions.
 	const objects = catalogMigrations.includes(args.migration)
 		? await client.query(
-				"SELECT type, name FROM sqlite_master WHERE name IN ('kiosk_inventory_produk_insert','kiosk_inventory_produk_update','idx_buku_kas_pos_done_recent','idx_buku_kas_manual_wita') ORDER BY name"
+				"SELECT type, name FROM sqlite_master WHERE name IN ('kiosk_inventory_produk_insert','kiosk_inventory_produk_update','kiosk_inventory_resep_produk_insert','kiosk_inventory_resep_produk_update','kiosk_inventory_resep_produk_delete','idx_buku_kas_pos_done_recent','idx_buku_kas_manual_wita') ORDER BY name"
 			)
 		: await client.query(
 				"SELECT type, name FROM sqlite_master WHERE name IN ('pos_impor_supabase','trg_buku_kas_stock_policy_guard','pos_impor_block_void') ORDER BY name"

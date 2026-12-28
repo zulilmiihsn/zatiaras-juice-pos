@@ -621,6 +621,10 @@ verifikasi backup, dan uji rekonsiliasi pada salinan terisolasi sebelum melanjut
 Jangan mengganti nama entri riwayat, memalsukan checksum, atau melompati 0057 katalog.
 Validasi lokal berkas migrasi tidak membaca riwayat D1 target.
 
+### Edit resep pada cabang terkoordinasi (0060)
+
+Terapkan migrasi 0060 setelah 0059 di setiap D1 sebelum merilis Worker yang menerima perubahan resep. Pastikan seluruh shift tertutup, antrean perangkat dan koordinator kosong, serta backup terverifikasi. Periksa tiga trigger resep melalui dry-run dan pembacaan ulang ledger. Penulisan langsung tetap ditolak selama cabang terkoordinasi. Jika perlu mengembalikan Worker lama, tunggu semua proyeksi termasuk perubahan resep selesai terlebih dahulu. Pertahankan skema 0060 saat rollback aplikasi.
+
 ### Pemeriksaan indeks 0059
 
 Sesudah memastikan 0057 katalog dan 0058 foto sesuai, periksa apakah
@@ -797,7 +801,7 @@ Untuk merilis satu backend (`samarinda` atau `berau`) saat Balikpapan tetap bero
    (dry-run dulu, lalu live). Langkah ini mempertahankan gateway/shell dan aset baseline sambil
    menggabungkan aset immutable kandidat; seluruh versi Worker diverifikasi tetap sebelum dan sesudah.
 2. Jika skema tertinggal, periksa [skrip migrasi satu cabang](../scripts/apply-branch-d1-migration.mjs).
-   Mode deploy satu cabang hanya menerima Samarinda atau Berau. Migrasi skema Balikpapan terbatas pada 0057–0059 dalam prosedur §3. Tetapkan `--branch`, `--active-inventory`
+   Mode deploy satu cabang hanya menerima Samarinda atau Berau. Migrasi skema Balikpapan terbatas pada 0057–0060 dalam prosedur §3. Tetapkan `--branch`, `--active-inventory`
    dan `--migration` secara eksplisit. Tanpa `--apply`, skrip membaca status target
    untuk verifikasi. Nama berkas migrasi wajib diisi, tanpa nilai bawaan. Uji dan verifikasi backup, tutup shift dan periksa seluruh antrean.
    Terapkan satu file sesuai urutan dan baca kembali ledger sebelum melanjutkan.

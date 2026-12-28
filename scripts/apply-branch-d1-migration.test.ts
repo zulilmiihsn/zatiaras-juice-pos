@@ -8,7 +8,8 @@ import { applySingleMigrationD1 } from '../src/lib/server/branchD1Migration';
 const names = [
 	'0057_kiosk_catalog_projection.sql',
 	'0058_kiosk_product_photo.sql',
-	'0059_antrean_laporan_indexes.sql'
+	'0059_antrean_laporan_indexes.sql',
+	'0060_kiosk_recipe_projection.sql'
 ];
 
 test('Balikpapan hanya menerima migrasi katalog yang didukung', () => {
@@ -29,10 +30,16 @@ test('verifikasi definisi trigger dan indeks mengikuti tahapan migrasi', async (
 	const db = new Database(':memory:');
 	try {
 		db.exec(
-			'CREATE TABLE produk (id TEXT, cabang_id TEXT, lacak_stok INTEGER, lacak_bahan INTEGER, is_active INTEGER, gambar TEXT, nama TEXT, harga INTEGER, harga_jumbo INTEGER, stok INTEGER, kategori_id TEXT, tipe TEXT, deskripsi TEXT, ekstra_ids TEXT, created_at TEXT, updated_at TEXT); CREATE TABLE buku_kas (cabang_id TEXT, preparation_completed_at TEXT, id TEXT, sumber TEXT, preparation_state TEXT, waktu TEXT);'
+			'CREATE TABLE produk (id TEXT, cabang_id TEXT, lacak_stok INTEGER, lacak_bahan INTEGER, is_active INTEGER, gambar TEXT, nama TEXT, harga INTEGER, harga_jumbo INTEGER, stok INTEGER, kategori_id TEXT, tipe TEXT, deskripsi TEXT, ekstra_ids TEXT, created_at TEXT, updated_at TEXT); CREATE TABLE resep_produk (id TEXT, cabang_id TEXT, produk_id TEXT, bahan_id TEXT, porsi TEXT, jumlah_per_item REAL, satuan_resep TEXT, jumlah_dasar_per_item REAL, created_at TEXT, updated_at TEXT); CREATE TABLE buku_kas (cabang_id TEXT, preparation_completed_at TEXT, id TEXT, sumber TEXT, preparation_state TEXT, waktu TEXT);'
 		);
 		const source = readFileSync('drizzle/0050_kiosk_inventory_fence.sql', 'utf8');
-		for (const name of ['kiosk_inventory_produk_insert', 'kiosk_inventory_produk_update']) {
+		for (const name of [
+			'kiosk_inventory_produk_insert',
+			'kiosk_inventory_produk_update',
+			'kiosk_inventory_resep_produk_insert',
+			'kiosk_inventory_resep_produk_update',
+			'kiosk_inventory_resep_produk_delete'
+		]) {
 			const match = source.match(new RegExp(`CREATE TRIGGER ${name}\\b[\\s\\S]*?\\bEND;`));
 			if (!match) throw new Error('Trigger tidak ditemukan');
 			db.exec(match[0]);
@@ -55,7 +62,7 @@ test('verifikasi definisi trigger dan indeks mengikuti tahapan migrasi', async (
 				.filter(Boolean))
 				db.exec(statement);
 			ledger.push(name);
-			await verifyCatalogSchema(client, ledger);
+			assert.equal((await verifyCatalogSchema(client, ledger)).length, 5);
 		}
 		db.exec('DROP INDEX idx_buku_kas_manual_wita');
 		db.exec(

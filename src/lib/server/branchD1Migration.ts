@@ -13,7 +13,13 @@ export function catalogPreconditions(): D1Statement[] {
 export function catalogTriggerPreconditions(
 	definitions: { name: string; sql: string }[]
 ): D1Statement[] {
-	return ['kiosk_inventory_produk_insert', 'kiosk_inventory_produk_update'].map((name) => {
+	return [
+		'kiosk_inventory_produk_insert',
+		'kiosk_inventory_produk_update',
+		'kiosk_inventory_resep_produk_insert',
+		'kiosk_inventory_resep_produk_update',
+		'kiosk_inventory_resep_produk_delete'
+	].map((name) => {
 		const matches = definitions.filter((row) => row.name === name && typeof row.sql === 'string');
 		if (matches.length !== 1) throw new Error(`Definisi trigger ${name} tidak lengkap`);
 		return {

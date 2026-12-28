@@ -28,7 +28,14 @@ import {
 	insertProdukRowsForBranch,
 	updateProdukForBranch
 } from '../lib/server/services/catalogService';
-import { saveProductAtomicForBranch } from '../lib/server/services/productAtomicService';
+import {
+	saveProductAtomicForBranch,
+	type SaveAtomicBody
+} from '../lib/server/services/productAtomicService';
+import {
+	parseKioskCatalogCommand,
+	projectKioskCatalog
+} from '../lib/server/kiosk/kioskCatalogCommand';
 import { signPosPricingToken } from '../lib/server/posPricingToken';
 import { openCoordinatedShift } from '../lib/server/kiosk/coordinatedShift';
 
@@ -170,6 +177,26 @@ try {
 		VALUES (?,'berau','Jus',10000,5,1,0,1)`
 		)
 		.bind(productId)
+		.run();
+	// Menu berbahan dan bahannya disiapkan sebelum fence; resep ikut lewat koordinator sesudahnya.
+	const recipeProductId = randomUUID();
+	await db
+		.prepare(
+			"INSERT INTO bahan(id,cabang_id,nama,satuan,stok_saat_ini,is_active) VALUES ('resep-bahan','berau','Mangga','gram',100,1)"
+		)
+		.run();
+	await db
+		.prepare(
+			`INSERT INTO produk(id,cabang_id,nama,harga,stok,lacak_stok,lacak_bahan,is_active)
+		VALUES (?,'berau','Jus Resep',10000,0,0,1,1)`
+		)
+		.bind(recipeProductId)
+		.run();
+	await db
+		.prepare(
+			"INSERT INTO resep_produk(id,cabang_id,produk_id,bahan_id,porsi,jumlah_per_item,jumlah_dasar_per_item) VALUES ('resep-lama','berau',?,'resep-bahan','reguler',10,10)"
+		)
+		.bind(recipeProductId)
 		.run();
 	await pause('berau');
 	await assert.rejects(
@@ -649,8 +676,8 @@ try {
 		forwardedCatalogCommands.map((c) => c.action),
 		['insert', 'update', 'deactivate']
 	);
-	// Formulir menu ikut lewat koordinator; resep dan pelacakan stok tetap terkunci.
-	const saveForm = (produk: Record<string, unknown>, resep: never[] = []) =>
+	// Formulir menu ikut lewat koordinator; pelacakan stok tetap terkunci dan resep disimpan bersama data produk.
+	const saveForm = (produk: Record<string, unknown>, resep: SaveAtomicBody['resep'] = []) =>
 		saveProductAtomicForBranch(catalogCoordinatedPlatform, branch, session, {
 			produk: { nama: 'Jus Formulir', harga: 17000, ...produk },
 			resep
@@ -667,6 +694,56 @@ try {
 	assert.equal('is_active' in sentFields, false, 'status habis tidak ikut ditimpa');
 	await expectStatus(() => saveForm({ id: productId, lacak_stok: false }), 409);
 	assert.equal(forwardedCatalogCommands.length, 2);
+	// Resep selalu dikirim bersama perubahan menu dalam satu perintah (replace-all). Pembandingan dengan D1 tidak dipakai
+	// karena D1 bisa tertinggal dari outbox koordinator.
+	const recipeRow = (jumlah: number) => ({
+		bahan_id: 'resep-bahan',
+		porsi: 'reguler',
+		jumlah_per_item: jumlah,
+		jumlah_dasar_per_item: jumlah
+	});
+	const recipeProduk = { id: recipeProductId, lacak_bahan: true, lacak_stok: false };
+	forwardedCatalogCommands.length = 0;
+	await saveForm(recipeProduk, [recipeRow(10)]);
+	await saveForm(recipeProduk, [recipeRow(12)]);
+	assert.deepEqual(
+		forwardedCatalogCommands.map((c) => c.action),
+		['recipe', 'recipe']
+	);
+	const recipeCommand = forwardedCatalogCommands[1];
+	assert.equal((recipeCommand.fields as { harga: number }).harga, 17000);
+	assert.equal(recipeCommand.produk_id, recipeProductId);
+	assert.equal((recipeCommand.rows as Array<{ jumlah_per_item: number }>)[0].jumlah_per_item, 12);
+	await assert.rejects(
+		() =>
+			db
+				.prepare(
+					"UPDATE resep_produk SET jumlah_per_item=99 WHERE cabang_id='berau' AND produk_id=?"
+				)
+				.bind(recipeProductId)
+				.run(),
+		/KIOS_INVENTORY_FENCED/,
+		'tulis langsung ke resep tetap ditolak'
+	);
+	// Proyeksi koordinator menggantikan seluruh resep menu dalam satu batch permit.
+	const command = parseKioskCatalogCommand(recipeCommand, new Date().toISOString());
+	assert.ok(command.action === 'recipe');
+	await projectKioskCatalog(db, branch, { sequence: 99, command });
+	assert.equal(
+		await db
+			.prepare('SELECT harga FROM produk WHERE cabang_id=? AND id=?')
+			.bind(branch, recipeProductId)
+			.first('harga'),
+		17000
+	);
+	const projectedRecipes = await db
+		.prepare('SELECT id, jumlah_per_item FROM resep_produk WHERE cabang_id=? AND produk_id=?')
+		.bind('berau', recipeProductId)
+		.all<{ id: string; jumlah_per_item: number }>();
+	assert.deepEqual(
+		projectedRecipes.results.map((r) => ({ id: r.id, jumlah_per_item: r.jumlah_per_item })),
+		[{ id: command.rows[0].id, jumlah_per_item: 12 }]
+	);
 	const closing = {
 		sequence: 3,
 		kind: 'shift-closed',

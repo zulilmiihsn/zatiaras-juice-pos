@@ -6,11 +6,12 @@ import { DomainError } from '../domainError';
 import { selectRecipe } from '../checkout/financials';
 import type { PosTransactionItemInput } from '../checkout/types';
 
+export const DELETED_PRODUCT_TYPE = 'dihapus';
 export const KIOSK_INVENTORY_MODE = 'inventory:mode';
-const ingredientKey = (id: string) => `inventory:ingredient:${id}`;
+export const ingredientKey = (id: string) => `inventory:ingredient:${id}`;
 type IngredientUse = { ingredientId: string; amount: number };
 type RecipeUse = IngredientUse & { porsi?: string | null };
-type ProductStock = { id: string; remaining: number | null; recipe: RecipeUse[] | null };
+export type ProductStock = { id: string; remaining: number | null; recipe: RecipeUse[] | null };
 export interface KioskInventorySeed {
 	mode: StockPolicyMode;
 	products: ProductStock[];
@@ -37,9 +38,9 @@ export async function readKioskInventorySeed(
 	}>([
 		db
 			.prepare(
-				'SELECT id, stok, lacak_stok, lacak_bahan FROM produk WHERE cabang_id=? AND is_active=1'
+				'SELECT id, stok, lacak_stok, lacak_bahan FROM produk WHERE cabang_id=? AND tipe IS NOT ?'
 			)
-			.bind(branch),
+			.bind(branch, DELETED_PRODUCT_TYPE),
 		db
 			.prepare('SELECT id, stok_saat_ini AS amount FROM bahan WHERE cabang_id=? AND is_active=1')
 			.bind(branch),

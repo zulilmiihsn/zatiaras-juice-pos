@@ -307,7 +307,7 @@ test('guard shift membatalkan batch migrasi dan retry setelah respons hilang tid
 		);
 		const triggerDefinitions = async () =>
 			(await underlying.query(
-				"SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name IN ('kiosk_inventory_produk_insert','kiosk_inventory_produk_update')"
+				"SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name IN ('kiosk_inventory_produk_insert','kiosk_inventory_produk_update','kiosk_inventory_resep_produk_insert','kiosk_inventory_resep_produk_update','kiosk_inventory_resep_produk_delete')"
 			)) as { name: string; sql: string }[];
 		for (const failure of [
 			'SELECT abs(-9223372036854775808)',
