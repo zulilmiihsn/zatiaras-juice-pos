@@ -69,7 +69,7 @@ export function chunks<T>(values: T[], size: number): T[][] {
 
 export function assertActive(row: { is_active: number | boolean | null }, label: string) {
 	if (row.is_active === false || row.is_active === 0) {
-		throw new CheckoutDomainError(409, `${label} tidak aktif`);
+		throw new CheckoutDomainError(409, `${label} sedang habis`);
 	}
 }
 

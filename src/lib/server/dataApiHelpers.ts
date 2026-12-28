@@ -53,6 +53,8 @@ export async function publish(
 		table === 'produk' ||
 		table === 'kategori' ||
 		table === 'stock_policy' ||
+		table === 'bahan' ||
+		table === 'resep_produk' ||
 		table === 'tambahan'
 	)
 		notifyMenuChanged(platform, normalizeBranch(branch));

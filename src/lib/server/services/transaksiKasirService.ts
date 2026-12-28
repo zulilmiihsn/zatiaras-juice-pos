@@ -333,7 +333,7 @@ export async function voidTransaksiKasir(
 	const restoredProducts = usesLegacyProductFallback
 		? itemRows.filter((item) => item.produk_id).length
 		: productMutationRows.length;
-	if (restoredProducts) notifyMenuChanged(platform, normalizeBranch(branch));
+	if (restoredProducts || mutasiRows.length) notifyMenuChanged(platform, normalizeBranch(branch));
 	await publish(platform, branch, 'transaksi_kasir', 'delete', { transaction_id: transactionId });
 	await publish(platform, branch, 'buku_kas', 'delete', { transaction_id: transactionId });
 	await auditDataChange(rawDb, branch, session, 'transaksi_kasir', 'void', null, {

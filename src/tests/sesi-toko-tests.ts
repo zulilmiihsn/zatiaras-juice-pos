@@ -24,9 +24,11 @@ import { allocateNomorHarian } from '../lib/server/checkout/nomorHarian';
 import { projectKioskEvent } from '../lib/server/kiosk/kioskD1Projection';
 import {
 	deleteProdukForBranch,
+	getProdukListForBranch,
 	insertProdukRowsForBranch,
 	updateProdukForBranch
 } from '../lib/server/services/catalogService';
+import { saveProductAtomicForBranch } from '../lib/server/services/productAtomicService';
 import { signPosPricingToken } from '../lib/server/posPricingToken';
 import { openCoordinatedShift } from '../lib/server/kiosk/coordinatedShift';
 
@@ -591,11 +593,16 @@ try {
 	assert.deepEqual(
 		{
 			...(await db
-				.prepare('SELECT harga, is_active FROM produk WHERE cabang_id=? AND id=?')
+				.prepare('SELECT harga, is_active, tipe FROM produk WHERE cabang_id=? AND id=?')
 				.bind(branch, catalogProductId)
 				.first())
 		},
-		{ harga: 24000, is_active: 0 }
+		{ harga: 24000, is_active: 0, tipe: 'dihapus' }
+	);
+	assert.equal(
+		(await getProdukListForBranch(platform, branch, 500)).some((p) => p.id === catalogProductId),
+		false,
+		'menu terhapus tidak kembali sebagai menu habis di daftar pemilik'
 	);
 	assert.equal(
 		await db
@@ -642,6 +649,24 @@ try {
 		forwardedCatalogCommands.map((c) => c.action),
 		['insert', 'update', 'deactivate']
 	);
+	// Formulir menu ikut lewat koordinator; resep dan pelacakan stok tetap terkunci.
+	const saveForm = (produk: Record<string, unknown>, resep: never[] = []) =>
+		saveProductAtomicForBranch(catalogCoordinatedPlatform, branch, session, {
+			produk: { nama: 'Jus Formulir', harga: 17000, ...produk },
+			resep
+		});
+	forwardedCatalogCommands.length = 0;
+	await saveForm({ id: productId, lacak_stok: true });
+	await saveForm({});
+	assert.deepEqual(
+		forwardedCatalogCommands.map((c) => c.action),
+		['update', 'insert']
+	);
+	const sentFields = forwardedCatalogCommands[0].fields as Record<string, unknown>;
+	assert.equal(sentFields.nama, 'Jus Formulir');
+	assert.equal('is_active' in sentFields, false, 'status habis tidak ikut ditimpa');
+	await expectStatus(() => saveForm({ id: productId, lacak_stok: false }), 409);
+	assert.equal(forwardedCatalogCommands.length, 2);
 	const closing = {
 		sequence: 3,
 		kind: 'shift-closed',

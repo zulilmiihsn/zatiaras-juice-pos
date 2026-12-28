@@ -209,6 +209,9 @@
 				kategoriList={s.kategoriList}
 				filteredMenus={s.filteredMenus}
 				openMenuForm={s.openMenuForm}
+				savingAvailability={s.savingAvailability}
+				toggleAvailable={s.toggleAvailable}
+				shortageOf={s.shortageOf}
 				confirmDeleteMenu={s.confirmDeleteMenu}
 				handleImgError={s.handleImgError}
 			/>

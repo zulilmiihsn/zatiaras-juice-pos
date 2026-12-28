@@ -52,6 +52,12 @@ export type KioskCatalogCommand =
 	  }
 	| { action: 'deactivate'; id: string; updated_at: string };
 
+/**
+ * Cabang terkoordinasi tidak bisa menghapus baris produk secara fisik. Tipe ini membedakan menu
+ * yang dihapus dari menu yang hanya sedang habis (keduanya is_active = 0).
+ */
+export const DELETED_PRODUCT_TYPE = 'dihapus';
+
 export interface KioskCatalogRecord {
 	command: KioskCatalogCommand;
 	sequence: number;
@@ -430,8 +436,10 @@ export async function projectKioskCatalog(
 	} else if (command.action === 'deactivate') {
 		statements.push(
 			db
-				.prepare('UPDATE produk SET is_active = 0, updated_at = ? WHERE cabang_id = ? AND id = ?')
-				.bind(command.updated_at, branch, command.id)
+				.prepare(
+					'UPDATE produk SET is_active = 0, tipe = ?, updated_at = ? WHERE cabang_id = ? AND id = ?'
+				)
+				.bind(DELETED_PRODUCT_TYPE, command.updated_at, branch, command.id)
 		);
 	}
 	if (statements.length === 0) return;
