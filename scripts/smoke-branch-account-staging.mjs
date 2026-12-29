@@ -47,9 +47,12 @@ async function cloudflare(branch, path, body) {
 	return data.result;
 }
 
-const databasePath = `d1/database/${db.database_id}`;
-async function query(sql, params = []) {
-	const [result] = await cloudflare('samarinda', `${databasePath}/query`, { sql, params });
+async function query(sql, params = [], branch = 'samarinda') {
+	const [database] = configs.backends[branch].d1_databases;
+	const [result] = await cloudflare(branch, `d1/database/${database.database_id}/query`, {
+		sql,
+		params
+	});
 	assert.equal(result.success, true, 'Query smoke gagal');
 	return result.results;
 }
@@ -132,121 +135,135 @@ async function smoke({ pagesOrigin, pagesKey } = {}) {
 			assert.equal((await response.json()).code, 'INVALID_CREDENTIALS');
 		}
 	}
-	const identity = await cloudflare('samarinda', databasePath);
-	assert.equal(identity.name, 'zpos-samarinda-staging');
-	assert.equal(identity.uuid, db.database_id);
-	assert.equal(
-		(
-			await query('SELECT COUNT(*) AS n FROM sesi_toko WHERE cabang_id=? AND is_active=1', [
-				'samarinda'
-			])
-		)[0].n,
-		0
-	);
-	const [product] = await query(
-		'SELECT id,harga,stok FROM produk WHERE cabang_id=? AND is_active=1 AND lacak_stok=1 AND stok>0 ORDER BY id LIMIT 1',
-		['samarinda']
-	);
-	assert.ok(product?.stok > 0, 'Stok produk sintetis staging tidak tersedia');
-	const id = `smoke-${randomUUID()}`;
-	const password = randomBytes(24).toString('hex');
-	await query('INSERT INTO profil (id,cabang_id,username,password,role) VALUES(?,?,?,?,?)', [
-		id,
-		'samarinda',
-		id,
-		await bcrypt.hash(password, 10),
-		'kasir'
-	]);
-	const call = browser(pagesOrigin, pagesKey);
-	const session = await login(call, 'samarinda', id, password);
-	assert.equal(session.status, 200, 'Login Samarinda gagal; Berau tidak diubah');
-	const loginPayload = await session.json();
-	assert.equal(loginPayload.cashierPos, true);
-	assert.equal(loginPayload.user.role, 'kasir');
-	const api = '/api/pos/kiosk';
-	const { userId } = await (await call(api)).json();
-	assert.equal(userId, id);
-	const { token } = await (await call('/api/csrf')).json();
-	const scope = { expectedBranch: 'samarinda', expectedUserId: userId };
-	const action = async (method, body) => {
-		const result = await call(api, {
-			method,
-			headers: { 'content-type': 'application/json', 'x-csrf-token': token },
-			body: JSON.stringify({ ...scope, ...body })
-		});
-		assert.equal(result.status, 200, `Aksi ${method} gagal`);
-		return result.json();
-	};
-	const transact = async () => {
-		await action('PATCH', { action: 'open', id, openingCash: 100000 });
-		try {
-			const sale = {
-				id: `${id}-sale`,
-				shiftId: id,
-				payment: 'tunai',
-				cash: product.harga,
-				lines: [
-					{
-						productId: product.id,
-						qty: 1,
-						unitPrice: product.harga,
-						portion: 'reguler',
-						addOnIds: []
-					}
-				]
-			};
-			const recorded = await action('POST', { sale });
-			assert.equal(recorded.receiptId, sale.id);
-			assert.deepEqual(await action('POST', { sale }), recorded);
-		} finally {
-			await action('PATCH', { action: 'close', id, confirm: true });
+	for (const branch of pagesOrigin ? ['samarinda'] : ['samarinda', 'balikpapan', 'berau']) {
+		const [database] = configs.backends[branch].d1_databases;
+		assert.equal(configs.backends[branch].name, `zpos-${branch}-staging`);
+		assert.ok(!(await readFile('wrangler.pages.jsonc', 'utf8')).includes(database.database_id));
+		const identity = await cloudflare(branch, `d1/database/${database.database_id}`);
+		assert.equal(identity.name, `zpos-${branch}-staging`);
+		assert.equal(identity.uuid, database.database_id);
+		const branchQuery = (sql, params = []) => query(sql, params, branch);
+		assert.equal(
+			(
+				await branchQuery('SELECT COUNT(*) AS n FROM sesi_toko WHERE cabang_id=? AND is_active=1', [
+					branch
+				])
+			)[0].n,
+			0
+		);
+		const [policy = { mode: 'tracked' }] = await branchQuery(
+			'SELECT mode FROM stock_policy WHERE cabang_id=?',
+			[branch]
+		);
+		assert.ok(
+			policy && ['ignored', 'tracked'].includes(policy.mode),
+			`${branch}: kebijakan stok tidak tersedia`
+		);
+		const [product] = await branchQuery(
+			"SELECT id,harga,stok FROM produk WHERE cabang_id=? AND is_active=1 AND harga>0 AND (?='ignored' OR (lacak_stok=1 AND stok>0 AND COALESCE(lacak_bahan,0)=0)) ORDER BY id LIMIT 1",
+			[branch, policy.mode]
+		);
+		assert.ok(
+			product,
+			`${branch}: produk staging untuk kebijakan stok ${policy.mode} tidak tersedia`
+		);
+		const id = `smoke-${randomUUID()}`;
+		const password = randomBytes(24).toString('hex');
+		await branchQuery(
+			'INSERT INTO profil (id,cabang_id,username,password,role) VALUES(?,?,?,?,?)',
+			[id, branch, id, await bcrypt.hash(password, 10), 'kasir']
+		);
+		const call = browser(pagesOrigin, pagesKey);
+		const session = await login(call, branch, id, password);
+		assert.equal(session.status, 200, `Login ${branch} gagal`);
+		const loginPayload = await session.json();
+		assert.equal(loginPayload.cashierPos, true);
+		assert.equal(loginPayload.user.role, 'kasir');
+		const api = '/api/pos/kiosk';
+		const { userId } = await (await call(api)).json();
+		assert.equal(userId, id);
+		const { token } = await (await call('/api/csrf')).json();
+		const scope = { expectedBranch: branch, expectedUserId: userId };
+		const action = async (method, body) => {
+			const result = await call(api, {
+				method,
+				headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+				body: JSON.stringify({ ...scope, ...body })
+			});
+			assert.equal(result.status, 200, `Aksi ${method} gagal`);
+			return result.json();
+		};
+		const transact = async () => {
+			await action('PATCH', { action: 'open', id, openingCash: 100000 });
+			try {
+				const sale = {
+					id: `${id}-sale`,
+					shiftId: id,
+					payment: 'tunai',
+					cash: product.harga,
+					lines: [
+						{
+							productId: product.id,
+							qty: 1,
+							unitPrice: product.harga,
+							portion: 'reguler',
+							addOnIds: []
+						}
+					]
+				};
+				const recorded = await action('POST', { sale });
+				assert.equal(recorded.receiptId, sale.id);
+				assert.deepEqual(await action('POST', { sale }), recorded);
+			} finally {
+				await action('PATCH', { action: 'close', id, confirm: true });
+			}
+		};
+		if (pagesOrigin || branch !== 'samarinda') await transact();
+		else {
+			const original = await getBerau();
+			assert.equal(original.enabled, true);
+			assert.equal(original.previews_enabled, false);
+			assert.equal((await probeBerau()).healthy, true);
+			await writeFile(marker, '', { flag: 'wx', mode: 0o600 });
+			try {
+				await setBerau(false);
+				await sleep(5000);
+				const down = await probeBerau();
+				assert.ok([404, 502, 503].includes(down.status), 'Gangguan Berau belum terkonfirmasi');
+				console.log(`Akses Berau staging gagal sebagaimana disimulasikan (HTTP ${down.status})`);
+				await transact();
+				assert.ok(
+					[404, 502, 503].includes((await probeBerau()).status),
+					'Gangguan tidak bertahan selama transaksi'
+				);
+			} finally {
+				await restoreBerau();
+			}
 		}
-	};
-	if (pagesOrigin) await transact();
-	else {
-		const original = await getBerau();
-		assert.equal(original.enabled, true);
-		assert.equal(original.previews_enabled, false);
-		assert.equal((await probeBerau()).healthy, true);
-		await writeFile(marker, '', { flag: 'wx', mode: 0o600 });
-		try {
-			await setBerau(false);
-			await sleep(5000);
-			const down = await probeBerau();
-			assert.ok([404, 502, 503].includes(down.status), 'Gangguan Berau belum terkonfirmasi');
-			console.log(`Akses Berau staging gagal sebagaimana disimulasikan (HTTP ${down.status})`);
-			await transact();
-			assert.ok(
-				[404, 502, 503].includes((await probeBerau()).status),
-				'Gangguan tidak bertahan selama transaksi'
-			);
-		} finally {
-			await restoreBerau();
-		}
-	}
-	const deadline = Date.now() + 45_000;
-	let closed;
-	do {
-		await sleep(3000);
-		[closed] = await query('SELECT is_active FROM sesi_toko WHERE cabang_id=? AND id=?', [
-			'samarinda',
-			id
+		const deadline = Date.now() + 45_000;
+		let closed;
+		do {
+			await sleep(3000);
+			[closed] = await branchQuery('SELECT is_active FROM sesi_toko WHERE cabang_id=? AND id=?', [
+				branch,
+				id
+			]);
+		} while (closed?.is_active !== 0 && Date.now() < deadline);
+		assert.equal(closed?.is_active, 0);
+		const [ledger] = await branchQuery(
+			'SELECT COUNT(*) AS n,SUM(nominal) AS total FROM buku_kas WHERE cabang_id=? AND id_sesi_toko=?',
+			[branch, id]
+		);
+		assert.deepEqual(ledger, { n: 1, total: product.harga });
+		const [inventory] = await branchQuery('SELECT stok FROM produk WHERE cabang_id=? AND id=?', [
+			branch,
+			product.id
 		]);
-	} while (closed?.is_active !== 0 && Date.now() < deadline);
-	assert.equal(closed?.is_active, 0);
-	const [ledger] = await query(
-		'SELECT COUNT(*) AS n,SUM(nominal) AS total FROM buku_kas WHERE cabang_id=? AND id_sesi_toko=?',
-		['samarinda', id]
-	);
-	assert.deepEqual(ledger, { n: 1, total: product.harga });
-	const [inventory] = await query('SELECT stok FROM produk WHERE cabang_id=? AND id=?', [
-		'samarinda',
-		product.id
-	]);
-	assert.equal(inventory.stok, product.stok - 1);
-	console.log(
-		'Samarinda: penjualan, struk, retry tanpa duplikasi, tutup shift, dan stok terverifikasi'
-	);
+		assert.equal(inventory.stok, policy.mode === 'tracked' ? product.stok - 1 : product.stok);
+		console.log(
+			`${branch}: penjualan, struk, retry tanpa duplikasi, tutup shift, dan kebijakan stok ${policy.mode} terverifikasi`
+		);
+	}
 }
 
 export function smokeFromPages(pagesOrigin, pagesKey) {
