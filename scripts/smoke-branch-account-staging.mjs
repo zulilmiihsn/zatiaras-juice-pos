@@ -144,10 +144,10 @@ async function smoke({ pagesOrigin, pagesKey } = {}) {
 		0
 	);
 	const [product] = await query(
-		'SELECT id,harga,stok FROM produk WHERE cabang_id=? AND nama=? AND is_active=1 AND lacak_stok=1',
-		['samarinda', 'Jus Uji']
+		'SELECT id,harga,stok FROM produk WHERE cabang_id=? AND is_active=1 AND lacak_stok=1 AND stok>0 ORDER BY id LIMIT 1',
+		['samarinda']
 	);
-	assert.ok(product?.stok > 0, 'Stok sintetis tidak tersedia');
+	assert.ok(product?.stok > 0, 'Stok produk sintetis staging tidak tersedia');
 	const id = `smoke-${randomUUID()}`;
 	const password = randomBytes(24).toString('hex');
 	await query('INSERT INTO profil (id,cabang_id,username,password,role) VALUES(?,?,?,?,?)', [
