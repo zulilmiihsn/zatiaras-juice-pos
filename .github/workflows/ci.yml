@@ -379,7 +379,7 @@ jobs:
   build:
     name: Build Application Bundle
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     needs: [static, operations, unit, e2e, coverage]
     steps:
       - name: Checkout Code
