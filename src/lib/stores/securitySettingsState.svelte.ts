@@ -3,45 +3,16 @@
 import { isOwnerRole } from '$lib/utils/roles';
 import { goto } from '$app/navigation';
 import { userRole, userProfile } from '$lib/stores/userRole.svelte';
-import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 import { showToast } from '$lib/stores/toastState.svelte';
 import { fetchWithCsrfRetry } from '$lib/utils/csrf';
 import { getApiErrorMessage, reportApiFailure } from '$lib/utils/errorHandling';
 import { transactionService } from '$lib/services/transactionService';
+import { createSecurityCredentials } from '$lib/stores/securityCredentials.svelte';
 import { setSecuritySettings } from '$lib/stores/securitySettings.svelte';
 
 export function createSecuritySettingsState() {
 	let activeSecurityTab = $state<'pemilik' | 'kasir'>('pemilik');
-	let pemilikChangeMode = $state<'all' | 'username' | 'password'>('all');
-	let kasirChangeMode = $state<'all' | 'username' | 'password'>('all');
-
-	// ─── State Kredensial Pemilik ──────────────────────────────────────────
-	let oldUsername = $state('pemilik');
-	let newUsername = $state('');
-	let oldPassword = $state('');
-	let newPassword = $state('');
-	let confirmPassword = $state('');
-	let userPassError = $state('');
-	let isSavingPemilik = $state(false);
-
-	// Visibility toggles Pemilik
-	let showOldPassword = $state(false);
-	let showNewPassword = $state(false);
-	let showConfirmPassword = $state(false);
-
-	// ─── State Kredensial Kasir ────────────────────────────────────────────
-	let kasirOldUsername = $state('kasir');
-	let kasirNewUsername = $state('');
-	let kasirOldPassword = $state('');
-	let kasirNewPassword = $state('');
-	let kasirConfirmPassword = $state('');
-	let kasirUserPassError = $state('');
-	let isSavingKasir = $state(false);
-
-	// Visibility toggles Kasir
-	let showKasirOldPassword = $state(false);
-	let showKasirNewPassword = $state(false);
-	let showKasirConfirmPassword = $state(false);
+	const credentials = createSecurityCredentials();
 
 	// ─── State PIN & Proteksi Halaman ──────────────────────────────────────
 	let pinActionMode = $state<'change' | 'reset'>('change');
@@ -82,7 +53,7 @@ export function createSecuritySettingsState() {
 		if (userProfile.value && typeof userProfile.value === 'object') {
 			const p = userProfile.value as { username?: string };
 			if (p.username) {
-				oldUsername = p.username;
+				credentials.oldUsername = p.username;
 			}
 		}
 
@@ -104,150 +75,6 @@ export function createSecuritySettingsState() {
 				lockedPages: pinConfigured ? lockedPages : [],
 				pinConfigured
 			});
-		}
-	}
-
-	async function handleChangeUserPass(e: Event) {
-		e.preventDefault();
-		userPassError = '';
-
-		if (!oldUsername.trim()) {
-			oldUsername = 'pemilik';
-		}
-		if (!oldPassword.trim()) {
-			userPassError = 'Password saat ini wajib diisi untuk verifikasi.';
-			return;
-		}
-
-		const wantsUsername = pemilikChangeMode === 'all' || pemilikChangeMode === 'username';
-		const wantsPassword = pemilikChangeMode === 'all' || pemilikChangeMode === 'password';
-
-		if (wantsUsername && !newUsername.trim()) {
-			userPassError = 'Username baru wajib diisi.';
-			return;
-		}
-		if (wantsUsername && oldUsername.trim() === newUsername.trim()) {
-			userPassError = 'Username baru tidak boleh sama dengan username saat ini.';
-			return;
-		}
-
-		if (wantsPassword) {
-			if (!newPassword.trim() || !confirmPassword.trim()) {
-				userPassError = 'Password baru dan konfirmasi password wajib diisi.';
-				return;
-			}
-			if (newPassword !== confirmPassword) {
-				userPassError = 'Konfirmasi password baru tidak cocok.';
-				return;
-			}
-		}
-
-		isSavingPemilik = true;
-		try {
-			const branch = selectedBranch.value;
-			const res = await fetchWithCsrfRetry('/api/gantikeamanan', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					usernameLama: oldUsername.trim(),
-					usernameBaru: wantsUsername ? newUsername.trim() : undefined,
-					passwordLama: oldPassword,
-					passwordBaru: wantsPassword ? newPassword : undefined,
-					branch,
-					targetRole: 'pemilik'
-				})
-			});
-			const data = await res.json();
-			if (!res.ok || !data.success) {
-				reportApiFailure(data, res.status, '/api/gantikeamanan');
-				userPassError = getApiErrorMessage(data, res.status, 'Gagal update kredensial pemilik.');
-				return;
-			}
-			userPassError = '';
-			showToast(data.message || 'Kredensial Pemilik berhasil diperbarui!', 'success');
-			if (wantsUsername) {
-				oldUsername = newUsername.trim();
-				newUsername = '';
-			}
-			oldPassword = '';
-			newPassword = '';
-			confirmPassword = '';
-		} catch {
-			userPassError = 'Terjadi error pada server.';
-		} finally {
-			isSavingPemilik = false;
-		}
-	}
-
-	async function handleChangeUserPassKasir(e: Event) {
-		e.preventDefault();
-		kasirUserPassError = '';
-
-		if (!kasirOldUsername.trim()) {
-			kasirOldUsername = 'kasir';
-		}
-		if (!kasirOldPassword.trim()) {
-			kasirUserPassError = 'Password kasir saat ini wajib diisi untuk verifikasi.';
-			return;
-		}
-
-		const wantsUsername = kasirChangeMode === 'all' || kasirChangeMode === 'username';
-		const wantsPassword = kasirChangeMode === 'all' || kasirChangeMode === 'password';
-
-		if (wantsUsername && !kasirNewUsername.trim()) {
-			kasirUserPassError = 'Username baru kasir wajib diisi.';
-			return;
-		}
-		if (wantsUsername && kasirOldUsername.trim() === kasirNewUsername.trim()) {
-			kasirUserPassError = 'Username baru tidak boleh sama dengan username saat ini.';
-			return;
-		}
-
-		if (wantsPassword) {
-			if (!kasirNewPassword.trim() || !kasirConfirmPassword.trim()) {
-				kasirUserPassError = 'Password baru dan konfirmasi password wajib diisi.';
-				return;
-			}
-			if (kasirNewPassword !== kasirConfirmPassword) {
-				kasirUserPassError = 'Konfirmasi password baru tidak cocok.';
-				return;
-			}
-		}
-
-		isSavingKasir = true;
-		try {
-			const branch = selectedBranch.value;
-			const res = await fetchWithCsrfRetry('/api/gantikeamanan', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					usernameLama: kasirOldUsername.trim(),
-					usernameBaru: wantsUsername ? kasirNewUsername.trim() : undefined,
-					passwordLama: kasirOldPassword,
-					passwordBaru: wantsPassword ? kasirNewPassword : undefined,
-					branch,
-					targetRole: 'kasir'
-				})
-			});
-			const data = await res.json();
-			if (!res.ok || !data.success) {
-				reportApiFailure(data, res.status, '/api/gantikeamanan');
-				kasirUserPassError = getApiErrorMessage(data, res.status, 'Gagal update kredensial kasir.');
-				return;
-			}
-			kasirUserPassError = '';
-			showToast(data.message || 'Kredensial Kasir berhasil diperbarui!', 'success');
-			if (wantsUsername) {
-				kasirOldUsername = kasirNewUsername.trim();
-				kasirNewUsername = '';
-			}
-			kasirOldPassword = '';
-			kasirNewPassword = '';
-			kasirConfirmPassword = '';
-		} catch {
-			kasirUserPassError = 'Terjadi error pada server.';
-		} finally {
-			isSavingKasir = false;
 		}
 	}
 
@@ -379,130 +206,130 @@ export function createSecuritySettingsState() {
 			activeSecurityTab = value;
 		},
 		get pemilikChangeMode() {
-			return pemilikChangeMode;
+			return credentials.pemilikChangeMode;
 		},
 		set pemilikChangeMode(value) {
-			pemilikChangeMode = value;
+			credentials.pemilikChangeMode = value;
 		},
 		get kasirChangeMode() {
-			return kasirChangeMode;
+			return credentials.kasirChangeMode;
 		},
 		set kasirChangeMode(value) {
-			kasirChangeMode = value;
+			credentials.kasirChangeMode = value;
 		},
 		get oldUsername() {
-			return oldUsername;
+			return credentials.oldUsername;
 		},
 		set oldUsername(value) {
-			oldUsername = value;
+			credentials.oldUsername = value;
 		},
 		get newUsername() {
-			return newUsername;
+			return credentials.newUsername;
 		},
 		set newUsername(value) {
-			newUsername = value;
+			credentials.newUsername = value;
 		},
 		get oldPassword() {
-			return oldPassword;
+			return credentials.oldPassword;
 		},
 		set oldPassword(value) {
-			oldPassword = value;
+			credentials.oldPassword = value;
 		},
 		get newPassword() {
-			return newPassword;
+			return credentials.newPassword;
 		},
 		set newPassword(value) {
-			newPassword = value;
+			credentials.newPassword = value;
 		},
 		get confirmPassword() {
-			return confirmPassword;
+			return credentials.confirmPassword;
 		},
 		set confirmPassword(value) {
-			confirmPassword = value;
+			credentials.confirmPassword = value;
 		},
 		get userPassError() {
-			return userPassError;
+			return credentials.userPassError;
 		},
 		set userPassError(value) {
-			userPassError = value;
+			credentials.userPassError = value;
 		},
 		get isSavingPemilik() {
-			return isSavingPemilik;
+			return credentials.isSavingPemilik;
 		},
 		get showOldPassword() {
-			return showOldPassword;
+			return credentials.showOldPassword;
 		},
 		set showOldPassword(value) {
-			showOldPassword = value;
+			credentials.showOldPassword = value;
 		},
 		get showNewPassword() {
-			return showNewPassword;
+			return credentials.showNewPassword;
 		},
 		set showNewPassword(value) {
-			showNewPassword = value;
+			credentials.showNewPassword = value;
 		},
 		get showConfirmPassword() {
-			return showConfirmPassword;
+			return credentials.showConfirmPassword;
 		},
 		set showConfirmPassword(value) {
-			showConfirmPassword = value;
+			credentials.showConfirmPassword = value;
 		},
 		get kasirOldUsername() {
-			return kasirOldUsername;
+			return credentials.kasirOldUsername;
 		},
 		set kasirOldUsername(value) {
-			kasirOldUsername = value;
+			credentials.kasirOldUsername = value;
 		},
 		get kasirNewUsername() {
-			return kasirNewUsername;
+			return credentials.kasirNewUsername;
 		},
 		set kasirNewUsername(value) {
-			kasirNewUsername = value;
+			credentials.kasirNewUsername = value;
 		},
 		get kasirOldPassword() {
-			return kasirOldPassword;
+			return credentials.kasirOldPassword;
 		},
 		set kasirOldPassword(value) {
-			kasirOldPassword = value;
+			credentials.kasirOldPassword = value;
 		},
 		get kasirNewPassword() {
-			return kasirNewPassword;
+			return credentials.kasirNewPassword;
 		},
 		set kasirNewPassword(value) {
-			kasirNewPassword = value;
+			credentials.kasirNewPassword = value;
 		},
 		get kasirConfirmPassword() {
-			return kasirConfirmPassword;
+			return credentials.kasirConfirmPassword;
 		},
 		set kasirConfirmPassword(value) {
-			kasirConfirmPassword = value;
+			credentials.kasirConfirmPassword = value;
 		},
 		get kasirUserPassError() {
-			return kasirUserPassError;
+			return credentials.kasirUserPassError;
 		},
 		set kasirUserPassError(value) {
-			kasirUserPassError = value;
+			credentials.kasirUserPassError = value;
 		},
 		get isSavingKasir() {
-			return isSavingKasir;
+			return credentials.isSavingKasir;
 		},
 		get showKasirOldPassword() {
-			return showKasirOldPassword;
+			return credentials.showKasirOldPassword;
 		},
 		set showKasirOldPassword(value) {
-			showKasirOldPassword = value;
+			credentials.showKasirOldPassword = value;
 		},
 		get showKasirNewPassword() {
-			return showKasirNewPassword;
+			return credentials.showKasirNewPassword;
 		},
 		set showKasirNewPassword(value) {
-			showKasirNewPassword = value;
+			credentials.showKasirNewPassword = value;
 		},
 		get showKasirConfirmPassword() {
-			return showKasirConfirmPassword;
+			return credentials.showKasirConfirmPassword;
 		},
 		set showKasirConfirmPassword(value) {
-			showKasirConfirmPassword = value;
+			credentials.showKasirConfirmPassword = value;
 		},
 		get pinActionMode() {
 			return pinActionMode;
@@ -571,8 +398,8 @@ export function createSecuritySettingsState() {
 		set showConfirmPin(value) {
 			showConfirmPin = value;
 		},
-		handleChangeUserPass,
-		handleChangeUserPassKasir,
+		handleChangeUserPass: credentials.handleChangeUserPass,
+		handleChangeUserPassKasir: credentials.handleChangeUserPassKasir,
 		savePinSettings,
 		togglePageLock,
 		saveLockedPages,

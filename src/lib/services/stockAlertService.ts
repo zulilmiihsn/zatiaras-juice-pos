@@ -118,7 +118,7 @@ export function getProductStockAvailability(
 		product.lacak_bahan === 'true';
 
 	// 1. Direct Unit Stock Tracking (lacak_stok)
-	if (isTrackingUnitStock) {
+	if (isTrackingUnitStock && !isTrackingIngredients) {
 		const currentStock = Math.max(0, Number(product.stok || 0));
 		if (currentStock <= 0) {
 			return {
@@ -134,7 +134,7 @@ export function getProductStockAvailability(
 	}
 
 	// 2. Recipe Ingredient Stock Tracking (lacak_bahan)
-	if (isTrackingIngredients && allRecipes.length > 0 && allIngredients.length > 0) {
+	if (isTrackingIngredients) {
 		const prodId = String(product.id);
 		const recipesForProduct = allRecipes.filter((r) => String(r.produk_id) === prodId);
 		if (recipesForProduct.length > 0) {
@@ -153,23 +153,36 @@ export function getProductStockAvailability(
 
 			const ingredientMap = new Map(allIngredients.map((ing) => [String(ing.id), ing]));
 
+			const unitLimit = isTrackingUnitStock
+				? Math.max(0, Math.floor(Number(product.stok ?? 0)))
+				: Infinity;
 			let minPortions = Infinity;
 			let limitingIngName = '';
 
 			for (const recipe of matchingRecipes) {
 				const ing = ingredientMap.get(String(recipe.bahan_id));
 				const requiredQty = Number(recipe.jumlah_dasar_per_item ?? recipe.jumlah_per_item ?? 0);
-				if (requiredQty > 0) {
-					const currentIngStock = ing ? Math.max(0, Number(ing.stok_saat_ini || 0)) : 0;
-					const portionsForThisIng = Math.floor(currentIngStock / requiredQty);
-					if (portionsForThisIng < minPortions) {
-						minPortions = portionsForThisIng;
-						limitingIngName = ing?.nama || 'Bahan baku';
-					}
+				if (!Number.isFinite(requiredQty) || requiredQty <= 0)
+					return {
+						isOutOfStock: true,
+						availableStock: 0,
+						limitingReason: 'Takaran resep tidak valid'
+					};
+				const currentIngStock = ing ? Math.max(0, Number(ing.stok_saat_ini || 0)) : 0;
+				const portionsForThisIng = Math.floor(currentIngStock / requiredQty);
+				if (portionsForThisIng < minPortions) {
+					minPortions = portionsForThisIng;
+					limitingIngName = ing?.nama || 'Bahan baku';
 				}
 			}
 
 			if (minPortions !== Infinity) {
+				if (unitLimit < minPortions)
+					return {
+						isOutOfStock: unitLimit === 0,
+						availableStock: unitLimit,
+						...(unitLimit === 0 ? { limitingReason: 'Stok unit habis' } : {})
+					};
 				if (minPortions <= 0) {
 					return {
 						isOutOfStock: true,
@@ -185,6 +198,7 @@ export function getProductStockAvailability(
 				};
 			}
 		}
+		return { isOutOfStock: true, availableStock: 0, limitingReason: 'Resep belum lengkap' };
 	}
 
 	return { isOutOfStock: false, availableStock: null };

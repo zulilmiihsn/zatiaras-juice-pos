@@ -4,11 +4,9 @@
  * Modul ini TIDAK import $env agar suite unit tsx tetap jalan.
  */
 
-import { type BranchContext, getD1Database, getDrizzleDb } from '../branchResolver';
+import { type BranchContext, getDrizzleDb } from '../branchResolver';
 import { getRawDb } from '../dataApiHelpers';
 import { requireSessionBranch } from '../apiAuth';
-import { consumeRateLimit } from '../rateLimit';
-import { requirePageAccess } from '../pageAccess';
 import {
 	AI_STREAM_IDLE_MS,
 	AI_STREAM_TOTAL_MS,
@@ -28,71 +26,8 @@ import {
 	analyzeTransactionText,
 	prepareReportAnalysis
 } from './aiChatUseCase';
-
-const AI_WINDOW_MS = 15 * 60 * 1000;
-const AI_MAX_REQUESTS = 40;
-
-interface AiRouteResult {
-	status: number;
-	body: Record<string, unknown>;
-	headers?: Record<string, string>;
-}
-
-type AiSession = NonNullable<App.Locals['authSession']>;
-
-export async function checkAiChatRateLimit(
-	platform: App.Platform | undefined,
-	branch: BranchContext,
-	userId: string
-): Promise<AiRouteResult | null> {
-	const db = getD1Database(platform?.env, branch);
-	const rateLimit = await consumeRateLimit(
-		db,
-		branch,
-		`aichat:user:${userId}`,
-		AI_MAX_REQUESTS,
-		AI_WINDOW_MS,
-		platform
-	);
-
-	if (!rateLimit.available) {
-		const message = 'AI chat sementara tidak tersedia. Coba lagi beberapa saat.';
-		return {
-			status: 503,
-			body: {
-				success: false,
-				code: 'RATE_LIMITER_UNAVAILABLE',
-				message,
-				error: message
-			},
-			headers: { 'Retry-After': '5' }
-		};
-	}
-	if (!rateLimit.allowed) {
-		const message = 'Terlalu banyak request. Coba lagi beberapa menit lagi.';
-		return {
-			status: 429,
-			body: {
-				success: false,
-				code: 'RATE_LIMITED',
-				message,
-				error: message,
-				retryAfterSeconds: rateLimit.retryAfterSeconds
-			},
-			headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) }
-		};
-	}
-	return null;
-}
-
-export async function checkAiChatPageAccess(
-	platform: App.Platform | undefined,
-	branch: BranchContext,
-	session: AiSession
-): Promise<void> {
-	const db = getD1Database(platform?.env, branch);
-	await requirePageAccess(db, session, 'laporan');
-}
+import { type AiRouteResult, type AiSession } from './aiChatAccess';
+export { checkAiChatRateLimit, checkAiChatPageAccess } from './aiChatAccess';
 
 // Analisis Transaksi Teks Kasir
 export async function handleAnalyzeTransaction(

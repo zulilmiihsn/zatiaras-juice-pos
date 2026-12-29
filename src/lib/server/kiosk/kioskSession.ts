@@ -112,7 +112,8 @@ async function requestDevice(
 	platform: App.Platform | undefined,
 	branch: BranchId,
 	cookies: Pick<Cookies, 'get'>,
-	action: 'login' | 'bind-web' | 'session' | 'logout' | 'shift-open' | 'shift-close' | 'sale',
+	action:
+		'login' | 'bind-web' | 'session' | 'logout' | 'shift-open' | 'shift-close' | 'sale' | 'review',
 	fields: Record<string, unknown>
 ) {
 	const token = cookies.get('zatiaras_kiosk_' + branch);
@@ -287,6 +288,7 @@ export async function submitKioskSale(
 		shiftId: string;
 		expectedUserId?: string;
 		prepared?: boolean;
+		offlineLedger?: boolean;
 		customerName?: string;
 		lines: Array<{
 			productId?: string;
@@ -304,6 +306,19 @@ export async function submitKioskSale(
 	}
 ) {
 	return requestDevice(platform, session.branch, cookies, 'sale', { ...fields, sid: session.sid });
+}
+
+/** Read-only lookup of one exact sale or Catat entry in the branch journal. */
+export async function readKioskReview(
+	platform: App.Platform | undefined,
+	cookies: Pick<Cookies, 'get'>,
+	session: NonNullable<ReturnType<typeof parseKioskSession>>,
+	fields: Record<string, unknown>
+) {
+	return requestDevice(platform, session.branch, cookies, 'review', {
+		...fields,
+		sid: session.sid
+	});
 }
 
 export async function openKioskShift(

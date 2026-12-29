@@ -5,9 +5,9 @@ import { writeStockPolicy } from '../lib/server/stock/stockPolicy';
 import { signPosPricingToken } from '../lib/server/posPricingToken';
 import {
 	createStockReconciliation,
-	finalizeStockReconciliation,
 	updateStockReconciliationCounts
 } from '../lib/server/stock/stockReconciliation';
+import { finalizeStockReconciliation } from '../lib/server/stock/stockReconciliationFinalize';
 import { CheckoutUseCaseError, executeCheckout } from '../lib/server/checkout/checkoutUseCase';
 import {
 	approveCurrentReview,

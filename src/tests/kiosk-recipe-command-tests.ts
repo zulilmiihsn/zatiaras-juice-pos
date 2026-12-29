@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { DurableObjectStorage } from '@cloudflare/workers-types';
-import {
-	parseKioskCatalogCommand,
-	recordKioskCatalogCommand
-} from '../lib/server/kiosk/kioskCatalogCommand';
+import { memoryStorage } from './helpers/kioskCatalog';
+import { handleOwnerKioskCatalogRequest } from '../lib/server/kiosk/kioskCatalogCommand';
+import { parseKioskCatalogCommand } from '../lib/server/kiosk/kioskCatalogParse';
+import { recordKioskCatalogCommand } from '../lib/server/kiosk/kioskCatalogRecord';
 
 const NOW = '2026-12-01T03:00:00.000Z';
 
 const recipeInput = (rows: Array<Record<string, unknown>>) => ({
 	action: 'recipe',
 	produk_id: 'p1',
+	expected_recipe_version: 'r0',
 	fields: { harga: 17000 },
 	rows
 });
@@ -24,19 +24,6 @@ const row = (overrides: Record<string, unknown> = {}) => ({
 	...overrides
 });
 
-/** Storage Durable Object palsu: cukup untuk transaction, get, dan put. */
-function memoryStorage(initial: Record<string, unknown>) {
-	const data = new Map<string, unknown>(Object.entries(initial));
-	const storage = {
-		get: async (key: string) => data.get(key),
-		put: async (key: string, value: unknown) => {
-			data.set(key, value);
-		},
-		transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(storage)
-	};
-	return { storage: storage as unknown as DurableObjectStorage, data };
-}
-
 const trackedSeed = (recipe: unknown = [{ ingredientId: 'b1', amount: 10, porsi: 'reguler' }]) => ({
 	'shift:active': { id: 'shift-1' },
 	'inventory:mode': 'tracked',
@@ -49,6 +36,7 @@ test('perintah recipe memvalidasi porsi, takaran, dan duplikasi', () => {
 	assert.deepEqual(parsed, {
 		action: 'recipe',
 		produk_id: 'p1',
+		expected_recipe_version: 'r0',
 		rows: [
 			{
 				id: 'r1',
@@ -74,6 +62,90 @@ test('perintah recipe memvalidasi porsi, takaran, dan duplikasi', () => {
 		() => parseKioskCatalogCommand(recipeInput([row(), row({ id: 'r2' })]), NOW),
 		/Resep duplikat/
 	);
+});
+
+test('koordinator membandingkan semua ID meski ID terkecil tidak berubah', async () => {
+	const { storage, data } = memoryStorage({ ...trackedSeed(), 'inventory:mode': 'ignored' });
+	const command = recipeInput([row({ id: '2' }), row({ id: '10', porsi: 'jumbo' })]);
+	await recordKioskCatalogCommand(storage, command, NOW);
+	data.set('projection:ack', 1);
+	const save = (expected_recipe_version: string) =>
+		recordKioskCatalogCommand(storage, { ...recipeInput([row()]), expected_recipe_version }, NOW);
+	await assert.rejects(
+		() => save('10'),
+		(error: { status?: number }) => error.status === 409
+	);
+	assert.equal((await save('10,2')).sequence, 2);
+});
+
+test('versi wajib dan batas 100 baris berlaku untuk gabungan reguler dan jumbo', () => {
+	const rows = Array.from({ length: 101 }, (_, i) =>
+		row({
+			id: 'r' + i,
+			bahan_id: 'b' + (i % 50),
+			porsi: i < 50 ? 'reguler' : 'jumbo'
+		})
+	);
+	for (const count of [99, 100]) {
+		const command = parseKioskCatalogCommand(recipeInput(rows.slice(0, count)), NOW);
+		assert.ok(command.action === 'recipe');
+		assert.equal(command.rows.length, count);
+	}
+	assert.throws(() => parseKioskCatalogCommand(recipeInput(rows), NOW), /Jumlah baris resep/);
+	for (const expected_recipe_version of [
+		undefined,
+		null,
+		'x'.repeat(101),
+		'r2,r1',
+		'r1,r1',
+		'r1,',
+		rows
+			.map(({ id }) => id)
+			.sort()
+			.join(',')
+	]) {
+		assert.throws(
+			() => parseKioskCatalogCommand({ ...recipeInput([row()]), expected_recipe_version }, NOW),
+			/Versi resep/
+		);
+	}
+});
+
+test('proyeksi terlambat mengunci resep sampai D1 sinkron, termasuk saat respons hilang', async () => {
+	for (const mode of ['tracked', 'ignored']) {
+		const { storage, data } = memoryStorage({ ...trackedSeed(), 'inventory:mode': mode });
+		const save = (version: string, id: string) =>
+			handleOwnerKioskCatalogRequest(
+				storage,
+				{
+					...recipeInput([row({ id })]),
+					expected_recipe_version: version
+				},
+				undefined,
+				async () => {
+					throw new Error('D1 offline');
+				}
+			);
+		const status = () =>
+			handleOwnerKioskCatalogRequest(
+				storage,
+				{ action: 'recipe_status', produk_id: 'p1' },
+				undefined,
+				async () => assert.fail()
+			);
+		const first = await save('r0', 'r1');
+		assert.equal(first.status, 200);
+		assert.deepEqual(await first.json(), { ok: true, sequence: 1, pending_sync: true });
+		assert.equal((await status()).status, 409);
+		assert.equal((await save('r0', 'r2')).status, 409);
+		assert.equal((await save('r1', 'r2')).status, 409);
+		assert.equal(data.get('projection:tail'), 1);
+		data.set('projection:ack', 1);
+		assert.equal((await status()).status, 200);
+		assert.equal((await save('r0', 'r2')).status, 409);
+		assert.equal((await save('r1', 'r2')).status, 200);
+		assert.equal(data.get('projection:tail'), 2);
+	}
 });
 
 test('harga yang ditolak tidak mengubah resep atau antrean proyeksi', async () => {

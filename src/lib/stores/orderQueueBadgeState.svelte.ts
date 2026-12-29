@@ -7,11 +7,11 @@ import { fetchPendingOrderCount } from '$lib/services/orderQueueService';
 import { getPendingTransactions } from '$lib/utils/offline';
 import {
 	buildLocalCardFromPending,
-	loadQueueSnapshot,
-	loadStatusIntents,
 	mergeQueueWithLocal,
 	type UiOrder
-} from '$lib/utils/orderQueueLocal';
+} from '$lib/utils/orderQueueCards';
+import { loadQueueSnapshot } from '$lib/utils/orderQueueSnapshot';
+import { loadStatusIntents } from '$lib/utils/orderQueueLocal';
 import { currentBranch, currentUserId } from '$lib/stores/orderQueueStoreHelpers';
 
 export type CountSource = 'server' | 'cached' | 'unknown';

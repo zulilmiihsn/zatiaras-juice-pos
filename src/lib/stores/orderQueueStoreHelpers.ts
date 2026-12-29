@@ -2,7 +2,8 @@ import { browser } from '$app/environment';
 import { getOfflineSessionBranch, readOfflineSessionSnapshot } from '$lib/auth/offlineSession';
 import { userProfile } from '$lib/stores/userRole.svelte';
 import type { OrderQueueItem } from '$lib/server/orderQueue/types';
-import { loadQueueSnapshot, type StatusIntent } from '$lib/utils/orderQueueLocal';
+import { loadQueueSnapshot } from '$lib/utils/orderQueueSnapshot';
+import { type StatusIntent } from '$lib/utils/orderQueueLocal';
 
 export const OFFLINE_STATUS_MESSAGE =
 	'Status tersimpan di perangkat ini. Sinkronkan saat koneksi kembali.';

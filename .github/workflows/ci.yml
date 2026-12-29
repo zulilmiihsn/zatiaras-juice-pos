@@ -106,163 +106,90 @@ jobs:
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run Hardening Suite
-        run: pnpm test:hardening
+      - name: Run Hardening, CSRF, and Offline Client Tests
+        run: |
+          pnpm test:hardening
+          pnpm test:csrf-contract
+          pnpm test:stores
+          pnpm test:pwa-updater
+          pnpm test:offline
 
-      - name: Run CSRF Contract Suite
-        run: pnpm test:csrf-contract
+      - name: Run POS Integrity, Checkout, Quantity, and Receipt Tests
+        run: |
+          pnpm test:pos-integrity
+          pnpm test:checkout-policy
+          pnpm test:ingredient-yield
+          pnpm test:quantity-decimal
+          pnpm test:receipt-output
+          pnpm test:printer-sim
 
-      - name: Run Stores Suite
-        run: pnpm test:stores
+      - name: Run Reporting and Service Tests
+        run: |
+          pnpm test:report-grouping
+          pnpm test:report-tax
+          pnpm exec tsx src/tests/report-tax-tests.ts --d1
+          pnpm test:service-pure
 
-      - name: Run PWA Updater Suite
-        run: pnpm test:pwa-updater
+      - name: Run AI Gateway, Chat, and Report State Tests
+        run: |
+          pnpm test:ai-period
+          pnpm test:ai-gateway
+          pnpm test:ai-chat-usecase
+          pnpm test:ai-report-state
 
-      - name: Run Offline Suite
-        run: pnpm test:offline
+      - name: Run Tax Calculation and Persistence Tests
+        run: |
+          pnpm test:tax
+          pnpm test:tax-cas
+          pnpm test:tax-save-chain
 
-      - name: Run POS Integrity Suite
-        run: pnpm test:pos-integrity
+      - name: Run Archive and Restore Tests
+        run: |
+          pnpm test:archive-restore
+          pnpm test:archive-retention
+          pnpm test:archive-usecase
+          pnpm test:archive-guard
+          pnpm test:restore-apply
+          pnpm test:restore-chunk
+          pnpm exec tsx src/tests/restore-chunk-tests.ts --d1
 
-      - name: Run Checkout Policy and Mutation Contracts
-        run: pnpm test:checkout-policy
+      - name: Run Catalog, Tenant Scope, and Data Health Tests
+        run: |
+          pnpm test:menu-atomic
+          pnpm test:catalog-routes
+          pnpm test:catalog-routes --d1
+          pnpm test:seed-external-branches
+          pnpm test:tenant-scope
+          pnpm test:data-health
 
-      - name: Run Ingredient Yield Suite
-        run: pnpm test:ingredient-yield
+      - name: Run Realtime, Post-Commit, Retention, and Worker Tests
+        run: |
+          pnpm test:realtime
+          pnpm test:post-commit
+          pnpm exec tsx src/tests/post-commit-tests.ts --d1
+          pnpm test:retention
+          pnpm exec tsx src/tests/retention-tests.ts --d1
+          pnpm test:scheduled-worker
+          pnpm test:platform-emulation
 
-      - name: Run Quantity Decimal Suite
-        run: pnpm test:quantity-decimal
-
-      - name: Run Receipt Output Suite
-        run: pnpm test:receipt-output
-
-      - name: Run Printer Simulator Suite
-        run: pnpm test:printer-sim
-
-      - name: Run Report Grouping Suite
-        run: pnpm test:report-grouping
-
-      - name: Run Report Tax Suite
-        run: pnpm test:report-tax
-
-      - name: Run Report Tax Workerd Suite
-        run: pnpm exec tsx src/tests/report-tax-tests.ts --d1
-
-      - name: Run Service Pure Suite
-        run: pnpm test:service-pure
-
-      - name: Run AI Period Suite
-        run: pnpm test:ai-period
-
-      - name: Run AI Gateway Suite
-        run: pnpm test:ai-gateway
-
-      - name: Run AI Chat Usecase Suite
-        run: pnpm test:ai-chat-usecase
-
-      - name: Run AI Report State and Transport Suite
-        run: pnpm test:ai-report-state
-
-      - name: Run Tax Suite
-        run: pnpm test:tax
-
-      - name: Run Tax CAS Suite
-        run: pnpm test:tax-cas
-
-      - name: Run Tax Save Chain Suite
-        run: pnpm test:tax-save-chain
-
-      - name: Run Archive Restore Suite
-        run: pnpm test:archive-restore
-
-      - name: Run Archive Retention Proof Suite
-        run: pnpm test:archive-retention
-
-      - name: Run Archive Usecase Suite
-        run: pnpm test:archive-usecase
-
-      - name: Run Archive Guard Suite
-        run: pnpm test:archive-guard
-
-      - name: Run Restore Apply Suite
-        run: pnpm test:restore-apply
-
-      - name: Run Restore Chunk Suite
-        run: pnpm test:restore-chunk
-
-      - name: Run Restore Chunk Workerd Suite
-        run: pnpm exec tsx src/tests/restore-chunk-tests.ts --d1
-
-      - name: Run Menu Atomic Suite
-        run: pnpm test:menu-atomic
-
-      - name: Run Catalog Route Suite
-        run: pnpm test:catalog-routes
-
-      - name: Run Catalog Route and Ingredient FK Suite on D1
-        run: pnpm test:catalog-routes --d1
-
-      - name: Run External Branch Seed Validation Suite
-        run: pnpm test:seed-external-branches
-
-      - name: Run Tenant Scope Suite
-        run: pnpm test:tenant-scope
-
-      - name: Run Data Health Suite
-        run: pnpm test:data-health
-
-      - name: Run Realtime Suite
-        run: pnpm test:realtime
-
-      - name: Run Post-Commit Suite
-        run: pnpm test:post-commit
-
-      - name: Run Post-Commit Workerd Suite
-        run: pnpm exec tsx src/tests/post-commit-tests.ts --d1
-
-      - name: Run Retention Suite
-        run: pnpm test:retention
-
-      - name: Run Retention Workerd Suite
-        run: pnpm exec tsx src/tests/retention-tests.ts --d1
-
-      - name: Run Scheduled Worker Contracts
-        run: pnpm test:scheduled-worker
-
-      - name: Run Platform Emulation Single-Flight Contracts
-        run: pnpm test:platform-emulation
-
-      - name: Run Stock Policy Suites
+      - name: Run Stock Policy, Reconciliation, and Replay Tests
         run: |
           pnpm test:stock-policy
           pnpm test:stock-health
           pnpm test:stock-reconciliation
           pnpm test:stock-offline-review
           pnpm test:stock-write-guards
+          pnpm test:stock-replay-contract
+          pnpm test:stock-replay-contract --d1
 
-      - name: Run Stock Replay Trust Contracts
-        run: pnpm test:stock-replay-contract
-
-      - name: Run Stock Replay Trust Contracts on D1
-        run: pnpm test:stock-replay-contract --d1
-
-      - name: Run Page Lock Suite
-        run: pnpm test:page-lock
-
-      - name: Run Page Lock Workerd Suite
-        run: pnpm test:page-lock --d1
-
-      - name: Run Session Renew Suite
-        run: pnpm test:session-renew
-
-      - name: Run Markdown Render Suite
-        run: pnpm test:markdown
-
-      - name: Run Request Body Suite
-        run: pnpm test:request-body
-
-      - name: Run Ops Alert Suite
-        run: pnpm test:ops-alert
+      - name: Run Page Lock, Session, Request, and Alert Tests
+        run: |
+          pnpm test:page-lock
+          pnpm test:page-lock --d1
+          pnpm test:session-renew
+          pnpm test:markdown
+          pnpm test:request-body
+          pnpm test:ops-alert
 
       - name: Run Auth, PIN, and Signing Key Suites
         run: |
@@ -278,141 +205,77 @@ jobs:
           pnpm test:mutation-frequency
           pnpm test:text-format
 
-      - name: Run Antrean Suite
-        run: pnpm test:antrean
+      - name: Run Order Queue, Web Order, and Notification Tests
+        run: |
+          pnpm test:antrean
+          pnpm test:web-orders
+          pnpm test:web-stock
+          pnpm test:antrean-notifications
+          pnpm test:antrean-notifications --d1
 
-      - name: Run Web Orders Suite
-        run: pnpm test:web-orders
+      - name: Run Migration and Legacy D1 Import Tests
+        run: |
+          pnpm test:migration-matrix
+          pnpm test:legacy-migration-preflight
+          pnpm test:legacy-migration-audit
+          pnpm test:legacy-migration-snapshot
+          pnpm test:legacy-d1-import
 
-      - name: Run Antrean Notification Suite
-        run: pnpm test:antrean-notifications
+      - name: Run Accessibility, Frontend, Policy, and Documentation Tests
+        run: |
+          pnpm test:a11y
+          pnpm test:swipe-dismiss
+          pnpm test:maintainability
+          pnpm test:frontend-consistency
+          pnpm test:coverage-policy
+          pnpm test:error-codes
+          pnpm test:docs-drift
+          pnpm test:csp
 
-      - name: Run Antrean Notification Workerd Suite
-        run: pnpm test:antrean-notifications --d1
+      - name: Run Ledger Validation, Concurrency, and Purchase Tests
+        run: |
+          pnpm test:ledger-validation
+          pnpm test:ledger-validation --d1
+          pnpm test:ledger-cas
+          pnpm test:ledger-cas --d1
+          pnpm test:purchase-command
+          pnpm test:purchase-command --d1
 
-      - name: Run Migration Matrix Suite
-        run: pnpm test:migration-matrix
+      - name: Run Store Session, Kiosk, and Shift Tests
+        run: |
+          pnpm test:sesi-toko
+          pnpm test:kiosk-recipe
+          pnpm test:kiosk-review
+          pnpm test:shift-workerd
+          pnpm exec tsx src/tests/sesi-toko-tests.ts --d1
 
-      - name: Run Legacy Migration Preflight Suite
-        run: pnpm test:legacy-migration-preflight
+      - name: Run Branch, Credential, Telemetry, and Role Tests
+        run: |
+          pnpm test:branch-ingress
+          pnpm test:credential-username
+          pnpm exec tsx src/tests/credential-username-tests.ts --d1
+          pnpm test:telemetry-scope
+          pnpm exec tsx src/tests/telemetry-scope-tests.ts --d1
+          pnpm test:diagnostic-scope
+          pnpm test:role-contract
 
-      - name: Run Legacy Migration Audit Suite
-        run: pnpm test:legacy-migration-audit
+      - name: Run Timezone, Branch Label, AI Report, Ledger Category, and HPP Tests
+        run: |
+          pnpm test:catat-timezone
+          pnpm test:branch-label
+          pnpm test:ai-report
+          pnpm test:ledger-category
+          pnpm test:ai-recommendation-schema
+          pnpm test:hpp-parse-usecase
 
-      - name: Run Legacy Migration Snapshot Suite
-        run: pnpm test:legacy-migration-snapshot
-
-      - name: Run Legacy D1 Import Suite
-        run: pnpm test:legacy-d1-import
-
-      - name: Run A11y Suite
-        run: pnpm test:a11y
-
-      - name: Run Swipe Dismiss Suite
-        run: pnpm test:swipe-dismiss
-
-      - name: Run Maintainability Guard Suite
-        run: pnpm test:maintainability
-
-      - name: Run Frontend Consistency Guard Suite
-        run: pnpm test:frontend-consistency
-
-      - name: Run Coverage Policy Contracts
-        run: pnpm test:coverage-policy
-
-      - name: Run Error Code Contract Suite
-        run: pnpm test:error-codes
-
-      - name: Run Docs Drift Suite
-        run: pnpm test:docs-drift
-
-      - name: Run CSP Policy Suite
-        run: pnpm test:csp
-
-      - name: Run Ledger Validation Suite
-        run: pnpm test:ledger-validation
-
-      - name: Run Ledger Validation Workerd Suite
-        run: pnpm test:ledger-validation --d1
-
-      - name: Run Manual Ledger Revision CAS Suite
-        run: pnpm test:ledger-cas
-
-      - name: Run Manual Ledger Revision CAS on D1
-        run: pnpm test:ledger-cas --d1
-
-      - name: Run Purchase Command Suite
-        run: pnpm test:purchase-command
-
-      - name: Run Purchase Command Workerd Suite
-        run: pnpm test:purchase-command --d1
-
-      - name: Run Sesi Toko Suite
-        run: pnpm test:sesi-toko
-      - name: Run Kiosk Recipe Command Suite
-        run: pnpm test:kiosk-recipe
-      - name: Concurrent shift without D1 (local workerd)
-        run: pnpm test:shift-workerd
-
-      - name: Run Sesi Toko Workerd Suite
-        run: pnpm exec tsx src/tests/sesi-toko-tests.ts --d1
-
-      - name: Run Branch Ingress Security Suite
-        run: pnpm test:branch-ingress
-
-      - name: Run Credential Username Suite
-        run: pnpm test:credential-username
-
-      - name: Run Credential Username Workerd Suite
-        run: pnpm exec tsx src/tests/credential-username-tests.ts --d1
-
-      - name: Run Telemetry Scope Suite
-        run: pnpm test:telemetry-scope
-
-      - name: Run Telemetry Scope Workerd Suite
-        run: pnpm exec tsx src/tests/telemetry-scope-tests.ts --d1
-
-      - name: Run Diagnostic Scope Suite
-        run: pnpm test:diagnostic-scope
-
-      - name: Run Role Contract Suite
-        run: pnpm test:role-contract
-
-      - name: Run Catat Timezone Suite
-        run: pnpm test:catat-timezone
-
-      - name: Run Branch Label Suite
-        run: pnpm test:branch-label
-
-      - name: Run AI Report Suite
-        run: pnpm test:ai-report
-
-      - name: Run Ledger Category Suite
-        run: pnpm test:ledger-category
-
-      - name: Run AI Recommendation Schema Suite
-        run: pnpm test:ai-recommendation-schema
-
-      - name: Run HPP Parse Usecase Suite
-        run: pnpm test:hpp-parse-usecase
-
-      - name: Run Archive Version Suite
-        run: pnpm test:archive-version
-
-      - name: Run Archive Chunk Suite
-        run: pnpm test:archive-chunk
-
-      - name: Run Archive Download Suite
-        run: pnpm test:archive-download
-
-      - name: Run Archive Bounded Read Workerd Suite
-        run: pnpm exec tsx src/tests/archive-chunk-tests.ts --d1
-
-      - name: Run Archive Finalization Workerd Suite
-        run: pnpm exec tsx src/tests/archive-guard-tests.ts --d1
-
-      - name: Run Archive Download Workerd Suite
-        run: pnpm exec tsx src/tests/archive-download-tests.ts --d1
+      - name: Run Archive Version, Chunk, Guard, and Download Tests
+        run: |
+          pnpm test:archive-version
+          pnpm test:archive-chunk
+          pnpm test:archive-download
+          pnpm exec tsx src/tests/archive-chunk-tests.ts --d1
+          pnpm exec tsx src/tests/archive-guard-tests.ts --d1
+          pnpm exec tsx src/tests/archive-download-tests.ts --d1
 
       - name: Upload Unit Logs
         if: failure()

@@ -20,111 +20,40 @@ import { requestKioskWebOrder } from '../kiosk/kioskWebOrder';
 import {
 	fetchWebOrderQueue,
 	listWebOrders,
-	readWebOrdersConfig,
 	setWebOrderState,
 	WEB_ORDER_ID,
 	type WebOrderQueue
 } from './client';
-import {
-	buildCheckoutItems,
-	customerLabel,
-	outletForBranch,
-	webKey,
-	webKeys,
-	webOrderIdFromKey
-} from './mapping';
+import { buildCheckoutItems, customerLabel, webKey, webKeys, webOrderIdFromKey } from './mapping';
 import { loadPublicMenu } from './publicMenu';
 import { findCommittedKeys, findCommittedSales, loadProductIdsByName } from './repository';
 import {
 	WebOrderError,
-	type FetchLike,
 	type GroupReview,
 	type WebOrder,
 	type WebOrderState,
-	type WebSaleReceipt,
-	type WebOrdersConfig
+	type WebSaleReceipt
 } from './types';
-
-export interface WebOrderDeps {
-	fetchImpl?: FetchLike;
-}
+import {
+	type WebOrderDeps,
+	type Env,
+	setup,
+	requireSetup,
+	scheduleBestEffort,
+	pushStates,
+	statesFromHeader
+} from './webOrderSync';
+export { type WebOrderDeps, scheduleBestEffort } from './webOrderSync';
 
 export interface WebOrderList {
 	contacts?: Record<string, string>;
+	/** Penjualan cabang yang sudah dikonfirmasi oleh situs pemesanan. */
+	syncedOrderIds?: string[];
 	/** False bila situs pesan belum disambungkan atau cabang ini tidak menerima pesanan web. */
 	enabled: boolean;
 	/** True bila situs pesan tidak bisa dihubungi saat ini; daftar kosong bukan berarti tidak ada pesanan. */
 	unavailable: boolean;
 	orders: WebOrder[];
-}
-
-type Env = Record<string, unknown> | undefined;
-
-function setup(
-	platform: App.Platform | undefined,
-	branch: BranchContext
-): { config: WebOrdersConfig; outletId: string } | null {
-	const config = readWebOrdersConfig(platform?.env as Env);
-	const outletId = outletForBranch(branch);
-	return config && outletId ? { config, outletId } : null;
-}
-
-function requireSetup(platform: App.Platform | undefined, branch: BranchContext) {
-	const ready = setup(platform, branch);
-	if (!ready) throw new WebOrderError(503, 'Pesanan web belum tersambung untuk cabang ini');
-	return ready;
-}
-
-/** Kerja tambahan yang tidak boleh menggagalkan respons utama (sinkron status ke situs pesan). */
-export function scheduleBestEffort(
-	platform: App.Platform | undefined,
-	label: string,
-	task: () => Promise<void>
-): Promise<void> {
-	const run = task().catch((error: unknown) => {
-		console.warn(`[web-orders] ${label} gagal (best-effort)`, error);
-	});
-	platform?.context?.waitUntil(run);
-	return run;
-}
-
-async function pushStates(
-	config: WebOrdersConfig,
-	outletId: string,
-	id: string,
-	states: WebOrderState[],
-	fetchImpl: FetchLike | undefined,
-	nomorHarian?: number | null,
-	sale?: WebSaleReceipt
-): Promise<void> {
-	for (const to of states) {
-		// Web acknowledges already-applied progress with 200. A conflict can instead mean a refund.
-		const state = await setWebOrderState(
-			config,
-			outletId,
-			id,
-			to,
-			fetchImpl,
-			to === 'CONFIRMED' ? nomorHarian : undefined,
-			to === 'CONFIRMED' ? sale : undefined
-		);
-		if (state === 'illegal')
-			throw new WebOrderError(409, 'Status pesanan berbeda. Periksa pembayaran di situs pesanan.');
-		if (state === 'not_found')
-			throw new WebOrderError(404, 'Pesanan tidak ditemukan di situs pesan');
-		if (state === 'closed')
-			throw new WebOrderError(410, 'Pesanan web sudah kedaluwarsa atau dibatalkan');
-	}
-}
-
-/** Status situs pesan yang seharusnya bagi pesanan yang sudah menjadi penjualan POS. */
-function statesFromHeader(header: {
-	preparation_state: string | null;
-	preparation_started_at: string | null;
-}): WebOrderState[] {
-	if (header.preparation_state === 'done') return ['CONFIRMED', 'PREPARING', 'READY'];
-	if (header.preparation_started_at) return ['CONFIRMED', 'PREPARING'];
-	return ['CONFIRMED'];
 }
 
 export async function listWebOrdersForBranch(
@@ -152,12 +81,14 @@ export async function listWebOrdersForBranch(
 			...reconcile.keys()
 		].flatMap(webKeys)
 	);
+	const syncedOrderIds: string[] = [];
 	// The web retains unfinished progress until the POS projection catches up. Subsequent
 	// polls retry missing transitions only, including a failed READY after the cashier accepted.
 	for (const [id, current] of reconcile) {
 		const [legacy, kiosk] = webKeys(id);
 		const header = committed.get(kiosk) ?? committed.get(legacy);
 		if (!header) continue;
+		if (current === 'CONFIRMED' || current === 'PREPARING') syncedOrderIds.push(id);
 		const states = statesFromHeader(header);
 		const index = current === 'EXPIRED' ? -1 : states.indexOf(current);
 		if (index === states.length - 1 || (index === -1 && current !== 'EXPIRED')) continue;
@@ -240,6 +171,7 @@ export async function listWebOrdersForBranch(
 		enabled: true,
 		unavailable: false,
 		orders: waiting,
+		...(syncedOrderIds.length ? { syncedOrderIds } : {}),
 		...(Object.keys(queue.contacts).length ? { contacts: queue.contacts } : {})
 	};
 }
@@ -451,12 +383,18 @@ export async function rejectWebOrder(
 			'Pesanan sudah dibayar. Pengembalian dana harus diproses terpisah.'
 		);
 	}
-	if (await hasKioskFence(db, branch)) {
+	const coordinated = await hasKioskFence(db, branch);
+	if (coordinated) {
 		const reserved = await requestKioskWebOrder(platform, branch, { action: 'reject', orderId });
 		if (reserved.status !== 'rejected')
 			throw new WebOrderError(409, 'Pesanan ini sudah diterima dan masuk penjualan');
 	}
 	const result = await setWebOrderState(config, outletId, orderId, 'CANCELLED', deps.fetchImpl);
+	if (coordinated && result === 'ok') {
+		await requestKioskWebOrder(platform, branch, { action: 'cancelled', orderId }).catch(() =>
+			console.warn('[web-orders] Reservasi akan dilepas saat kedaluwarsa')
+		);
+	}
 	if (result === 'not_found') throw new WebOrderError(404, 'Pesanan web tidak ditemukan');
 	if (result === 'illegal' || result === 'closed') {
 		throw new WebOrderError(409, 'Pesanan sudah diproses atau kedaluwarsa, tidak bisa ditolak');

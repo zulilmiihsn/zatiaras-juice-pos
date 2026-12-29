@@ -10,6 +10,7 @@ export interface PublicApiRouteSpec {
 	readonly reason: string;
 }
 
+export const WEB_STOCK_PATH = '/api/public/web-orders/stock';
 export const WEB_ORDER_NOTIFY_PATH = '/api/public/web-orders/notify';
 
 /**
@@ -41,6 +42,11 @@ export const PUBLIC_API_ROUTES: readonly PublicApiRouteSpec[] = Object.freeze([
 		pathname: '/api/public/menu',
 		methods: Object.freeze(['GET']),
 		reason: 'Menu baca-saja pesanan web dengan autentikasi Bearer WEB_ORDERS_TOKEN di handler'
+	},
+	{
+		pathname: WEB_STOCK_PATH,
+		methods: Object.freeze(['POST']),
+		reason: 'Pemeriksaan stok antarserver dengan Bearer WEB_ORDERS_TOKEN tanpa sesi browser'
 	},
 	{
 		pathname: WEB_ORDER_NOTIFY_PATH,

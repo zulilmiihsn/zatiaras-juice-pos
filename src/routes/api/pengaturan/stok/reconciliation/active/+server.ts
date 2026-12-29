@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import { requireAuthSession, requireSessionBranch } from '$lib/server/apiAuth';
 import { apiKitError } from '$lib/server/resourceRouteHelpers';
 import { mapReconciliationError } from '$lib/server/stock/stockReconciliationApi';
-import { loadBranchActiveReconciliation } from '$lib/server/stock/stockReconciliation';
+import { loadBranchActiveReconciliation } from '$lib/server/stock/stockReconciliationBranch';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ url, platform, locals }) => {

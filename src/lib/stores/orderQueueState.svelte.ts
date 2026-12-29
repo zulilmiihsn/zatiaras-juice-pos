@@ -1,29 +1,10 @@
 import { browser } from '$app/environment';
 import { realtimeManager } from '$lib/realtime/realtimeManager';
-import { fetchOrderQueue } from '$lib/services/orderQueueService';
-import {
-	productionOverlay,
-	rememberProduction,
-	deviceProductionPage,
-	webProductionPage,
-	forgetProduction
-} from '$lib/services/productionClient';
-import { hasManagedCashierSession } from '$lib/auth/offlineSession';
-import { KioskSessionExpired, type KioskPosSession } from '$lib/services/kioskPosSession';
-import { syncOrderStatusIntents, syncProductionIntents } from '$lib/services/orderQueueSync';
-import { syncPendingTransactions } from '$lib/services/offlineSync';
-import { getPendingTransactions } from '$lib/utils/offline';
-import {
-	clearOtherQueueSnapshots,
-	filterQueueOrders,
-	loadQueueSnapshot,
-	loadStatusIntents,
-	mergeQueueWithLocal,
-	saveQueueSnapshot,
-	saveStatusIntent,
-	STATUS_STORAGE_MESSAGE,
-	type UiOrder
-} from '$lib/utils/orderQueueLocal';
+import { forgetProduction } from '$lib/services/productionClient';
+import { type KioskPosSession } from '$lib/services/kioskPosSession';
+import { clearOtherQueueSnapshots } from '$lib/utils/orderQueueSnapshot';
+import { filterQueueOrders, type UiOrder } from '$lib/utils/orderQueueCards';
+import { STATUS_STORAGE_MESSAGE } from '$lib/utils/orderQueueLocal';
 import type {
 	OrderQueueCounts,
 	OrderQueueItem,
@@ -36,13 +17,10 @@ import {
 	currentBranch as currentWebBranch,
 	currentUserId as currentWebUserId,
 	FAILED_STATUS_MESSAGE,
-	includeLegacyIntentCards,
-	mergePages,
-	OFFLINE_STATUS_MESSAGE,
-	scopeKey,
-	SESSION_STATUS_MESSAGE,
-	sortPending
+	SESSION_STATUS_MESSAGE
 } from '$lib/stores/orderQueueStoreHelpers';
+import { createOrderQueueView, type OrderQueueStateContext } from './orderQueueView';
+import { createOrderQueueStatusActions } from './orderQueueStatusActions';
 
 export { orderQueueBadge, type CountSource };
 
@@ -60,7 +38,6 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 	let kioskOnly = $state(false);
 	let kioskSession: ReturnType<typeof watchKioskQueueSession> | undefined;
 	let serverCounts: OrderQueueCounts | null = null;
-	let productionGen = 0;
 	let tabCounts = $state<OrderQueueCounts | null>(null);
 	let tabCountsCached = $state(false);
 	let hasMore = $state(false);
@@ -73,8 +50,6 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 	let loadGen = 0;
 	let loadedScope = '';
 	let serverViewReady = false;
-	let statusRetryRequested = false;
-	let statusRetryInFlight: Promise<void> | null = null;
 	const loadedDtos = new Map<PreparationState, OrderQueueItem[]>();
 
 	const currentBranch = () =>
@@ -104,254 +79,136 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 		);
 	}
 
-	function loadedServerItems(): OrderQueueItem[] {
-		return loadedDtos.get(activeTab) ?? [];
-	}
-
-	async function rebuildVisible(): Promise<void> {
-		const branch = currentBranch();
-		const userId = currentUserId();
-		if (!branch || !userId) {
-			items = [];
-			return;
-		}
-		if (kioskOnly || (browser && !navigator.onLine)) {
-			await loadFromLocal(activeTab, loadGen, branch, userId);
-			return;
-		}
-		const [intents, pendingTransactions] = await Promise.all([
-			loadStatusIntents(branch),
-			getPendingTransactions()
-		]);
-		const overlay = await productionOverlay({ branch, userId }, intents);
-		const projection = await includeLegacyIntentCards(
-			loadedServerItems(),
-			overlay.intents,
-			branch,
-			userId
-		);
-		const merged = mergeQueueWithLocal(
-			projection,
-			pendingTransactions as Array<Record<string, unknown>>,
-			overlay.intents,
-			branch,
-			userId,
-			overlay.cards
-		);
-		if (currentBranch() === branch && currentUserId() === userId) {
-			items = merged.filter((card) => card.preparation_state === activeTab);
-			updateCounts(overlay, userId);
-			pendingStatusCount = overlay.intents.filter((i) => i.userId === userId).length;
-		}
-	}
-
-	function updateCounts(overlay: Awaited<ReturnType<typeof productionOverlay>>, userId: string) {
-		tabCounts = serverCounts ? { ...serverCounts } : null;
-		tabCountsCached = overlay.cards.length > 0 || productionBefore !== null;
-		if (!tabCounts) return;
-		const seen = new Map([...loadedDtos.values()].flat().map((row) => [row.idempotency_key, row]));
-		const desired = new Map(
-			overlay.intents.filter((i) => i.userId === userId).map((i) => [i.idempotency_key, i.target])
-		);
-		for (const card of overlay.cards) {
-			const official = seen.get(card.idempotency_key);
-			const state = desired.get(card.idempotency_key) ?? card.preparation_state;
-			if (!official) tabCounts[state]++;
-			else if (
-				official.preparation_revision === 0 &&
-				official.preparation_state === 'processing' &&
-				state === 'done' &&
-				tabCounts.processing > 0
-			) {
-				tabCounts.processing--;
-				tabCounts.done++;
-			}
-		}
-	}
-
-	async function loadFromServer(
-		tab: PreparationState,
-		cursor: string | null,
-		append: boolean,
-		gen: number,
-		branch: string,
-		userId: string
-	): Promise<void> {
-		const page = await fetchOrderQueue(tab, { cursor, limit: 50 });
-		if (!viewIsCurrent(gen, tab, branch, userId)) return;
-		if (page.production) {
-			rememberProduction({ branch, userId }, page.production);
-			productionBefore = page.production.before;
-			productionWarning = '';
-		} else if (page.production === null)
-			productionWarning = 'Pesanan koordinator belum dapat diperiksa.';
-		const previous = append ? (loadedDtos.get(tab) ?? []) : [];
-		const loaded = append ? mergePages(previous, page.items) : page.items;
-		const pendings = (await getPendingTransactions()) as Array<Record<string, unknown>>;
-		const intents = await loadStatusIntents(branch);
-		if (!viewIsCurrent(gen, tab, branch, userId)) return;
-		if (tab !== 'done') {
-			const otherTab = tab === 'pending' ? 'processing' : 'pending';
-			const otherItems = (loadedDtos.get(otherTab) ?? []).filter(
-				(item) => item.preparation_state === otherTab
-			);
-			const snapshotItems = sortPending(
-				mergePages(
-					otherItems,
-					loaded.filter((item) => item.preparation_state === tab)
-				)
-			);
-			// Keep the authoritative online response visible if this offline-only cache write fails.
-			await saveQueueSnapshot(branch, userId, snapshotItems, page.pending_count, {
-				isCurrent: () => viewIsCurrent(gen, tab, branch, userId)
-			}).catch(() => {});
-			if (!viewIsCurrent(gen, tab, branch, userId)) return;
-		}
-		const overlay = await productionOverlay({ branch, userId }, intents);
-		const projection = await includeLegacyIntentCards(loaded, overlay.intents, branch, userId);
-		if (!viewIsCurrent(gen, tab, branch, userId)) return;
-		const merged = mergeQueueWithLocal(
-			projection,
-			pendings,
-			overlay.intents,
-			branch,
-			userId,
-			overlay.cards
-		).filter((card) => card.preparation_state === tab);
-		if (!viewIsCurrent(gen, tab, branch, userId)) return;
-		loadedDtos.set(tab, loaded);
-		serverCounts = page.counts ?? null;
-		updateCounts(overlay, userId);
-		serverViewReady = true;
-		items = merged;
-		pendingStatusCount = overlay.intents.filter((i) => i.userId === userId).length;
-		hasMore = page.hasMore;
-		nextCursor = page.nextCursor;
-		void orderQueueBadge.fromPage(page.pending_count, page.production);
-	}
-
-	async function loadFromLocal(
-		tab: PreparationState,
-		gen: number,
-		branch: string,
-		userId: string
-	): Promise<void> {
-		const snapshot = kioskOnly ? null : await loadQueueSnapshot(branch, userId);
-		const pendingTransactions = kioskOnly ? [] : await getPendingTransactions();
-		const intents = await loadStatusIntents(branch);
-		const overlay = await productionOverlay(
-			{ branch, userId },
-			kioskOnly ? intents.filter((intent) => intent.card?.production) : intents
-		);
-		if (!viewIsCurrent(gen, tab, branch, userId)) return;
-		const merged = mergeQueueWithLocal(
-			snapshot?.items ?? [],
-			pendingTransactions as Array<Record<string, unknown>>,
-			overlay.intents,
-			branch,
-			userId,
-			overlay.cards
-		);
-		tabCounts = null;
-		tabCountsCached = true;
-		if (snapshot || merged.length > 0) {
-			tabCounts = { pending: 0, processing: 0, done: 0 };
-			for (const card of merged) tabCounts[card.preparation_state]++;
-		}
-		items = merged.filter((card) => card.preparation_state === tab);
-		serverViewReady = false;
-		pendingStatusCount = overlay.intents.filter((i) => i.userId === userId).length;
-		hasMore = false;
-		nextCursor = null;
-		if (!kioskOnly) void orderQueueBadge.refresh();
-	}
-
-	async function load(tab: PreparationState = activeTab, append = false): Promise<void> {
-		if (kioskOnly && !started) return;
-		const gen = ++loadGen;
-		loading = true;
-		loadError = '';
-		const branch = currentBranch();
-		const userId = currentUserId();
-		if (!branch || !userId) {
-			items = [];
-			serverViewReady = false;
-			tabCounts = null;
-			pendingStatusCount = 0;
-			loadError = SESSION_STATUS_MESSAGE;
-			loading = false;
-			return;
-		}
-		const key = scopeKey(branch, userId);
-		if (loadedScope && loadedScope !== key) {
-			productionBefore = null;
-			productionWarning = '';
-			serverCounts = null;
-			tabCounts = null;
-			loadedDtos.clear();
-			serverViewReady = false;
-			items = [];
-			nextCursor = null;
-			hasMore = false;
-		}
-		loadedScope = key;
-		const previousPagination = { hasMore, nextCursor };
-		try {
-			if (kioskOnly) {
-				if (navigator.onLine) {
-					const page = await deviceProductionPage({ branch, userId }).catch((error: unknown) => {
-						if (error instanceof KioskSessionExpired) throw error;
-						return null;
-					});
-					if (!viewIsCurrent(gen, tab, branch, userId)) return;
-					if (page) {
-						rememberProduction({ branch, userId }, page);
-						productionBefore = page.before;
-						productionWarning = '';
-					} else productionWarning = 'Pesanan koordinator belum dapat diperiksa.';
-				}
-				await loadFromLocal(tab, gen, branch, userId);
-			} else if (!browser || navigator.onLine) {
-				await loadFromServer(tab, append ? nextCursor : null, append, gen, branch, userId);
-			} else {
-				await loadFromLocal(tab, gen, branch, userId);
-			}
-		} catch (err) {
-			if (gen !== loadGen) return;
-			if (kioskOnly && err instanceof KioskSessionExpired) {
-				kioskSession?.invalidate();
-				return;
-			}
-			loadError = err instanceof Error ? err.message : 'Gagal memuat Antrean';
-			if (kioskOnly) {
-				statusSyncMessage = STATUS_STORAGE_MESSAGE;
-				pendingStatusCount = -1;
-			} else if (browser) {
-				if (navigator.onLine && (hasManagedCashierSession() || productionBefore !== null)) {
-					const pending = await productionPage(branch, userId).catch(() => null);
-					if (!viewIsCurrent(gen, tab, branch, userId)) return;
-					if (pending) {
-						rememberProduction({ branch, userId }, pending);
-						productionBefore = pending.before;
-						productionWarning = 'Daftar pusat belum tersedia. Periksa status sinkronisasi.';
-					}
-				}
-				try {
-					await loadFromLocal(tab, gen, branch, userId);
-					if (viewIsCurrent(gen, tab, branch, userId)) {
-						hasMore = previousPagination.hasMore;
-						nextCursor = previousPagination.nextCursor;
-					}
-				} catch (localError) {
-					loadError = localError instanceof Error ? localError.message : STATUS_STORAGE_MESSAGE;
-					statusSyncMessage = STATUS_STORAGE_MESSAGE;
-					pendingStatusCount = -1;
-				}
-			}
-		} finally {
-			if (gen === loadGen) loading = false;
-		}
-	}
+	const context: OrderQueueStateContext = {
+		get items() {
+			return items;
+		},
+		set items(value) {
+			items = value;
+		},
+		get loading() {
+			return loading;
+		},
+		set loading(value) {
+			loading = value;
+		},
+		get loadError() {
+			return loadError;
+		},
+		set loadError(value) {
+			loadError = value;
+		},
+		get statusSyncMessage() {
+			return statusSyncMessage;
+		},
+		set statusSyncMessage(value) {
+			statusSyncMessage = value;
+		},
+		get productionBefore() {
+			return productionBefore;
+		},
+		set productionBefore(value) {
+			productionBefore = value;
+		},
+		get productionWarning() {
+			return productionWarning;
+		},
+		set productionWarning(value) {
+			productionWarning = value;
+		},
+		get statusSyncing() {
+			return statusSyncing;
+		},
+		set statusSyncing(value) {
+			statusSyncing = value;
+		},
+		get pendingStatusCount() {
+			return pendingStatusCount;
+		},
+		set pendingStatusCount(value) {
+			pendingStatusCount = value;
+		},
+		get activeTab() {
+			return activeTab;
+		},
+		set activeTab(value) {
+			activeTab = value;
+		},
+		get tabCounts() {
+			return tabCounts;
+		},
+		set tabCounts(value) {
+			tabCounts = value;
+		},
+		get tabCountsCached() {
+			return tabCountsCached;
+		},
+		set tabCountsCached(value) {
+			tabCountsCached = value;
+		},
+		get hasMore() {
+			return hasMore;
+		},
+		set hasMore(value) {
+			hasMore = value;
+		},
+		get nextCursor() {
+			return nextCursor;
+		},
+		set nextCursor(value) {
+			nextCursor = value;
+		},
+		get syncing() {
+			return syncing;
+		},
+		set syncing(value) {
+			syncing = value;
+		},
+		get serverCounts() {
+			return serverCounts;
+		},
+		set serverCounts(value) {
+			serverCounts = value;
+		},
+		get serverViewReady() {
+			return serverViewReady;
+		},
+		set serverViewReady(value) {
+			serverViewReady = value;
+		},
+		get loadedScope() {
+			return loadedScope;
+		},
+		set loadedScope(value) {
+			loadedScope = value;
+		},
+		get loadGen() {
+			return loadGen;
+		},
+		set loadGen(value) {
+			loadGen = value;
+		},
+		get started() {
+			return started;
+		},
+		get kioskOnly() {
+			return kioskOnly;
+		},
+		get kioskSession() {
+			return kioskSession;
+		},
+		loadedDtos,
+		currentBranch,
+		currentUserId,
+		viewIsCurrent,
+		handleReload
+	};
+	const { load, rebuildVisible, refreshProduction, loadEarlierProduction } =
+		createOrderQueueView(context);
+	const { retryStatusSync, setStatus } = createOrderQueueStatusActions(context, {
+		load,
+		rebuildVisible
+	});
 
 	async function setTab(tab: PreparationState): Promise<void> {
 		if (activeTab === tab) {
@@ -364,155 +221,6 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 		nextCursor = null;
 		hasMore = false;
 		await load(tab);
-	}
-
-	async function runStatusRetry(): Promise<void> {
-		statusSyncing = true;
-		statusSyncMessage = '';
-		try {
-			const branch = currentBranch();
-			const userId = currentUserId();
-			if (!branch || !navigator.onLine) {
-				statusSyncMessage = branch ? OFFLINE_STATUS_MESSAGE : SESSION_STATUS_MESSAGE;
-				return;
-			}
-			if (!kioskOnly) await syncPendingTransactions({ activeBranch: branch });
-			if (currentBranch() !== branch || currentUserId() !== userId) {
-				statusSyncMessage = SESSION_STATUS_MESSAGE;
-				return;
-			}
-			if (userId)
-				await syncProductionIntents(
-					{ branch, userId },
-					() => currentBranch() === branch && currentUserId() === userId
-				);
-			if (currentBranch() !== branch || currentUserId() !== userId) return;
-			const result = kioskOnly ? null : await syncOrderStatusIntents(branch);
-			const intents = (await loadStatusIntents(branch)).filter(
-				(i) => i.userId === userId && (!kioskOnly || i.card?.production)
-			);
-			if (currentBranch() !== branch || currentUserId() !== userId) return;
-			pendingStatusCount = intents.length;
-			if (!statusSyncMessage) {
-				if (result?.conflicts) statusSyncMessage = CONFLICT_STATUS_MESSAGE;
-				else if (result?.failed || intents.length > 0) statusSyncMessage = FAILED_STATUS_MESSAGE;
-			}
-			// Skip empty recovery only after this scope has a server view; cold/cache recovery still loads.
-			if (
-				!serverViewReady ||
-				loadedScope !== scopeKey(branch, currentUserId() ?? '') ||
-				loadError !== '' ||
-				result?.synced ||
-				result?.conflicts ||
-				result?.failed ||
-				intents.length > 0
-			) {
-				await load(activeTab);
-			}
-			if (!kioskOnly) await orderQueueBadge.refresh();
-		} catch (error) {
-			statusSyncMessage =
-				error instanceof Error && error.message === SESSION_STATUS_MESSAGE
-					? SESSION_STATUS_MESSAGE
-					: STATUS_STORAGE_MESSAGE;
-			pendingStatusCount = -1;
-			if (!kioskOnly) await orderQueueBadge.refresh();
-		} finally {
-			statusSyncing = false;
-		}
-	}
-
-	function retryStatusSync(): Promise<void> {
-		if (!browser) return Promise.resolve();
-		statusRetryRequested = true;
-		if (statusRetryInFlight) return statusRetryInFlight;
-		statusRetryInFlight = Promise.resolve()
-			.then(async () => {
-				while (statusRetryRequested) {
-					statusRetryRequested = false;
-					await runStatusRetry();
-				}
-			})
-			.finally(() => {
-				statusRetryInFlight = null;
-			});
-		return statusRetryInFlight;
-	}
-
-	async function setStatus(card: UiOrder, target: PreparationState): Promise<void> {
-		if (syncing[card.idempotency_key]) return;
-		const branch = currentBranch();
-		const userId = currentUserId();
-		if (!branch || !userId) {
-			statusSyncMessage = SESSION_STATUS_MESSAGE;
-			return;
-		}
-		if (kioskOnly && (!card.production || target !== 'done')) return;
-		syncing = { ...syncing, [card.idempotency_key]: true };
-		try {
-			await saveStatusIntent({
-				branch,
-				idempotency_key: card.idempotency_key,
-				target,
-				expected_revision: card.preparation_revision,
-				userId,
-				card: {
-					...card,
-					items: card.items.map((item) => ({
-						...item,
-						tambahan: item.tambahan.map((extra) => ({ ...extra }))
-					}))
-				}
-			});
-			await rebuildVisible();
-			if (!kioskOnly) await orderQueueBadge.refresh();
-			if (!navigator.onLine) {
-				statusSyncMessage = OFFLINE_STATUS_MESSAGE;
-				return;
-			}
-			await retryStatusSync();
-		} catch (error) {
-			statusSyncMessage = error instanceof Error ? error.message : STATUS_STORAGE_MESSAGE;
-			if (
-				statusSyncMessage !==
-				'Terlalu banyak perubahan status belum tersinkron. Sinkronkan dulu lalu coba lagi.'
-			) {
-				statusSyncMessage = STATUS_STORAGE_MESSAGE;
-			}
-		} finally {
-			const next = { ...syncing };
-			delete next[card.idempotency_key];
-			syncing = next;
-		}
-	}
-
-	function productionPage(branch: string, userId: string, before?: number | null) {
-		return hasManagedCashierSession()
-			? deviceProductionPage({ branch, userId }, before)
-			: webProductionPage(branch, before);
-	}
-
-	// A coordinator signal changes the pending journal only. Avoid rereading D1 on each signal.
-	async function refreshProduction() {
-		const branch = currentBranch(),
-			userId = currentUserId(),
-			tab = activeTab,
-			gen = loadGen;
-		if (!branch || !userId || !navigator.onLine || !started) return;
-		if (loading || !serverViewReady) return handleReload();
-		const mine = ++productionGen;
-		try {
-			const page = await productionPage(branch, userId);
-			if (mine !== productionGen || !viewIsCurrent(gen, tab, branch, userId)) return;
-			rememberProduction({ branch, userId }, page);
-			productionBefore = page.before;
-			productionWarning = '';
-			await rebuildVisible();
-			void orderQueueBadge.refresh();
-		} catch {
-			if (mine === productionGen && viewIsCurrent(gen, tab, branch, userId))
-				productionWarning = 'Pesanan koordinator belum dapat diperiksa.';
-		}
 	}
 
 	function handleReload(): void {
@@ -593,36 +301,7 @@ export function createOrderQueueState(initialTab: PreparationState = 'pending') 
 		get productionBefore() {
 			return productionBefore;
 		},
-		async loadEarlierProduction() {
-			const branch = currentBranch(),
-				userId = currentUserId(),
-				tab = activeTab,
-				gen = loadGen;
-			if (!branch || !userId || !productionBefore || !navigator.onLine || loading) return;
-			loading = true;
-			try {
-				const page = await productionPage(branch, userId, productionBefore);
-				if (!viewIsCurrent(gen, tab, branch, userId)) return;
-				if (!page) throw new Error('Antrean koordinator belum tersedia.');
-				rememberProduction({ branch, userId }, page, true);
-				productionBefore = page.before;
-				await rebuildVisible();
-				void orderQueueBadge.refresh();
-			} catch (error) {
-				if (
-					kioskOnly &&
-					error instanceof KioskSessionExpired &&
-					viewIsCurrent(gen, tab, branch, userId)
-				) {
-					kioskSession?.invalidate();
-					return;
-				}
-				if (viewIsCurrent(gen, tab, branch, userId))
-					productionWarning = 'Gagal memuat pesanan koordinator. Coba lagi.';
-			} finally {
-				if (gen === loadGen) loading = false;
-			}
-		},
+		loadEarlierProduction,
 		get tabCounts() {
 			return tabCounts;
 		},

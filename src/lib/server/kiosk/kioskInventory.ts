@@ -1,3 +1,4 @@
+import { activeHolds, dropHold, heldQuantities, selection } from './webStockHolds';
 import type { D1Database, DurableObjectTransaction } from '@cloudflare/workers-types';
 import type { BranchContext } from '../branchResolver';
 import { loadStockPolicy, type StockPolicyMode } from '../stock/stockPolicy';
@@ -6,6 +7,10 @@ import { DomainError } from '../domainError';
 import { selectRecipe } from '../checkout/financials';
 import type { PosTransactionItemInput } from '../checkout/types';
 
+/**
+ * Cabang terkoordinasi tidak bisa menghapus baris produk secara fisik. Tipe ini membedakan menu
+ * yang dihapus dari menu yang hanya sedang habis (keduanya is_active = 0).
+ */
 export const DELETED_PRODUCT_TYPE = 'dihapus';
 export const KIOSK_INVENTORY_MODE = 'inventory:mode';
 export const ingredientKey = (id: string) => `inventory:ingredient:${id}`;
@@ -110,6 +115,12 @@ export async function applyKioskIngredientMovement(
 	const after = before + delta;
 	if (!Number.isFinite(after) || after < 0)
 		throw new DomainError(409, 'Stok bahan tidak cukup untuk pengurangan.');
+	if (delta < 0) {
+		const holds = await activeHolds(tx, Date.now());
+		const locked = await heldQuantities(tx, holds);
+		if (after < (locked.get(key) ?? 0))
+			throw new DomainError(409, 'Bahan masih dialokasikan untuk pesanan online.');
+	}
 	await tx.put(key, after);
 	return { before, after };
 }
@@ -117,13 +128,38 @@ export async function applyKioskIngredientMovement(
 /** A single storage transaction owns availability, receipt, and outbox. */
 export async function reserveKioskInventory(
 	tx: DurableObjectTransaction,
-	items: PosTransactionItemInput[]
+	items: PosTransactionItemInput[],
+	webOrderId?: string
 ) {
-	const mode = await tx.get<StockPolicyMode>(KIOSK_INVENTORY_MODE);
-	if (mode === 'ignored') return mode;
+	const active = await activeHolds(tx, Date.now());
+	const held = await heldQuantities(
+		tx,
+		active,
+		webOrderId ? { orderId: webOrderId, selection: selection(items) } : undefined
+	);
+	const plan = await checkInventory((key) => tx.get(key), items, held);
+	if (webOrderId) await dropHold(tx, webOrderId);
+	if (!plan) return 'ignored';
+	const { products, balances } = plan;
+	for (const [key, balance] of balances) await tx.put(key, balance);
+	for (const [id, product] of products) {
+		if (product.remaining !== null) await tx.put('inventory:product:' + id, product);
+	}
+	return 'tracked';
+}
+
+/** Satu perhitungan untuk pemeriksaan sebelum bayar dan reservasi akhir oleh kasir. */
+export async function checkInventory(
+	read: <T>(key: string) => Promise<T | undefined>,
+	items: PosTransactionItemInput[],
+	held: ReadonlyMap<string, number> = new Map()
+) {
+	const mode = await read<StockPolicyMode>(KIOSK_INVENTORY_MODE);
+	if (mode === 'ignored') return null;
 	if (mode !== 'tracked') throw new CheckoutDomainError(409, 'Stok kios belum disiapkan');
 	const products = new Map<string, ProductStock>();
 	const ingredientDemand = new Map<string, number>();
+	const demand = new Map<string, number>();
 	const extras = new Map<string, KioskInventorySeed['addOns'][number]>();
 	function addUse(usage: IngredientUse, qty: number) {
 		const total = (ingredientDemand.get(usage.ingredientId) ?? 0) + usage.amount * qty;
@@ -135,10 +171,17 @@ export async function reserveKioskInventory(
 		const id = item.product_id;
 		if (!id && item.nama_kustom) continue;
 		if (!id) throw new CheckoutDomainError(409, 'Produk belum tersedia di stok kios');
-		const product = products.get(id) ?? (await tx.get<ProductStock>('inventory:product:' + id));
+		const product = products.get(id) ?? (await read<ProductStock>('inventory:product:' + id));
 		if (!product) throw new CheckoutDomainError(409, 'Produk belum tersedia di stok kios');
-		if (product.remaining !== null && product.remaining < item.jumlah)
+		if (
+			product.remaining !== null &&
+			product.remaining < item.jumlah + (held.get('inventory:product:' + id) ?? 0)
+		)
 			throw new CheckoutDomainError(409, 'Stok produk kios tidak mencukupi');
+		if (product.remaining !== null) {
+			const key = 'inventory:product:' + id;
+			demand.set(key, (demand.get(key) ?? 0) + item.jumlah);
+		}
 		products.set(id, {
 			...product,
 			remaining: product.remaining === null ? null : product.remaining - item.jumlah
@@ -152,7 +195,7 @@ export async function reserveKioskInventory(
 			const key = String(extraId);
 			const extra =
 				extras.get(key) ??
-				(await tx.get<KioskInventorySeed['addOns'][number]>('inventory:extra:' + key));
+				(await read<KioskInventorySeed['addOns'][number]>('inventory:extra:' + key));
 			if (!extra) throw new CheckoutDomainError(409, 'Tambahan belum tersedia di stok kios');
 			extras.set(key, extra);
 			if (extra.usage) {
@@ -161,15 +204,30 @@ export async function reserveKioskInventory(
 			}
 		}
 	}
+	const balances = new Map<string, number>();
 	for (const [id, qty] of ingredientDemand) {
 		const key = ingredientKey(id);
-		const remaining = await tx.get<number>(key);
-		if (remaining === undefined || remaining < qty)
+		const remaining = await read<number>(key);
+		if (remaining === undefined || remaining < qty + (held.get(key) ?? 0))
 			throw new CheckoutDomainError(409, 'Stok bahan kios tidak mencukupi');
-		await tx.put(key, remaining - qty);
+		balances.set(key, remaining - qty);
+		demand.set(key, qty);
 	}
-	for (const [id, product] of products) {
-		if (product.remaining !== null) await tx.put('inventory:product:' + id, product);
+	return { products, balances, demand };
+}
+
+export const CASHIER_AVAILABLE_STOCK = '/web-orders/available-stock';
+
+// Read only reserved positions from the coordinator, since D1 may still be projecting prior sales.
+export async function reservedStockBalances(tx: DurableObjectTransaction) {
+	const held = await heldQuantities(tx, await activeHolds(tx, Date.now()));
+	const balances: [string, number][] = [];
+	for (const [key, amount] of held) {
+		const value = await tx.get<ProductStock | number>(key);
+		const remaining = typeof value === 'number' ? value : value?.remaining;
+		if (typeof remaining !== 'number' || !Number.isFinite(remaining) || remaining < amount)
+			throw new DomainError(503, 'Saldo reservasi belum dapat diverifikasi.');
+		balances.push([key, remaining - amount]);
 	}
-	return mode;
+	return balances;
 }

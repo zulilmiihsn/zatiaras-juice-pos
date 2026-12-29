@@ -6,7 +6,7 @@ import {
 	parseFinalizeReconciliationBody,
 	requireReconciliationOwner
 } from '$lib/server/stock/stockReconciliationApi';
-import { finalizeBranchStockReconciliation } from '$lib/server/stock/stockReconciliation';
+import { finalizeBranchStockReconciliation } from '$lib/server/stock/stockReconciliationBranch';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, params, platform, locals }) => {

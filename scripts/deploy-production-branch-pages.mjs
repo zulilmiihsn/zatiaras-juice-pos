@@ -12,13 +12,22 @@ import { wranglerPages } from './deploy-branch-worker-cli.mjs';
 import { bundleProductionPages } from './bundle-production-pages.mjs';
 import { snapshotBuiltAssets } from './test-fixtures/compiled-browser.mjs';
 import {
-	applicationEntrypoint,
 	immutableAssetHash,
 	immutablePageAssets,
 	mergeVerifiedImmutableAssets,
 	waitForPublicPagesAssets
 } from './pages-release-assets.mjs';
-import { ARTIFACT_ROOT, MANIFEST_PATH, readManifest } from './preflight-release.mjs';
+import { ARTIFACT_ROOT } from './preflight-release.mjs';
+import {
+	CONNECTION_PATH,
+	createPagesCloudClient,
+	fetchPagesOrigin,
+	LIVE_PATH,
+	readRollingPhase,
+	verifyDeployedPagesGateway,
+	verifyPagesGate,
+	waitPagesGate
+} from './deploy-production-branch-pages-helpers.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
@@ -42,8 +51,6 @@ assert.match(account, /^[a-f0-9]{26}f4ce43$/);
 const token = process.env.BRANCH_CF_TOKEN_SAMARINDA;
 assert.ok(token);
 const name = 'zatiaraspos';
-const connectionPath = '/internal/cutover/connection';
-const livePath = '/internal/release/readiness';
 const probeKey = derive(`candidate-pages-probe:${sha}`);
 const rollingPhase =
 	process.argv[2] === '--prepare-rolling'
@@ -62,8 +69,7 @@ if (openPublic)
 const serveOpen = openPublic || refreshAssets;
 const previousGate = refreshAssets ? 'open' : openPublic ? 'new' : 'legacy';
 const backendOrigins = new Map();
-const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const rolling = await readRollingPhase();
+const rolling = await readRollingPhase({ rollingPhase, sha });
 const checkout = rolling?.phase === 'prepare' ? rolling.checkout : process.cwd();
 const deploySha = rolling?.phase === 'prepare' ? rolling.previous : sha;
 const matchesRelease = (deployment) => {
@@ -73,117 +79,9 @@ const matchesRelease = (deployment) => {
 	);
 };
 
-async function readRollingPhase() {
-	if (!rollingPhase) return null;
-	const dir = process.env.ZPOS_ROLLING_DIRECTORY;
-	const previous = process.env.ZPOS_ROLLING_PREVIOUS_SHA;
-	assert.ok(dir);
-	assert.match(previous ?? '', /^[a-f0-9]{40}$/);
-	assert.notEqual(previous, sha);
-	const attempt = `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`;
-	assert.match(attempt, /^\d{1,16}-\d{1,4}$/);
-	const checkout = join(dir, 'previous');
-	const before = readManifest(join(checkout, MANIFEST_PATH));
-	const next = readManifest();
-	assert.equal(before.commit_sha, previous);
-	assert.equal(next.commit_sha, sha);
-	const previousEntry = applicationEntrypoint(before.files);
-	const nextEntry = applicationEntrypoint(next.files);
-	assert.notEqual(previousEntry, nextEntry, 'Rilis rolling memerlukan dua build klien berbeda');
-	const state = join(dir, 'pages-prepared.json');
-	const preparation = rollingPhase === 'finish' ? JSON.parse(await readFile(state, 'utf8')) : null;
-	if (preparation) {
-		assert.equal(preparation.previous, previous);
-		assert.equal(preparation.candidate, sha);
-		assert.equal(preparation.attempt, attempt);
-		assert.match(preparation.id, uuid);
-		assert.ok(
-			Array.isArray(preparation.previousLogin) && preparation.previousLogin.includes(previousEntry)
-		);
-	}
-	return {
-		phase: rollingPhase,
-		checkout,
-		previous,
-		before,
-		next,
-		previousEntry,
-		nextEntry,
-		state,
-		preparation,
-		attempt,
-		marker: `zpos-rolling-${rollingPhase} ${attempt}`
-	};
-}
+const { cloud, canonical } = createPagesCloudClient({ staging, name });
+const waitGate = (kind, expectedId) => waitPagesGate({ kind, expectedId, canonical });
 
-async function cloud(branch, path, method = 'GET') {
-	const credential = process.env[`BRANCH_CF_TOKEN_${branch.toUpperCase()}`];
-	assert.ok(credential, `Token ${branch} tidak tersedia`);
-	const origin = `https://api.cloudflare.com/client/v4/accounts/${staging.backends[branch].account_id}`;
-	const response = await fetch(`${origin}/${path}`, {
-		method,
-		headers: { authorization: `Bearer ${credential}` },
-		redirect: 'error',
-		signal: AbortSignal.timeout(12_000)
-	});
-	const result = await response.json();
-	if (!response.ok || !result.success) {
-		const codes = result.errors
-			?.map(({ code }) => code)
-			.filter(Number.isSafeInteger)
-			.join(',');
-		throw Error(`${branch}: Cloudflare HTTP ${response.status}; kode ${codes || '-'}`);
-	}
-	return result.result;
-}
-async function canonical() {
-	const project = await cloud('samarinda', `pages/projects/${name}`);
-	assert.equal(project.name, name);
-	assert.equal(project.subdomain, new URL(legacyProductionOrigin).hostname);
-	assert.equal(project.production_branch, 'main');
-	const deployment = project.canonical_deployment;
-	assert.match(deployment?.id ?? '', uuid);
-	assert.equal(deployment.environment, 'production');
-	assert.equal(deployment.deployment_trigger?.metadata?.branch, 'main');
-	return deployment;
-}
-function fetchOrigin(path, init, origin = legacyProductionOrigin) {
-	return fetch(new URL(path, origin), {
-		...init,
-		redirect: 'manual',
-		signal: AbortSignal.timeout(11_000)
-	});
-}
-async function verifyGate(kind) {
-	const response = await fetchOrigin('/login');
-	if (kind === 'open') {
-		const matched =
-			response.status === 200 &&
-			response.headers.get('x-zpos-gateway') === 'branch-open' &&
-			(response.headers.get('content-type') ?? '').startsWith('text/html') &&
-			/Masuk untuk memulai sesi kasir/.test(await response.text());
-		if (!response.bodyUsed) await response.body?.cancel();
-		return matched;
-	}
-	const matched =
-		response.status === 503 &&
-		response.headers.get('cache-control') === 'no-store' &&
-		response.headers.get('x-zpos-gateway') === (kind === 'new' ? 'branch-paused' : null) &&
-		(await response.json().catch(() => null))?.message === 'Kasir sedang dalam pemeliharaan';
-	if (!response.bodyUsed) await response.body?.cancel();
-	return matched;
-}
-async function waitGate(kind, expectedId) {
-	for (const delay of [0, 2000, 4000, 8000, 16000]) {
-		if (delay) await sleep(delay);
-		try {
-			if ((await canonical()).id === expectedId && (await verifyGate(kind))) return;
-		} catch {
-			// Pages API visibility and edge propagation can lag the completed upload.
-		}
-	}
-	throw Error(`Status URL kasir belum terverifikasi (${kind})`);
-}
 const before = await canonical();
 if (rolling) {
 	assert.equal(
@@ -206,15 +104,15 @@ if (rolling) {
 		assert.equal(message, `zpos-rolling-prepare ${rolling.attempt}`);
 	}
 }
-assert.ok(await verifyGate(previousGate), 'URL wajib berada dalam tahap jeda yang sesuai');
+assert.ok(await verifyPagesGate(previousGate), 'URL wajib berada dalam tahap jeda yang sesuai');
 const destinations = {};
 for (const branch of branches) {
-	const name = `zatiaraspos-${branch}`;
-	const matches = (await cloud(branch, `d1/database?${new URLSearchParams({ name })}`)).filter(
-		(db) => db.name === name
-	);
+	const dbName = `zatiaraspos-${branch}`;
+	const matches = (
+		await cloud(branch, `d1/database?${new URLSearchParams({ name: dbName })}`)
+	).filter((db) => db.name === dbName);
 	assert.equal(matches.length, 1, `${branch}: D1 tujuan tidak unik`);
-	destinations[branch] = { name, id: matches[0].uuid };
+	destinations[branch] = { name: dbName, id: matches[0].uuid };
 }
 const dir = await mkdtemp(join(process.env.RUNNER_TEMP, 'zpos-pages-paused-'));
 let uploadAttempted = false;
@@ -239,8 +137,8 @@ try {
 	for (const branch of branches) {
 		const origin = gateway.vars[`BRANCH_ORIGIN_${branch.toUpperCase()}`];
 		backendOrigins.set(branch, origin);
-		const response = await fetchOrigin(
-			rolling ? livePath : connectionPath,
+		const response = await fetchPagesOrigin(
+			rolling ? LIVE_PATH : CONNECTION_PATH,
 			{
 				headers: { 'x-zatiaras-relay-key': relays[branch], 'x-zatiaras-relay-branch': branch }
 			},
@@ -258,7 +156,7 @@ try {
 				state === 'closed' || (rolling && state === 'open'),
 				`${branch}: status shift tidak terverifikasi`
 			);
-			const login = await fetchOrigin(
+			const login = await fetchPagesOrigin(
 				'/login',
 				{
 					headers: {
@@ -310,7 +208,7 @@ try {
 	}
 	const routes = JSON.parse(await readFile(join(source, '_routes.json'), 'utf8'));
 	assert.ok(routes.include.includes('/*'));
-	for (const path of ['/login', '/api/veriflogin', connectionPath, livePath]) {
+	for (const path of ['/login', '/api/veriflogin', CONNECTION_PATH, LIVE_PATH]) {
 		assert.ok(
 			!routes.exclude.some((rule) =>
 				rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule
@@ -371,7 +269,7 @@ try {
 			})
 		);
 	assert.equal((await canonical()).id, before.id, 'Pages berubah sebelum upload');
-	assert.ok(await verifyGate(previousGate), 'Jeda berubah sebelum upload');
+	assert.ok(await verifyPagesGate(previousGate), 'Jeda berubah sebelum upload');
 	uploadAttempted = true;
 	wranglerPages(name, dir, token, account, [
 		'deploy',
@@ -396,56 +294,15 @@ try {
 	assert.ok(active, 'Deployment Pages baru belum terkonfirmasi');
 	observedUpload = true;
 	await waitGate(serveOpen ? 'open' : 'new', active.id);
-	if (serveOpen) {
-		await waitForPublicPagesAssets(
-			fetchOrigin,
-			assetHashes,
-			async () => (await canonical()).id === active.id,
-			{ expectedLoginEntry: loginEntry }
-		);
-		console.log(
-			`${assetHashes.size} aset entry login dari backend cocok dengan aset publik Pages.`
-		);
-		const blocked = await fetchOrigin(connectionPath + '?branch=samarinda', {
-			headers: { 'x-zpos-cutover-probe': probeKey }
-		});
-		assert.equal(blocked.status, 404, 'Probe tertutup tidak boleh aktif pada gateway publik');
-		await blocked.body?.cancel();
-		const csrf = await fetchOrigin('/api/csrf');
-		assert.equal(csrf.status, 200);
-		const data = await csrf.json();
-		assert.ok(typeof data?.token === 'string' && data.token.length > 0, 'CSRF publik belum siap');
-		const invalidBranch = await fetchOrigin('/api/veriflogin', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ branch: 'not-a-branch' })
-		});
-		assert.equal(
-			invalidBranch.status,
-			400,
-			'Login cabang tidak dikenal harus ditolak sebelum relay'
-		);
-		await invalidBranch.body?.cancel();
-		console.log(
-			'URL kasir terbuka, login dan CSRF terverifikasi; tidak membuat transaksi produksi.'
-		);
-	} else
-		for (const branch of branches) {
-			const denied = await fetchOrigin('/api/veriflogin', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ branch })
-			});
-			assert.equal(denied.status, 503);
-			assert.equal(denied.headers.get('x-zpos-gateway'), 'branch-paused');
-			await denied.body?.cancel();
-			const path = `${connectionPath}?${new URLSearchParams({ branch })}`;
-			assert.equal((await fetchOrigin(path)).status, 404, 'Probe tanpa otorisasi harus ditolak');
-			const proof = await fetchOrigin(path, { headers: { 'x-zpos-cutover-probe': probeKey } });
-			assert.equal(proof.status, 204, `${branch}: Pages belum mencapai backend tertutup`);
-			assert.equal(proof.headers.get('cache-control'), 'no-store');
-			console.log(`${branch}: rute Pages produksi ke D1/R2 terverifikasi, login tetap ditolak`);
-		}
+	await verifyDeployedPagesGateway({
+		serveOpen,
+		assetHashes,
+		canonical,
+		activeId: active.id,
+		loginEntry,
+		probeKey,
+		branches
+	});
 	assert.equal((await canonical()).id, active.id, 'Deployment Pages berubah selama probe');
 	if (rolling?.phase === 'prepare') {
 		await writeFile(
@@ -490,7 +347,7 @@ try {
 							if (path.startsWith('_app/immutable/entry/')) hashes.set(`/${path}`, hash);
 				}
 				await waitForPublicPagesAssets(
-					fetchOrigin,
+					fetchPagesOrigin,
 					hashes,
 					async () => (await canonical()).id === before.id,
 					{ expectedLoginEntry: rolling.previousEntry }
@@ -521,7 +378,7 @@ if (openPublic) {
 	const failed = [];
 	for (const [branch, origin] of backendOrigins) {
 		try {
-			const result = await fetchOrigin(
+			const result = await fetchPagesOrigin(
 				'/internal/maintenance/start',
 				{
 					method: 'POST',

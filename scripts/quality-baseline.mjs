@@ -22,7 +22,7 @@ function walk(dir, out = []) {
 
 const files = walk(SRC);
 /** @param {string} f @returns {number} */
-const linesOf = (f) => readFileSync(f, 'utf8').split('\n').length;
+const linesOf = (f) => readFileSync(f, 'utf8').replace(/\n$/, '').split('\n').length;
 const byLines = files
 	.map((f) => ({ file: relative(ROOT, f).replace(/\\/g, '/'), lines: linesOf(f) }))
 	.sort((a, b) => b.lines - a.lines);
@@ -77,6 +77,17 @@ const testFiles = files.filter((f) => /tests\//.test(relative(ROOT, f).replace(/
 const topProdFiles = byLines
 	.filter((f) => !f.file.startsWith('src/tests/') && !f.file.startsWith('src/routes/dev/'))
 	.slice(0, 12);
+
+/**
+ * Guard the code outside src without mixing QA fixtures into production metrics.
+ * @param {number} limit Maximum physical lines per script.
+ */
+export function oversizedScripts(limit) {
+	return ['scripts', 'e2e']
+		.flatMap((dir) => walk(join(ROOT, dir)))
+		.map((file) => ({ file: relative(ROOT, file), lines: linesOf(file) }))
+		.filter((row) => row.lines > limit);
+}
 
 export function computeMetrics() {
 	return {

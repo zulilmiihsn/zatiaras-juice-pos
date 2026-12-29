@@ -1,6 +1,5 @@
 import { productionRequest } from './kioskProduction';
-import { publishBranchEvent } from '../realtimePublisher';
-import { KIOSK_MAX_LINES } from '$lib/utils/kioskSaleInput';
+import { handleDeviceSale } from './kioskDeviceSale';
 import { MS_PER_HOUR } from '$lib/constants/time';
 import {
 	closeCoordinatedShift,
@@ -10,12 +9,6 @@ import {
 import type { DurableObjectStorage, SqlStorage } from '@cloudflare/workers-types';
 import { branchContext, getD1Database, normalizeBranch } from '../branchResolver';
 import { isPosCatalogSnapshot } from '$lib/types/posCatalog';
-import {
-	recordCoordinatedSale,
-	replayCoordinatedDeviceSale,
-	resolveCoordinatedDeviceLines
-} from '../checkout/coordinatedSale';
-import { CheckoutDomainError, normalizePaymentMethod } from '../checkout/utils';
 import {
 	KIOSK_CATALOG_KEY,
 	readKioskCatalog,
@@ -37,27 +30,14 @@ import {
 	reserveProjectionRetry,
 	scheduleIdleProjection
 } from './kioskProjectionQueue';
-import {
-	KIOSK_ARCHIVE_JOB,
-	OWNER_ARCHIVE_JOB,
-	clearTerminalArchiveJob,
-	reserveArchiveJob
-} from './kioskArchiveGuard';
+import { KIOSK_ARCHIVE_JOB, clearTerminalArchiveJob } from './kioskArchiveGuard';
 import { isD1DailyLimit } from '../d1DailyLimit';
 import { DomainError } from '../domainError';
-import { isPemilikRole } from '$lib/utils/roles';
-import { manageKioskStockPolicy, OWNER_KIOSK_STOCK_POLICY } from './kioskStockPolicy';
-import { OWNER_KIOSK_STOCK_RECONCILIATION } from './kioskStockReconciliationClient';
-import { OWNER_KIOSK_PURCHASE, recordKioskPurchase } from './kioskPurchase';
-import { handleKioskCatat, KIOSK_CATAT } from './kioskCatat';
-import { OWNER_KIOSK_CATALOG, handleOwnerKioskCatalogRequest } from './kioskCatalogCommand';
+import { lookupKioskReview } from './kioskReview';
 import { handleKioskWebOrder, KIOSK_WEB_ORDER } from './kioskWebOrder';
-import {
-	queueKioskStockReconciliation,
-	kioskStockReconciliationResult
-} from './kioskStockReconciliation';
 import { CoordinatedCashierAuth } from './coordinatedCashierAuth';
 import { RealtimeDurableObject as RealtimeHub } from '../realtimeDurableObject.js';
+import { isKioskBranchCommand, handleKioskBranchCommand } from './kioskBranchCommands';
 
 const DEFAULT_OFFLINE_CASH_SHIFT_HOURS = 24;
 const MAX_OFFLINE_CASH_SHIFT_HOURS = 24;
@@ -307,176 +287,15 @@ export class RealtimeDurableObject extends RealtimeHub {
 				headers: { 'cache-control': 'no-store' }
 			});
 		}
-		if (
-			url.pathname === KIOSK_CATAT ||
-			url.pathname === OWNER_ARCHIVE_JOB ||
-			url.pathname === OWNER_KIOSK_STOCK_POLICY ||
-			url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION ||
-			url.pathname === OWNER_KIOSK_PURCHASE ||
-			url.pathname === OWNER_KIOSK_CATALOG
-		) {
+		if (isKioskBranchCommand(url)) {
 			const branch = branchContext(normalizeBranch(body.branch));
 			if (!this.acceptsBranch(branch)) return new Response(null, { status: 404 });
-
-			// Branch-scoped routes supply the validated actor; no browser credentials reach the binding.
-			const input = body.input;
-			if (url.pathname === KIOSK_CATAT)
-				return handleKioskCatat(
-					this.state.storage,
-					getD1Database(this.env, branch),
-					branch,
-					input,
-					this.projectionAlarmAt(Date.now()),
-					() => this.drainProjection(branch)
-				);
-			if (url.pathname === OWNER_ARCHIVE_JOB) {
-				if (
-					typeof input?.id !== 'string' ||
-					!/^[a-f0-9-]{36}$/.test(input.id) ||
-					(input.action !== 'reserve' && input.action !== 'release')
-				)
-					return new Response(null, { status: 400 });
-				const db = getD1Database(this.env, branch);
-				try {
-					if (input.action === 'reserve')
-						await reserveArchiveJob(this.state.storage, db, branch, input.id);
-					else await clearTerminalArchiveJob(this.state.storage, db, branch, input.id);
-					return Response.json({ ok: true });
-				} catch (cause) {
-					if (cause instanceof DomainError)
-						return Response.json({ message: cause.message }, { status: cause.status });
-					return Response.json({ message: 'Status arsip belum dapat diperiksa.' }, { status: 503 });
-				}
-			}
-			if (url.pathname === OWNER_KIOSK_CATALOG) {
-				return handleOwnerKioskCatalogRequest(
-					this.state.storage,
-					input,
-					this.projectionAlarmAt(Date.now()),
-					() => this.drainProjection(branch)
-				);
-			}
-			if (url.pathname === OWNER_KIOSK_PURCHASE) {
-				if (
-					!input ||
-					!input.purchase ||
-					typeof input.purchase !== 'object' ||
-					Array.isArray(input.purchase) ||
-					!isPemilikRole(input.actor?.role) ||
-					typeof input.actor.userId !== 'string' ||
-					!input.actor.userId ||
-					input.actor.userId.length > 128 ||
-					typeof input.actor.username !== 'string' ||
-					input.actor.username.length > 128
-				)
-					return new Response(null, { status: 400 });
-				try {
-					const { receipt, sequence } = await recordKioskPurchase(
-						this.state.storage,
-						getD1Database(this.env, branch),
-						branch,
-						input.actor,
-						input.purchase,
-						this.projectionAlarmAt(Date.now())
-					);
-					if (sequence !== undefined) {
-						try {
-							await this.drainProjection(branch);
-						} catch {
-							// The stock movement is durable; the alarm will retry the ordered D1 batch.
-						}
-					}
-					const ack = (await this.state.storage.get<number>('projection:ack')) ?? 0;
-					return Response.json(
-						{
-							...receipt,
-							pending_sync: sequence !== undefined && sequence > ack
-						},
-						{ headers: { 'cache-control': 'no-store' } }
-					);
-				} catch (cause) {
-					if (cause instanceof DomainError)
-						return Response.json({ message: cause.message }, { status: cause.status });
-					return Response.json(
-						{
-							message: 'Hasil kulakan belum terkonfirmasi. Ulangi permintaan yang sama.'
-						},
-						{ status: 503 }
-					);
-				}
-			}
-			if (url.pathname === OWNER_KIOSK_STOCK_RECONCILIATION) {
-				if (
-					!input ||
-					typeof input.jobId !== 'string' ||
-					!/^[\w-]{1,128}$/.test(input.jobId) ||
-					!Number.isSafeInteger(input.expectedPolicyRevision) ||
-					input.expectedPolicyRevision < 1 ||
-					!isPemilikRole(input.actor?.role) ||
-					typeof input.actor.userId !== 'string' ||
-					input.actor.userId.length === 0 ||
-					input.actor.userId.length > 128 ||
-					typeof input.now !== 'string' ||
-					!Number.isFinite(Date.parse(input.now))
-				)
-					return new Response(null, { status: 400 });
-				const db = getD1Database(this.env, branch);
-				try {
-					await queueKioskStockReconciliation(
-						this.state.storage,
-						db,
-						branch,
-						input,
-						this.projectionAlarmAt(Date.now())
-					);
-					await this.drainProjection(branch);
-					return Response.json(
-						await kioskStockReconciliationResult(this.state.storage, db, branch, input),
-						{
-							headers: { 'cache-control': 'no-store' }
-						}
-					);
-				} catch (cause) {
-					if (cause instanceof DomainError)
-						return Response.json({ message: cause.message }, { status: cause.status });
-					return Response.json(
-						{
-							message:
-								'Hasil rekonsiliasi belum terkonfirmasi. Muat ulang status sebelum mencoba lagi.'
-						},
-						{ status: 503 }
-					);
-				}
-			}
-			if (
-				input !== undefined &&
-				(!input ||
-					!Number.isSafeInteger(input.expectedRevision) ||
-					input.expectedRevision < 0 ||
-					(input.mode !== 'tracked' && input.mode !== 'ignored') ||
-					!isPemilikRole(input.actor?.role) ||
-					typeof input.actor?.userId !== 'string' ||
-					input.actor.userId.length === 0 ||
-					input.actor.userId.length > 128 ||
-					typeof input.now !== 'string' ||
-					!Number.isFinite(Date.parse(input.now)))
-			)
-				return new Response(null, { status: 400 });
-
-			try {
-				const result = await manageKioskStockPolicy(
-					this.state.storage,
-					getD1Database(this.env, branch),
-					branch,
-					input,
-					this.projectionAlarmAt(Date.now())
-				);
-				return Response.json(result, { headers: { 'cache-control': 'no-store' } });
-			} catch (cause) {
-				if (cause instanceof DomainError)
-					return Response.json({ message: cause.message }, { status: cause.status });
-				throw cause;
-			}
+			return handleKioskBranchCommand(url, body, branch, {
+				storage: this.state.storage,
+				env: this.env,
+				projectionAlarmAt: (now) => this.projectionAlarmAt(now),
+				drainProjection: () => this.drainProjection(branch)
+			});
 		}
 		const ownerShift = /^\/owner\/shift-(status|open|close|pin-reset)$/.exec(url.pathname);
 		if (ownerShift) {
@@ -526,53 +345,29 @@ export class RealtimeDurableObject extends RealtimeHub {
 				}
 				const branch = branchContext(normalizeBranch(body.branch));
 				const now = Date.now();
-				try {
-					const selection: unknown[] = Array.isArray(body.lines) ? body.lines : [body];
-					if (!selection.length || selection.length > KIOSK_MAX_LINES)
-						throw new CheckoutDomainError(400, 'Jumlah baris pesanan tidak valid');
-					const replay = await replayCoordinatedDeviceSale(
-						this.state.storage,
-						identity.userId,
-						body,
-						selection
-					);
-					if (replay) {
-						result = { ok: true, ...replay };
-						break;
-					}
-					const snapshot = await this.state.storage.get(KIOSK_CATALOG_KEY);
-					const products = readKioskCatalog(snapshot, branch, now);
-					const { items, total } = resolveCoordinatedDeviceLines(selection, products);
-					const payment = normalizePaymentMethod(body.payment);
-					const cash = payment === 'non-tunai' ? total : body.cash;
-					result = {
-						ok: true,
-						...(await recordCoordinatedSale(
-							this.state.storage,
-							{ env: this.env },
-							branch,
-							identity.userId,
-							{
-								id: body.id,
-								shiftId: body.shiftId,
-								payment,
-								cash,
-								customerName: body.customerName,
-								items
-							},
-							now,
-							isPosCatalogSnapshot(snapshot) ? snapshot.stock_policy?.epoch_token : undefined,
-							this.projectionAlarmAt(now),
-							'device',
-							body.prepared === true
-						))
-					};
-					if (result.status === 'recorded')
-						await publishBranchEvent(this.env, branch, 'kiosk_production', 'insert', {}, 500);
-				} catch (error) {
-					if (!(error instanceof CheckoutDomainError)) throw error;
-					result = { ok: true, status: 'rejected', message: error.message };
+				result = await handleDeviceSale(
+					this.state.storage,
+					{ env: this.env },
+					branch,
+					identity.userId,
+					body,
+					now,
+					this.projectionAlarmAt(now)
+				);
+				break;
+			}
+			case '/device/review': {
+				const identity = await auth.session(body.token, body.sid);
+				if (!identity.ok || !('userId' in identity) || body.expectedUserId !== identity.userId) {
+					result = { ok: false };
+					break;
 				}
+				const branch = branchContext(normalizeBranch(body.branch));
+				const db = () => getD1Database(this.env, branch);
+				result = {
+					ok: true,
+					...(await lookupKioskReview(this.state.storage, db, branch, identity.userId, body))
+				};
 				break;
 			}
 			case '/device/shift-close':

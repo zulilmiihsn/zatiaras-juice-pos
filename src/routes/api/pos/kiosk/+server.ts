@@ -1,7 +1,7 @@
 import { json, type Cookies } from '@sveltejs/kit';
 import { apiKitError, httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { readJsonBody } from '$lib/server/requestBody';
-import { acceptKioskSale } from '$lib/server/kiosk/kioskSale';
+import { acceptKioskSale, lookupKioskEntry } from '$lib/server/kiosk/kioskSale';
 import { deviceProduction } from '$lib/server/orderQueue/productionService';
 import { changeCashierShift } from '$lib/server/kiosk/cashierShift';
 import { getCashierScope, readKioskSession } from '$lib/server/kiosk/kioskSession';
@@ -111,19 +111,25 @@ export const POST: RequestHandler = async ({ request, cookies, platform, locals,
 			typeof body.expectedUserId !== 'string' ||
 			!body.expectedUserId ||
 			body.expectedUserId.length > 128 ||
-			!('sale' in body)
+			!('sale' in body || 'lookup' in body)
 		)
 			apiKitError(400, 'Data penjualan atau identitas kasir tidak valid.');
 		if (body.expectedBranch !== scope.branch) apiKitError(409, 'Cabang kasir sudah berubah.');
+		if ('lookup' in body)
+			return json(
+				await lookupKioskEntry(platform, cookies, scope, body.lookup, body.expectedUserId)
+			);
+		if (!('sale' in body)) apiKitError(400, 'Data penjualan tidak valid.');
 		const result = await acceptKioskSale(
 			platform,
 			cookies,
 			scope,
 			body.sale,
 			body.expectedUserId,
-			'prepared' in body && body.prepared === true
+			'prepared' in body && body.prepared === true,
+			'offlineLedger' in body && body.offlineLedger === true
 		);
-		if (result.rejectedSaleId)
+		if ('rejectedSaleId' in result && result.rejectedSaleId)
 			return json(
 				{ message: result.message },
 				{ status: 409, headers: { 'X-Zpos-Rejected-Sale': result.rejectedSaleId } }

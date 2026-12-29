@@ -1,25 +1,17 @@
 <script lang="ts">
-	import { renderMarkdown } from '$lib/utils/markdown';
 	import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
-	import Bot from '@lucide/svelte/icons/bot';
 	import BotMessageSquare from '@lucide/svelte/icons/bot-message-square';
 	import X from '@lucide/svelte/icons/x';
 	import Send from '@lucide/svelte/icons/send';
-	import Trophy from '@lucide/svelte/icons/trophy';
-	import BarChart3 from '@lucide/svelte/icons/bar-chart-3';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import Square from '@lucide/svelte/icons/square';
-	import Globe from '@lucide/svelte/icons/globe';
-	import Boxes from '@lucide/svelte/icons/boxes';
-	import Percent from '@lucide/svelte/icons/percent';
-	import Clock from '@lucide/svelte/icons/clock';
-	import Copy from '@lucide/svelte/icons/copy';
-	import Check from '@lucide/svelte/icons/check';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { stockPolicyState } from '$lib/stores/stockPolicyState.svelte';
 
 	import AppModal from '$lib/components/shared/AppModal.svelte';
 	import { createAiReportState } from '$lib/stores/aiReportState.svelte';
+	import LaporanAIMessageList from './LaporanAIMessageList.svelte';
+	import { AI_QUICK_FOLLOW_UPS, AI_SUGGESTIONS } from './laporanAiPresets';
 
 	const s = createAiReportState();
 	let aiQuestion = $state('');
@@ -34,71 +26,13 @@
 	let copiedId = $state<string | null>(null);
 	let copyFailedId = $state<string | null>(null);
 
-	// Rekomendasi pertanyaan bersih, simpel & fokus kebutuhan bisnis kasir/pemilik
-	const suggestions = [
-		{
-			id: 'omzet',
-			title: 'Performa Penjualan',
-			desc: 'Omzet, laba kotor & laba bersih hari ini',
-			query:
-				'Bagaimana performa penjualan toko hari ini? Berapa omzet, laba kotor, potongan biaya dan laba bersihnya?',
-			icon: BarChart3
-		},
-		{
-			id: 'terlaris',
-			title: 'Menu Terlaris',
-			desc: 'Produk paling laris & banyak terjual',
-			query: 'Produk apa saja yang paling laris dan banyak terjual?',
-			icon: Trophy
-		},
-		{
-			id: 'stok',
-			title: 'Stok Bahan Menipis',
-			desc: 'Bahan kritis yang perlu segera restok',
-			query:
-				'Cek persediaan stok bahan baku toko saat ini. Apakah ada bahan yang stoknya menipis atau kritis di bawah ambang batas?',
-			icon: Boxes
-		},
-		{
-			id: 'margin',
-			title: 'Margin Laba Menu',
-			desc: 'Menu paling untung vs margin tipis',
-			query:
-				'Analisis HPP dan margin keuntungan tiap produk. Menu apa yang margin labanya paling tinggi dan mana yang tipis?',
-			icon: Percent
-		},
-		{
-			id: 'jam_ramai',
-			title: 'Jam Ramai Toko',
-			desc: 'Pola jam sibuk & pengunjung harian',
-			query: 'Kapan jam paling ramai toko dan bagaimana performa transaksi per sesi kerja kasir?',
-			icon: Clock
-		},
-		{
-			id: 'tren_web',
-			title: 'Riset Menu Viral',
-			desc: 'Cari ide minuman tren di internet',
-			query:
-				'Lakukan riset web tentang tren minuman jus kekinian dan viral di internet, berikan ide inovasi produk baru untuk toko.',
-			icon: Globe
-		}
-	];
-
-	// Rekomendasi follow-up ringkas saat chat aktif
-	const quickFollowUps = [
-		{ label: 'Cek Stok Kritis', query: 'Bahan apa saja yang stoknya kritis dan mendesak dibeli?' },
-		{ label: 'Menu Paling Untung', query: 'Menu mana yang margin labanya paling besar?' },
-		{ label: 'Jam Paling Sibuk', query: 'Jam berapa toko biasanya paling ramai?' },
-		{ label: 'Riset Tren Web', query: 'Cari di web tren minuman segar yang viral saat ini.' }
-	];
-
 	const visibleSuggestions = $derived(
-		stockPolicyState.ignored ? suggestions.filter((item) => item.id !== 'stok') : suggestions
+		stockPolicyState.ignored ? AI_SUGGESTIONS.filter((item) => item.id !== 'stok') : AI_SUGGESTIONS
 	);
 	const visibleFollowUps = $derived(
 		stockPolicyState.ignored
-			? quickFollowUps.filter((item) => item.label !== 'Cek Stok Kritis')
-			: quickFollowUps
+			? AI_QUICK_FOLLOW_UPS.filter((item) => item.label !== 'Cek Stok Kritis')
+			: AI_QUICK_FOLLOW_UPS
 	);
 
 	onMount(() => {
@@ -306,182 +240,17 @@
 		ontouchcancel={handleTouchEnd}
 		class="bg-canvas flex flex-1 flex-col gap-3.5 overflow-y-auto overscroll-y-contain p-4 sm:p-5"
 	>
-		{#if s.messages.length === 0}
-			<!-- Welcome State Sederhana & Ramah -->
-			<div class="flex flex-col items-center py-3 text-center">
-				<div
-					class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-pink-100 bg-pink-50 text-pink-600 shadow-2xs"
-				>
-					<Bot size={24} class="stroke-[2.2]" />
-				</div>
-				<h4 class="text-sm font-black text-slate-900 sm:text-base">Ada yang bisa dibantu?</h4>
-				<p class="mt-1 max-w-xs text-xs leading-relaxed text-slate-500">
-					Tanyakan apa saja seputar performa penjualan, laba, stok bahan, atau tren minuman tokomu.
-				</p>
-
-				<!-- Rekomendasi Pertanyaan Bersih -->
-				<div class="mt-5 flex w-full flex-col gap-2">
-					<span class="text-left text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-						Rekomendasi Pertanyaan
-					</span>
-					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-						{#each visibleSuggestions as item (item.query)}
-							{@const IconComponent = item.icon}
-							<button
-								type="button"
-								onclick={() => handleAiAsk(item.query)}
-								class="group flex cursor-pointer items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 text-left shadow-2xs transition-all hover:border-pink-300 hover:bg-pink-50/40 active:scale-[0.98]"
-							>
-								<div
-									class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-pink-50 text-pink-600 transition-colors group-hover:bg-pink-100"
-								>
-									<IconComponent size={17} class="stroke-[2.2]" />
-								</div>
-								<div class="min-w-0 flex-1">
-									<div
-										class="text-xs font-bold text-slate-800 transition-colors group-hover:text-pink-700"
-									>
-										{item.title}
-									</div>
-									<div class="truncate text-[11px] text-slate-500">
-										{item.desc}
-									</div>
-								</div>
-							</button>
-						{/each}
-					</div>
-				</div>
-			</div>
-		{:else}
-			<!-- Percakapan Aktif Multi-Turn -->
-			{#each s.messages as msg (msg.id)}
-				{#if msg.role === 'user'}
-					<!-- Bubble Pertanyaan User -->
-					<div class="flex w-full justify-end">
-						<div
-							class="max-w-[85%] rounded-2xl rounded-tr-xs bg-gradient-to-r from-pink-600 to-rose-600 px-4 py-2.5 text-xs font-bold break-words text-white shadow-sm sm:text-sm"
-						>
-							{msg.content}
-						</div>
-					</div>
-				{:else}
-					<!-- Bubble Jawaban AI -->
-					<div class="flex w-full min-w-0 items-start gap-2 sm:gap-2.5">
-						<div
-							class="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-pink-50 text-pink-600 shadow-2xs sm:h-8 sm:w-8"
-						>
-							{#if msg.isStreaming}
-								<Bot size={15} class="animate-bounce stroke-[2.2]" />
-							{:else}
-								<Bot size={15} class="stroke-[2.2]" />
-							{/if}
-						</div>
-						<!-- Replacing streaming HTML must not detach the native gesture's hit target. -->
-						<div
-							class:pointer-events-none={msg.isStreaming}
-							class="min-w-0 flex-1 overflow-hidden rounded-2xl rounded-tl-xs border border-slate-200/80 bg-white p-3.5 shadow-sm sm:p-4"
-						>
-							{#if (msg.dateRange?.start && msg.dateRange?.end) || msg.webSearch}
-								<div
-									class="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-100 pb-2"
-								>
-									<div class="flex flex-wrap items-center gap-1.5">
-										{#if msg.dateRange?.start && msg.dateRange?.end}
-											<span
-												class="inline-flex items-center rounded-md border border-pink-100 bg-pink-50 px-2 py-0.5 text-[10px] font-bold text-pink-700"
-											>
-												Periode: {msg.dateRange.start} s/d {msg.dateRange.end}
-											</span>
-										{/if}
-										{#if msg.webSearch}
-											<span
-												class="inline-flex items-center gap-1 rounded-md border border-sky-100 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700"
-											>
-												<Globe size={11} class="stroke-[2.5]" />
-												Riset Pasar Web
-											</span>
-										{/if}
-									</div>
-
-									{#if msg.content && !msg.isStreaming}
-										<button
-											type="button"
-											onclick={() => handleCopy(msg.id, msg.content)}
-											class="flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold active:scale-95 {copyFailedId ===
-											msg.id
-												? 'border-rose-200 bg-rose-50 text-rose-600'
-												: 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}"
-											title="Salin analisis"
-										>
-											{#if copiedId === msg.id}
-												<Check size={11} class="stroke-[2.5] text-emerald-600" />
-												<span class="text-emerald-600">Tersalin</span>
-											{:else if copyFailedId === msg.id}
-												<span>Gagal menyalin</span>
-											{:else}
-												<Copy size={11} class="stroke-[2.2]" />
-												<span>Salin</span>
-											{/if}
-										</button>
-									{/if}
-								</div>
-							{/if}
-
-							{#if msg.isStreaming && !msg.content}
-								<div class="flex items-center gap-2 py-1">
-									<div class="flex items-center gap-1.5">
-										<span class="h-2 w-2 animate-bounce rounded-full bg-pink-600"></span>
-										<span
-											class="h-2 w-2 animate-bounce rounded-full bg-pink-600 [animation-delay:0.15s]"
-										></span>
-										<span
-											class="h-2 w-2 animate-bounce rounded-full bg-pink-600 [animation-delay:0.3s]"
-										></span>
-									</div>
-									<span class="text-xs font-bold text-slate-500">
-										{msg.webSearch
-											? 'Mencari data tren web...'
-											: 'Menganalisis data transaksi toko...'}
-									</span>
-								</div>
-							{:else}
-								<div
-									class="prose prose-sm max-w-none min-w-0 [overflow-wrap:anywhere] break-words text-slate-800"
-								>
-									<!-- renderMarkdown meng-escape semua &, <, > sebelum menyusun tag aman -->
-									<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-									{@html renderMarkdown(msg.content)}
-								</div>
-								{#if msg.isStreaming}
-									<span
-										class="inline-block h-3.5 w-1 animate-pulse rounded-full bg-pink-500 align-middle"
-									></span>
-								{/if}
-							{/if}
-
-							<div class="mt-3 border-t border-slate-100 pt-2 text-[10px] text-slate-400">
-								Analisis AI berbasis data cabang {selectedBranch.value || 'terpilih'}.
-							</div>
-						</div>
-					</div>
-				{/if}
-			{/each}
-
-			<!-- Saran Pertanyaan Lanjutan -->
-			{#if !s.isLoading}
-				<div class="mt-1 flex flex-wrap gap-1.5 pt-1">
-					{#each visibleFollowUps as item (item.query)}
-						<button
-							type="button"
-							onclick={() => handleAiAsk(item.query)}
-							class="cursor-pointer rounded-full border border-pink-200 bg-white px-3 py-1 text-[11px] font-bold text-pink-700 shadow-2xs hover:bg-pink-50 active:scale-95"
-						>
-							{item.label}
-						</button>
-					{/each}
-				</div>
-			{/if}
-		{/if}
+		<LaporanAIMessageList
+			messages={s.messages}
+			isLoading={s.isLoading}
+			branchName={selectedBranch.value}
+			{visibleSuggestions}
+			{visibleFollowUps}
+			{copiedId}
+			{copyFailedId}
+			onAsk={handleAiAsk}
+			onCopy={handleCopy}
+		/>
 	</div>
 
 	<!-- Input Bar Bawah Berwarna Tema Pink -->

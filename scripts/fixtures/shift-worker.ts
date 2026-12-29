@@ -251,7 +251,12 @@ export class ShiftFixture {
 			);
 			return hub.fetch(new Request('https://cashier.internal/web-order/command', req));
 		}
-		if (actionName === 'owner' || actionName === 'production' || actionName === 'ledger') {
+		if (
+			actionName === 'web-orders' ||
+			actionName === 'owner' ||
+			actionName === 'production' ||
+			actionName === 'ledger'
+		) {
 			const binding = getBranchDbBinding(branch);
 			const hub = new RealtimeDurableObject(
 				this.ctx as unknown as ConstructorParameters<typeof RealtimeDurableObject>[0],

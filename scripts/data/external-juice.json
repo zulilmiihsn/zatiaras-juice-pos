@@ -1,0 +1,242 @@
+[
+	{
+		"id": "1ca98024-cbd4-4d6c-a8f3-078938373f78",
+		"nama": "Jus anggur",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 20000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\"]"
+	},
+	{
+		"id": "22ac03e4-167d-4af5-aecb-ce06c8e535a6",
+		"nama": "Jus pisang",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 19000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\"]"
+	},
+	{
+		"id": "293e30d3-b456-4c55-942b-9a1ebb895020",
+		"nama": "Jus Naga",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 20000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\"]"
+	},
+	{
+		"id": "361a8781-b381-461b-8299-78afb675d9b7",
+		"nama": "Jus bit",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 24000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\"]"
+	},
+	{
+		"id": "3d9d79da-9dc7-4303-a1df-f006f8415348",
+		"nama": "Jus Pir",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\"]"
+	},
+	{
+		"id": "4693ea35-5683-48fa-9bf0-ce4c9ae48f63",
+		"nama": "Jus nangka",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\"]"
+	},
+	{
+		"id": "5c3a5c45-1abe-40dc-9c3a-b9d205e9f5f0",
+		"nama": "Jus Alpukat",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 20000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"17b7dd1a-fef5-4c21-a0b5-d94454cc8371\",\"0ee45061-2a1e-4ebb-8f7b-9f01f7979ae3\",\"4ca8c6db-af25-4f0f-aa06-2a2fbe9fd480\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"a25ada12-cc78-4240-9d28-8d998e1967ed\",\"c27ac51e-9da2-48bc-9c78-a972546a8f4c\",\"8e524f11-3ae9-4f6d-a9b2-6ef6551debf7\",\"72b51338-ba3f-4cb1-86ba-d1e1902a9a29\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\"]"
+	},
+	{
+		"id": "67fd8658-fa74-49a4-a8a1-bfa37cafc82c",
+		"nama": "Jus Melon",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\"]"
+	},
+	{
+		"id": "6bdec147-f337-4132-a7a0-8e9da74d4b37",
+		"nama": "Jus durian",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 25000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\"]"
+	},
+	{
+		"id": "7ec238ea-98f6-46af-8e59-17ae6452ea8a",
+		"nama": "Jus Sirsak",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\"]"
+	},
+	{
+		"id": "80aaa8e5-3cf0-4d59-a28f-1d3a66ccbb27",
+		"nama": "Jus Wortel",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 12000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\"]"
+	},
+	{
+		"id": "8265c662-104b-401a-98a5-0b0ad94cf878",
+		"nama": "Jus jeruk",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\"]"
+	},
+	{
+		"id": "907bbd65-1729-4f1d-a6b3-75ee0a12dc6a",
+		"nama": "Jus mangga",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 20000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\"]"
+	},
+	{
+		"id": "939fd2b5-586c-455a-8357-dee59c66ffee",
+		"nama": "Mangga kuini",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 18000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\"]"
+	},
+	{
+		"id": "9681def5-979b-4e32-a2a9-dbb267107730",
+		"nama": "Orange yakult",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 21000,
+		"tipe": "minuman",
+		"ekstra_ids": "[]"
+	},
+	{
+		"id": "97995074-9b15-4a1c-b442-e433833aceaa",
+		"nama": "Jus jambu biji",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 20000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\"]"
+	},
+	{
+		"id": "a92261da-136d-4b6b-ab61-7d8067efaf4a",
+		"nama": "Lemon peras",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\"]"
+	},
+	{
+		"id": "a928b3fa-9673-473f-9a13-c15f85aa0d6f",
+		"nama": "Jus pakcoy",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 12000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\"]"
+	},
+	{
+		"id": "b5053af0-38ea-4fc1-8ddf-67e30920e449",
+		"nama": "Jus Tomat",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\"]"
+	},
+	{
+		"id": "c35de829-d72f-4246-b748-839986a7846c",
+		"nama": "Jus Strawberry",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 25000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\"]"
+	},
+	{
+		"id": "c9ab5cdb-c9d1-41bd-845e-8204b17005ac",
+		"nama": "Jus Apel",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\"]"
+	},
+	{
+		"id": "d01eebdd-0b0e-45d6-bda0-ee65ac2ec1ba",
+		"nama": "Sirsak Yakult",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 25000,
+		"tipe": "minuman",
+		"ekstra_ids": "[]"
+	},
+	{
+		"id": "d134ab43-e56d-491c-b5af-909f9d960c81",
+		"nama": "Jus pepaya",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\"]"
+	},
+	{
+		"id": "d43a71b4-25c2-4db7-b381-999b99c9363f",
+		"nama": "Jus Timun",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 12000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\"]"
+	},
+	{
+		"id": "d496d248-98dc-40fb-8bc0-17c279fc1e71",
+		"nama": "Jus Nanas",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\"]"
+	},
+	{
+		"id": "dd15d7bc-41d4-4178-8e04-f7b403a5abda",
+		"nama": "Jus Kurma",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 24000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\"]"
+	},
+	{
+		"id": "e243f8d1-592a-4ef6-b62f-982557e3b6fd",
+		"nama": "Jus Pear",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": ""
+	},
+	{
+		"id": "e88bef80-1f0c-41b1-9ae0-59248a028eec",
+		"nama": "Jus pisang mix strawberry",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 25000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\"]"
+	},
+	{
+		"id": "eb56f974-7d74-4f6a-a0b0-7ea0671379de",
+		"nama": "Jus Semangka",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 15000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"2573669a-b068-4fe1-baeb-24f8f39c9caa\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\"]"
+	},
+	{
+		"id": "fefd6057-2f85-4f49-8efa-e58a5f68a6e9",
+		"nama": "Kiwi",
+		"kategori_id": "4bdba4e4-fb04-432b-95bc-d0d2c561fcab",
+		"harga": 20000,
+		"tipe": "minuman",
+		"ekstra_ids": "[\"47abf33e-c67f-43cb-9e31-4f1427c78f8e\",\"f153654f-5d73-479d-8b88-0f2c657b7808\",\"70798fa5-7b2a-4a51-9920-61493e67e8e0\",\"8b364415-80bf-4c82-8a17-1cf65e29c6a8\",\"90350ad8-5fb2-46e6-9216-8e783dd28bcf\",\"fd31f91e-be14-4d43-9f2d-be3e62313d9c\",\"ee0d3f49-3702-44c4-b0be-9ec7a2740316\",\"cc9a3925-a8a1-46e4-aeef-5d72fd5280fc\",\"c4560016-8b9c-4f05-8cea-58defbeeaae8\",\"c6c71c02-e4ee-41ef-9b7c-77cc5e6d8baf\",\"8307d6d5-83fc-4af7-8e84-cf8016da9818\",\"2573669a-b068-4fe1-baeb-24f8f39c9caa\"]"
+	}
+]

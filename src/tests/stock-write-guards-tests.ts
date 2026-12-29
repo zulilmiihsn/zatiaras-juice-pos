@@ -57,6 +57,84 @@ try {
 		)
 	]);
 
+	await db
+		.prepare(
+			`WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<100)
+		INSERT INTO bahan(id,cabang_id,nama,satuan,stok_saat_ini,is_active)
+		SELECT 'berat-'||n, 'samarinda', 'Bahan '||n,'gram',10,1 FROM nums`
+		)
+		.run();
+	const recipeSave = async (
+		count: number,
+		id?: string,
+		version?: string,
+		repeat = false,
+		beforeBatch?: () => Promise<unknown>
+	) => {
+		const request = event({
+			produk: { id, nama: 'Campuran', harga: 12500, lacak_bahan: true },
+			expected_recipe_version: version,
+			resep: Array.from({ length: count }, (_, i) => ({
+				bahan_id: 'berat-' + (1 + (repeat ? i % 50 : i)),
+				porsi: i < 50 ? 'reguler' : 'jumbo',
+				jumlah_per_item: 1
+			}))
+		});
+		if (beforeBatch) {
+			request.platform.env.DB_SAMARINDA_GROUP = new Proxy(db, {
+				get(target, key) {
+					if (key === 'batch')
+						return async (statements: Parameters<typeof db.batch>[0]) => {
+							await beforeBatch();
+							return target.batch(statements);
+						};
+					const value = Reflect.get(target, key);
+					return typeof value === 'function' ? value.bind(target) : value;
+				}
+			});
+		}
+		const response = (await ProductSave(request as never)) as Response;
+		return (await response.json()) as {
+			pending_sync: boolean;
+			sequence: number;
+			recipe_version: string;
+			data: { product: { id: string } };
+		};
+	};
+	const created = await recipeSave(99, undefined, undefined, true);
+	const recipeId = created.data.product.id;
+	assert.equal(created.pending_sync, false);
+	assert.equal(created.sequence, 0);
+	await expectStatus(() => recipeSave(100, recipeId), 409);
+	const original = created.recipe_version;
+	assert.equal(original.split(',').length, 99);
+	const insertLegacy = () =>
+		db
+			.prepare(
+				`INSERT INTO resep_produk (id,cabang_id,produk_id,bahan_id,porsi,jumlah_per_item)
+		 VALUES ('z-legacy','samarinda',?,'guard-bahan','reguler',1)`
+			)
+			.bind(recipeId)
+			.run();
+	const deleteLegacy = () => db.prepare("DELETE FROM resep_produk WHERE id='z-legacy'").run();
+	await expectStatus(() => recipeSave(100, recipeId, original, false, insertLegacy), 409);
+	await expectStatus(() => recipeSave(100, recipeId, original), 409);
+	await expectStatus(
+		() => recipeSave(100, recipeId, original + ',z-legacy', false, deleteLegacy),
+		409
+	);
+	await expectStatus(() => recipeSave(100, recipeId, original + ',z-legacy'), 409);
+	const current = await recipeSave(100, recipeId, created.recipe_version);
+	assert.notEqual(current.recipe_version, created.recipe_version);
+	await expectStatus(() => recipeSave(101, recipeId, current.recipe_version), 400);
+	await expectStatus(() => recipeSave(99, recipeId, created.recipe_version), 409);
+	const results = await Promise.allSettled([
+		recipeSave(100, recipeId, current.recipe_version, true),
+		recipeSave(99, recipeId, current.recipe_version, true)
+	]);
+	assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+	assert.equal(results.find((r) => r.status === 'rejected')?.reason.status, 409);
+
 	// Tracked: manual mutation allowed.
 	await BahanMutasiPost(
 		event({ payload: { bahan_id: 'guard-bahan', delta_jumlah: 1 } }) as unknown as Parameters<

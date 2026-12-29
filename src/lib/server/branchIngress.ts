@@ -1,5 +1,5 @@
 import { branchForOutlet, type BranchId } from './branchResolver';
-import { WEB_ORDER_NOTIFY_PATH } from './apiAuthPolicy';
+import { WEB_ORDER_NOTIFY_PATH, WEB_STOCK_PATH } from './apiAuthPolicy';
 import { WEB_INTAKE_PROOF_HEADER } from './webOrders/intakeProof';
 import { bodyErrorResponse, hasEmptyBody, readJsonBody, RequestBodyError } from './requestBody';
 import { constantTimeEqual } from './secureCompare';
@@ -146,8 +146,12 @@ export function createBranchIngress(options: IngressOptions) {
 		let branch: BranchId;
 		let proxied: Request;
 		const notify = request.method === 'POST' && url.pathname === WEB_ORDER_NOTIFY_PATH;
-		if (notify || (request.method === 'GET' && url.pathname === '/api/public/menu')) {
-			if (notify && (url.searchParams.size !== 1 || !(await hasEmptyBody(incoming))))
+		const stock = request.method === 'POST' && url.pathname === WEB_STOCK_PATH;
+		if (stock || notify || (request.method === 'GET' && url.pathname === '/api/public/menu')) {
+			if (
+				((notify || stock) && url.searchParams.size !== 1) ||
+				(notify && !(await hasEmptyBody(incoming)))
+			)
 				return new Response(null, { status: 400 });
 			// Menu publik situs pesan: cabang dari outlet; token Bearer tetap wajib dicek handler backend.
 			const outlet = url.searchParams.get('outlet') ?? '';
@@ -155,8 +159,18 @@ export function createBranchIngress(options: IngressOptions) {
 			if (!target || !routes.has(target)) return new Response(null, { status: 404 });
 			branch = target;
 			url.search = new URLSearchParams({ outlet }).toString();
+			let stockBody: string | undefined;
+			if (stock) {
+				try {
+					stockBody = JSON.stringify(await readJsonBody(incoming));
+				} catch (error) {
+					if (error instanceof RequestBodyError) return bodyErrorResponse(error);
+					throw error;
+				}
+			}
 			const menuHeaders = new Headers({ accept: 'application/json' });
 			const authorization = request.headers.get('authorization');
+			if (stock) menuHeaders.set('content-type', 'application/json');
 			if (authorization) menuHeaders.set('authorization', authorization);
 			if (notify) {
 				const intakeProof = request.headers.get(WEB_INTAKE_PROOF_HEADER);
@@ -166,7 +180,8 @@ export function createBranchIngress(options: IngressOptions) {
 			proxied = new Request(url, {
 				method: request.method,
 				signal: request.signal,
-				headers: menuHeaders
+				headers: menuHeaders,
+				body: stockBody
 			});
 		} else if (request.method === 'GET' && url.pathname === '/api/upload') {
 			const key = url.searchParams.get('key');

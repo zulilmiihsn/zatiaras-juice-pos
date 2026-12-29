@@ -1,7 +1,8 @@
 import { readKioskOfflineSession } from '$lib/auth/kioskOfflineSession';
 import { readKioskSales, type KioskSaleScope } from './kioskSaleOutbox';
 import { coordinatorCard, kioskLocalCards, type ProductionPage } from '$lib/utils/productionOrders';
-import type { StatusIntent, UiOrder } from '$lib/utils/orderQueueLocal';
+import type { StatusIntent } from '$lib/utils/orderQueueLocal';
+import type { UiOrder } from '$lib/utils/orderQueueCards';
 import { getOfflineSessionRevision } from '$lib/auth/offlineSession';
 import { KioskSessionExpired } from './kioskPosSession';
 

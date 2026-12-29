@@ -1,8 +1,8 @@
 // State UI, perintah, dan lifecycle halaman POS. Katalog dan keranjang ada di store pos/cart.
-import { isKasirRole } from '$lib/utils/roles';
 import { browser } from '$app/environment';
 import { goto } from '$app/navigation';
-import { createPosState, type PosProduct, type PosAddOn } from '$lib/stores/posState.svelte';
+import { createPosState, type PosProduct } from '$lib/stores/posState.svelte';
+import { createPosProductSheet } from '$lib/stores/posProductSheet.svelte';
 import { posCart } from '$lib/stores/posCart.svelte';
 import { userRole } from '$lib/stores/userRole.svelte';
 import { showToast } from '$lib/stores/toastState.svelte';
@@ -10,14 +10,11 @@ import { productService } from '$lib/services/productService';
 import { getSesiAktif } from '$lib/services/sesiTokoService';
 import {
 	evaluateAndAlertLowStock,
-	isStrictStockEnforcement,
-	getProductStockAvailability
+	isStrictStockEnforcement
 } from '$lib/services/stockAlertService';
 import { realtimeManager } from '$lib/realtime/realtimeManager';
 import { stockPolicyState } from '$lib/stores/stockPolicyState.svelte';
 import { debounce, fuzzySearch } from '$lib/utils/performance';
-import { securityUtils } from '$lib/utils/security';
-import { validateNumber, trimInput } from '$lib/utils/validation';
 import { ICE_OPTIONS, SUGAR_OPTIONS } from '$lib/utils/orderDetails';
 import { POS_SKELETON } from '$lib/constants/ui';
 import type { Ingredient } from '$lib/types/product';
@@ -26,10 +23,6 @@ import type { CartItem } from '$lib/types/cart';
 
 import { getKioskPos, kioskDisplayCatalog } from '$lib/services/kioskPosSession';
 import { readPendingKioskPayment } from '$lib/services/kioskPosPayment';
-import { isCustomCartItem } from '$lib/utils/cartPricing';
-
-const CART_PRICE_CHANGED =
-	'Harga item di keranjang berubah. Hapus item lama sebelum menambah lagi.';
 
 export function createPosPageState() {
 	const kiosk = getKioskPos();
@@ -147,44 +140,20 @@ export function createPosPageState() {
 	const sugarOptions = SUGAR_OPTIONS;
 	const iceOptions = ICE_OPTIONS;
 
-	let showModal = $state(false);
-	let selectedProductId = $state<string | number | null>(null);
-	const selectedProduct = $derived(
-		products.find((product) => String(product.id) === String(selectedProductId)) ?? null
-	);
-	$effect(() => {
-		if (selectedProductId !== null && !selectedProduct) showModal = false;
+	const sheet = createPosProductSheet({
+		pos,
+		cart,
+		kiosk,
+		products: () => products,
+		addOns: () => addOns,
+		strictStockMode: () => strictStockMode,
+		sesiAktif: () => sesiAktif,
+		currentUserRole: () => currentUserRole,
+		qtyInCart,
+		showToastNotif,
+		showErrorNotif,
+		closeCartSheet: () => (showCartModal = false)
 	});
-	let selectedPorsi = $state<'reguler' | 'jumbo'>('reguler');
-	$effect(() => {
-		if (
-			selectedProduct &&
-			(selectedProduct.tipe !== 'minuman' ||
-				!selectedProduct.harga_jumbo ||
-				selectedProduct.harga_jumbo <= 0)
-		)
-			selectedPorsi = 'reguler';
-	});
-	let selectedAddOns = $state<Array<string | number>>([]);
-	$effect(() => {
-		if (!selectedProduct) return;
-		const allowed = new Set((selectedProduct.ekstra_ids ?? []).map(String));
-		const available = new Set(addOns.map((addOn) => String(addOn.id)));
-		const retained = selectedAddOns.filter(
-			(id) => allowed.has(String(id)) && available.has(String(id))
-		);
-		if (retained.length !== selectedAddOns.length) selectedAddOns = retained;
-	});
-	let selectedSugar = $state('normal');
-	let selectedIce = $state('normal');
-	$effect(() => {
-		if (selectedProduct && selectedProduct.tipe !== 'minuman') {
-			selectedSugar = 'normal';
-			selectedIce = 'normal';
-		}
-	});
-	let jumlah = $state(1);
-	let selectedNote = $state('');
 
 	let imageError = $state<Record<string, boolean>>({});
 
@@ -201,19 +170,6 @@ export function createPosPageState() {
 	// Memoized computed values
 	const totalItems = $derived(cart.totalItems);
 	const totalHarga = $derived(cart.totalHarga);
-
-	const currentAddOnsTotal = $derived(
-		(addOns || [])
-			.filter((a: PosAddOn) => selectedAddOns.includes(a.id))
-			.reduce((acc: number, a: PosAddOn) => acc + (Number(a.harga) || 0), 0)
-	);
-	const currentBasePrice = $derived(
-		selectedPorsi === 'jumbo'
-			? (selectedProduct?.harga_jumbo ?? selectedProduct?.harga ?? 0)
-			: (selectedProduct?.harga ?? 0)
-	);
-	const currentItemUnitPrice = $derived(currentBasePrice + currentAddOnsTotal);
-	const currentItemTotalPrice = $derived(currentItemUnitPrice * jumlah);
 
 	// Memoized filtered products
 	const filteredProducts = $derived(
@@ -247,201 +203,12 @@ export function createPosPageState() {
 
 	let showCartModal = $state(false);
 	function openCartModal() {
-		showModal = false;
+		sheet.showModal = false;
 		showCartModal = true;
 	}
 	function closeCartModal() {
 		showCartModal = false;
 	}
-	function handleDecCartItem(idx: number): void {
-		const currentItem = cart.items[idx];
-		if (!currentItem) return;
-		if (currentItem.jumlah <= 1) {
-			cart.removeItem(idx);
-		} else {
-			cart.updateItemQuantity(idx, currentItem.jumlah - 1);
-		}
-	}
-	function handleIncCartItem(idx: number): void {
-		const currentItem = cart.items[idx];
-		if (!currentItem) return;
-		if (!isCustomCartItem(currentItem)) {
-			const product = products.find((item) => String(item.id) === String(currentItem.product.id));
-			const permitted = new Set((product?.ekstra_ids ?? []).map(String));
-			const selectedIds = new Set((currentItem.addOns ?? []).map((item) => String(item.id)));
-			const selected = addOns.filter(
-				(item) => selectedIds.has(String(item.id)) && permitted.has(String(item.id))
-			);
-			if (!product || !cart.matchesCurrentPrices(idx, product, selected)) {
-				showErrorNotif(CART_PRICE_CHANGED);
-				return;
-			}
-		}
-
-		if (strictStockMode) {
-			const avail = getProductStockAvailability(
-				currentItem.product,
-				currentItem.porsi || 'reguler',
-				pos.bahanData,
-				pos.resepData
-			);
-			if (avail.isOutOfStock) {
-				showToastNotif(
-					`Stok "${currentItem.product.nama}" habis (${avail.limitingReason || 'bahan tidak cukup'}).`,
-					'warning'
-				);
-				return;
-			}
-			if (avail.availableStock !== null) {
-				const currentTotalInCart = qtyInCart(currentItem.product.id);
-				if (currentTotalInCart + 1 > avail.availableStock) {
-					showToastNotif(
-						`Stok "${currentItem.product.nama}" hanya tersisa ${avail.availableStock} porsi. Tidak dapat menambah lagi.`,
-						'warning'
-					);
-					return;
-				}
-			}
-		}
-
-		if (currentItem.jumlah < 99) {
-			cart.updateItemQuantity(idx, currentItem.jumlah + 1);
-		}
-	}
-
-	function openAddOnModal(product: PosProduct): void {
-		if (strictStockMode) {
-			const avail = getProductStockAvailability(product, 'reguler', pos.bahanData, pos.resepData);
-			if (avail.isOutOfStock) {
-				showToastNotif(
-					`Stok "${product.nama}" habis (${avail.limitingReason || 'bahan tidak cukup'}). Tidak dapat dimasukkan ke keranjang.`,
-					'warning'
-				);
-				return;
-			}
-			if (avail.availableStock !== null) {
-				const currentTotalInCart = qtyInCart(product.id);
-				if (currentTotalInCart >= avail.availableStock) {
-					showToastNotif(
-						`Stok "${product.nama}" tersisa ${avail.availableStock} porsi dan sudah ada ${currentTotalInCart} di keranjang. Tidak dapat menambah lagi.`,
-						'warning'
-					);
-					return;
-				}
-			}
-		}
-
-		showCartModal = false;
-		selectedProductId = product.id;
-		selectedPorsi = 'reguler';
-		selectedAddOns = [];
-		selectedSugar = 'normal';
-		selectedIce = 'normal';
-		jumlah = 1;
-		selectedNote = '';
-		showModal = true;
-	}
-
-	function closeModal() {
-		showModal = false;
-	}
-
-	function toggleAddOn(id: string | number): void {
-		if (selectedAddOns.includes(id)) {
-			selectedAddOns = selectedAddOns.filter((a) => a !== id);
-		} else {
-			selectedAddOns = [...selectedAddOns, id];
-		}
-	}
-
-	// Optimized cart operations
-	function addToCart() {
-		if (pos.isCatalogExpired) {
-			showErrorNotif('Katalog POS kedaluwarsa. Hubungkan perangkat lalu muat ulang menu.');
-			return;
-		}
-		// Blokir kasir jika sesi toko belum dibuka
-		if (
-			kiosk
-				? kiosk.session.shiftStatus.state !== 'open'
-				: isKasirRole(currentUserRole) && !sesiAktif
-		) {
-			showErrorNotif('Toko belum dibuka. Silakan buka toko terlebih dahulu!');
-			return;
-		}
-		// Validate quantity
-		const qtyValidation = validateNumber(jumlah, { required: true, min: 1, max: 99 });
-		if (!qtyValidation.isValid) {
-			showErrorNotif(qtyValidation.errors.join(', '));
-			return;
-		}
-
-		// Strict Stock Validation saat memasukkan ke keranjang (Unit & Bahan Resep)
-		if (strictStockMode && selectedProduct) {
-			const avail = getProductStockAvailability(
-				selectedProduct,
-				selectedPorsi,
-				pos.bahanData,
-				pos.resepData
-			);
-			if (avail.isOutOfStock) {
-				showToastNotif(
-					`Stok "${selectedProduct.nama}" habis (${avail.limitingReason || 'bahan tidak cukup'}). Tidak dapat dimasukkan ke keranjang.`,
-					'warning'
-				);
-				showModal = false;
-				return;
-			}
-
-			if (avail.availableStock !== null) {
-				const currentTotalInCart = qtyInCart(selectedProduct!.id);
-				if (currentTotalInCart + jumlah > avail.availableStock) {
-					showToastNotif(
-						`Stok "${selectedProduct.nama}" tidak cukup (tersisa ${avail.availableStock} porsi, sudah ada ${currentTotalInCart} di keranjang).`,
-						'warning'
-					);
-					return;
-				}
-			}
-		}
-
-		// Check rate limiting
-		if (!securityUtils.checkFormRateLimit('pos_add_to_cart')) {
-			showErrorNotif('Terlalu banyak item ditambahkan. Silakan tunggu sebentar.');
-			return;
-		}
-
-		const trimmedSugar = trimInput(selectedSugar);
-		const trimmedIce = trimInput(selectedIce);
-
-		if (selectedProduct) {
-			const addOnsSelected = addOns.filter((a: PosAddOn) => selectedAddOns.includes(a.id));
-			const added = cart.addItem(
-				selectedProduct,
-				addOnsSelected,
-				selectedPorsi,
-				trimmedSugar,
-				trimmedIce,
-				jumlah,
-				selectedNote
-			);
-			if (!added) {
-				showErrorNotif(CART_PRICE_CHANGED);
-				return;
-			}
-
-			// Log successful add to cart
-			securityUtils.logSecurityEvent('product_added_to_cart', {
-				product: selectedProduct.nama,
-				porsi: selectedPorsi,
-				jumlah,
-				totalItems: cart.items.length
-			});
-		}
-
-		showModal = false;
-	}
-
 	function handleImgError(id: string) {
 		imageError = { ...imageError, [id]: true };
 	}
@@ -449,31 +216,6 @@ export function createPosPageState() {
 	function goToBayar() {
 		showCartModal = false;
 		goto('/pos/bayar');
-	}
-
-	function incQty() {
-		if (strictStockMode && selectedProduct) {
-			const avail = getProductStockAvailability(
-				selectedProduct,
-				selectedPorsi,
-				pos.bahanData,
-				pos.resepData
-			);
-			if (avail.availableStock !== null) {
-				const currentTotalInCart = qtyInCart(selectedProduct!.id);
-				if (currentTotalInCart + jumlah + 1 > avail.availableStock) {
-					showToastNotif(
-						`Maksimal ${Math.max(0, avail.availableStock - currentTotalInCart)} porsi lagi untuk stok yang tersedia.`,
-						'warning'
-					);
-					return;
-				}
-			}
-		}
-		if (jumlah < 99) jumlah++;
-	}
-	function decQty() {
-		if (jumlah > 1) jumlah--;
 	}
 
 	function showToastNotif(
@@ -519,10 +261,10 @@ export function createPosPageState() {
 		selectedCategory = String(id);
 	}
 	function handleOpenAddOnModal(product: PosProduct): void {
-		openAddOnModal(product);
+		sheet.openAddOnModal(product);
 	}
 	function handleShowCustomItemModal(): void {
-		jumlah = 1;
+		sheet.jumlah = 1;
 		showCustomItemModal = true;
 	}
 	function handleImgErrorId(id: string | number): void {
@@ -540,43 +282,43 @@ export function createPosPageState() {
 			return selectedCategory;
 		},
 		get showModal() {
-			return showModal;
+			return sheet.showModal;
 		},
 		set showModal(value) {
-			showModal = value;
+			sheet.showModal = value;
 		},
 		get selectedProduct() {
-			return selectedProduct;
+			return sheet.selectedProduct;
 		},
 		get selectedPorsi() {
-			return selectedPorsi;
+			return sheet.selectedPorsi;
 		},
 		set selectedPorsi(value) {
-			selectedPorsi = value;
+			sheet.selectedPorsi = value;
 		},
 		get selectedAddOns() {
-			return selectedAddOns;
+			return sheet.selectedAddOns;
 		},
 		get selectedSugar() {
-			return selectedSugar;
+			return sheet.selectedSugar;
 		},
 		set selectedSugar(value) {
-			selectedSugar = value;
+			sheet.selectedSugar = value;
 		},
 		get selectedIce() {
-			return selectedIce;
+			return sheet.selectedIce;
 		},
 		set selectedIce(value) {
-			selectedIce = value;
+			sheet.selectedIce = value;
 		},
 		get jumlah() {
-			return jumlah;
+			return sheet.jumlah;
 		},
 		get selectedNote() {
-			return selectedNote;
+			return sheet.selectedNote;
 		},
 		set selectedNote(value) {
-			selectedNote = value;
+			sheet.selectedNote = value;
 		},
 		get imageError() {
 			return imageError;
@@ -615,7 +357,7 @@ export function createPosPageState() {
 			return totalHarga;
 		},
 		get currentItemTotalPrice() {
-			return currentItemTotalPrice;
+			return sheet.currentItemTotalPrice;
 		},
 		get filteredProducts() {
 			return filteredProducts;
@@ -640,14 +382,14 @@ export function createPosPageState() {
 		handleSearchInput,
 		openCartModal,
 		closeCartModal,
-		handleDecCartItem,
-		handleIncCartItem,
-		closeModal,
-		toggleAddOn,
-		addToCart,
+		handleDecCartItem: sheet.handleDecCartItem,
+		handleIncCartItem: sheet.handleIncCartItem,
+		closeModal: sheet.closeModal,
+		toggleAddOn: sheet.toggleAddOn,
+		addToCart: sheet.addToCart,
 		goToBayar,
-		incQty,
-		decQty,
+		incQty: sheet.incQty,
+		decQty: sheet.decQty,
 		clearCart,
 		addCustomItemToCart,
 		cartItemKey,

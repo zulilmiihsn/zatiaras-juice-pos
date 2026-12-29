@@ -6,7 +6,7 @@ import {
 	parseCreateReconciliationBody,
 	requireReconciliationOwner
 } from '$lib/server/stock/stockReconciliationApi';
-import { createBranchStockReconciliation } from '$lib/server/stock/stockReconciliation';
+import { createBranchStockReconciliation } from '$lib/server/stock/stockReconciliationBranch';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, platform, locals }) => {

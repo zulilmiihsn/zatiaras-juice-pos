@@ -1,6 +1,6 @@
 import type { BranchContext } from '../branchResolver';
 import type { StockPolicyActor } from '../stock/stockPolicy';
-import type { StockReconciliationJob } from '../stock/stockReconciliation';
+import type { StockReconciliationJob } from '../stock/stockReconciliationModel';
 import { requestKioskOwner } from './kioskOwnerClient';
 
 export const OWNER_KIOSK_STOCK_RECONCILIATION = '/owner/stock-reconciliation';

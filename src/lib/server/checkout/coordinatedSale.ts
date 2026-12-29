@@ -7,6 +7,7 @@ import {
 } from '$lib/utils/kioskSaleInput';
 import { formatDateYmdWita } from '$lib/utils/dateTime';
 import type { BranchContext } from '../branchResolver';
+import { reserveSaleResolution, type Replacement } from '../kiosk/kioskSaleResolution';
 import { resolveCheckoutQuote } from './quoteResolution';
 import { buildReceiptFromQuote } from './checkoutReceipt';
 import { CheckoutDomainError, normalizeMoney, normalizePaymentMethod } from './utils';
@@ -310,7 +311,8 @@ export async function recordCoordinatedSale(
 	stockPolicyEpoch?: string,
 	alarmAt?: number,
 	source: 'device' | 'web' = 'device',
-	prepared = false
+	prepared = false,
+	device?: { body: Record<string, unknown>; replacement?: Replacement }
 ) {
 	const input = parseSale(raw, source);
 	const key = `sale:request:${input.id}`;
@@ -323,7 +325,7 @@ export async function recordCoordinatedSale(
 	).join('');
 	type Record = CoordinatedSaleRecord;
 	function replay(prior: Record) {
-		if (prior.fingerprint !== fingerprint)
+		if (device?.replacement || prior.fingerprint !== fingerprint)
 			throw new CheckoutDomainError(409, 'ID penjualan sudah dipakai untuk transaksi lain');
 		return { status: 'replayed', receipt: prior.receipt, orderNumber: prior.orderNumber } as const;
 	}
@@ -353,6 +355,10 @@ export async function recordCoordinatedSale(
 	return storage.transaction(async (tx) => {
 		const prior = await tx.get<Record>(key);
 		if (prior) return replay(prior);
+		const originalPrepared =
+			source === 'device'
+				? await reserveSaleResolution(tx, branch, userId, input.id, input.shiftId, now, device)
+				: undefined;
 		if (source === 'web' && (await tx.get(rejectedWebSaleKey(input.id))))
 			throw new CheckoutDomainError(409, 'Pesanan web sudah ditolak');
 		const shift = await tx.get<Parameters<typeof addCoordinatedSaleTotals>[1] | null>(
@@ -366,7 +372,11 @@ export async function recordCoordinatedSale(
 		const handoff = await tx.get<{ date: string }>('sale:handoff');
 		if (!handoff || orderDate < handoff.date)
 			throw new CheckoutDomainError(409, 'Penghitung antrean kios belum dialihkan');
-		const inventoryMode = await reserveKioskInventory(tx, input.items);
+		const inventoryMode = await reserveKioskInventory(
+			tx,
+			input.items,
+			source === 'web' ? input.id.slice('web:'.length) : undefined
+		);
 		const counter = 'sale:counter:' + orderDate;
 		const orderNumber = ((await tx.get<number>(counter)) ?? 0) + 1;
 		if (!Number.isSafeInteger(orderNumber))
@@ -377,7 +387,9 @@ export async function recordCoordinatedSale(
 			'sale-recorded',
 			key,
 			alarmAt,
-			source === 'device' && prepared ? { by: userId, at: new Date(now).toISOString() } : undefined
+			source === 'device' && (originalPrepared ?? prepared)
+				? { by: userId, at: new Date(now).toISOString() }
+				: undefined
 		);
 		await tx.put(key, {
 			projectionSequence,

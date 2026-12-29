@@ -1,7 +1,7 @@
 import { error as kitError } from '@sveltejs/kit';
 import { isOwnerRole } from '$lib/utils/roles';
 import { DomainError } from '$lib/server/domainError';
-import { type StockReconciliationCountInput } from '$lib/server/stock/stockReconciliation';
+import { type StockReconciliationCountInput } from '$lib/server/stock/stockReconciliationModel';
 
 function exactObject(
 	value: unknown,

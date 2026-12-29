@@ -1,3 +1,4 @@
+import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 import { productService } from '$lib/services/productService';
 import { transactionService } from '$lib/services/transactionService';
 import type { AddOn, HppSettings, Ingredient, ProductRecipe } from '$lib/types/product';
@@ -15,8 +16,26 @@ export interface HppParsedItem {
 export function createMenuCrud() {
 	return {
 		load: () => productService.getProducts(),
-		loadRecipes: async (productId?: string | number): Promise<ProductRecipe[]> =>
-			(await productService.getProductRecipes(productId)) as unknown as ProductRecipe[],
+		loadRecipes: async (productId: string | number): Promise<ProductRecipe[]> => {
+			const branch = selectedBranch.value;
+			const rows = await productService.getProductRecipes(productId);
+			if (
+				rows.some(
+					(row) =>
+						String(row.produk_id) !== String(productId) ||
+						row.cabang_id !== branch ||
+						typeof row.id !== 'string' ||
+						!row.id.trim() ||
+						typeof row.bahan_id !== 'string' ||
+						!row.bahan_id.trim() ||
+						!Number.isFinite(row.jumlah_per_item) ||
+						Number(row.jumlah_per_item) <= 0 ||
+						(row.porsi !== 'reguler' && row.porsi !== 'jumbo')
+				)
+			)
+				throw new Error('Data resep tidak sesuai menu atau cabang.');
+			return rows as unknown as ProductRecipe[];
+		},
 		save: (payload: Record<string, unknown>, id?: string | number | null) =>
 			id
 				? transactionService.updateRows('produk', payload, { id: String(id) })

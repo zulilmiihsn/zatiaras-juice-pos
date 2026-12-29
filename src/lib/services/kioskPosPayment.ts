@@ -163,7 +163,7 @@ async function submitPaymentIntent(
 		if (isKioskTemporaryStatus(result.status))
 			window.dispatchEvent(new Event(KIOSK_PAYMENT_UNCERTAIN));
 		// An unrelated 409 or lost reply cannot retire an uncertain payment.
-		if (action === 'retry' && result.coordinatorRejected) {
+		if ((action === 'retry' || sale.qrisConfirmed) && result.coordinatorRejected) {
 			const reason =
 				result.message + ' Jangan tagih ulang. Cocokkan pembayaran dan riwayat dengan pemilik.';
 			// If IndexedDB is full, resume the local handoff without contacting the coordinator again.

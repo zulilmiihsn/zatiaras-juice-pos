@@ -5,26 +5,16 @@
 	import { fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { createOrderQueueState } from '$lib/stores/orderQueueState.svelte';
-	import AppModal from '$lib/components/shared/AppModal.svelte';
-	import { formatRupiah } from '$lib/utils/currency';
-	import { isTodayWita, WITA_TIME_ZONE } from '$lib/utils/dateTime';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-	import Check from '@lucide/svelte/icons/check';
-	import Play from '@lucide/svelte/icons/play';
-	import Undo2 from '@lucide/svelte/icons/undo-2';
-	import WifiOff from '@lucide/svelte/icons/wifi-off';
 	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
 	import Search from '@lucide/svelte/icons/search';
 	import X from '@lucide/svelte/icons/x';
-	import type { UiOrder } from '$lib/utils/orderQueueLocal';
-	import { formatNomorHarian } from '$lib/utils/orderNumber';
-	import NomorPesananLabel from '$lib/components/shared/NomorPesananLabel.svelte';
-	import OrderItemsList from '$lib/components/antrean/OrderItemsList.svelte';
-	import PrintWebOrderButton from '$lib/components/antrean/PrintWebOrderButton.svelte';
+	import type { UiOrder } from '$lib/utils/orderQueueCards';
 	import WebOrdersPanel from '$lib/components/antrean/WebOrdersPanel.svelte';
-	import OrderContact from '$lib/components/antrean/OrderContact.svelte';
-	import { webOrderIdFromKey } from '$lib/utils/webOrderKey';
 	import { webOrders } from '$lib/stores/webOrders.svelte';
+	import QueueTabs from '$lib/components/antrean/QueueTabs.svelte';
+	import OrderCard from '$lib/components/antrean/OrderCard.svelte';
+	import OrderDetailDialog from '$lib/components/antrean/OrderDetailDialog.svelte';
 	import { getOfflineSessionRevision, hasManagedCashierSession } from '$lib/auth/offlineSession';
 	import { readKioskOfflineSession } from '$lib/auth/kioskOfflineSession';
 	import { refreshKioskSnapshot } from '$lib/services/kioskOfflineReadiness';
@@ -114,31 +104,6 @@
 		};
 	});
 
-	function formatWaktu(iso: string): string {
-		const date = new Date(iso);
-		if (!Number.isFinite(date.getTime())) return '--:--';
-		try {
-			return new Intl.DateTimeFormat('id-ID', {
-				hour: '2-digit',
-				minute: '2-digit',
-				timeZone: WITA_TIME_ZONE
-			}).format(date);
-		} catch {
-			return '--:--';
-		}
-	}
-
-	function formatTanggal(iso: string): string {
-		const date = new Date(iso);
-		if (!Number.isFinite(date.getTime())) return '--';
-		return new Intl.DateTimeFormat('id-ID', {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric',
-			timeZone: WITA_TIME_ZONE
-		}).format(date);
-	}
-
 	function isSyncing(card: UiOrder): boolean {
 		return Boolean(s.syncing[card.idempotency_key]);
 	}
@@ -177,88 +142,17 @@
 				<RefreshCw class="h-4.5 w-4.5 stroke-[2.2]" />
 			</button>
 
-			<div
-				class="relative flex min-w-0 rounded-full border border-white/40 bg-white/25 p-1 backdrop-blur-xl"
-				role="tablist"
-				aria-label="Status pesanan"
-			>
-				<div
-					class="absolute top-1 bottom-1 left-1 z-0 rounded-full bg-white shadow-md transition-transform duration-200 ease-out"
-					style="width: calc((100% - 8px) / 3); transform: translateX({s.activeTab === 'processing'
-						? '100%'
-						: s.activeTab === 'done'
-							? '200%'
-							: '0'});"
-				></div>
-				<button
-					type="button"
-					role="tab"
-					aria-label="Masuk"
-					disabled={!s.started}
-					aria-describedby={incomingCount ? 'queue-count-pending' : undefined}
-					aria-selected={s.activeTab === 'pending'}
-					class="z-10 flex h-9 min-h-0 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-xs font-bold transition-all duration-200 focus:outline-none max-[379px]:h-12 max-[379px]:flex-col max-[379px]:gap-0.5 md:h-10 md:text-sm {s.activeTab ===
-					'pending'
-						? 'text-pink-700'
-						: 'text-white'}"
-					onclick={() => {
-						if (!s.kioskOnly) webOrders.current?.refresh();
-						void s.setTab('pending');
-					}}
-				>
-					Masuk
-					{#if incomingCount > 0}
-						<span
-							id="queue-count-pending"
-							data-testid="queue-tab-count"
-							class="queue-tab-count"
-							class:queue-tab-count-active={s.activeTab === 'pending'}
-							title={s.tabCountsCached ? 'Pesanan tersimpan di perangkat' : 'Jumlah pesanan masuk'}
-							>{incomingCount}</span
-						>
-					{/if}
-				</button>
-				<button
-					type="button"
-					role="tab"
-					aria-label="Diproses"
-					disabled={!s.started}
-					aria-describedby={s.tabCounts?.processing ? 'queue-count-processing' : undefined}
-					aria-selected={s.activeTab === 'processing'}
-					class="z-10 flex h-9 min-h-0 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-xs font-bold transition-all duration-200 focus:outline-none max-[379px]:h-12 max-[379px]:flex-col max-[379px]:gap-0.5 md:h-10 md:text-sm {s.activeTab ===
-					'processing'
-						? 'text-pink-700'
-						: 'text-white'}"
-					onclick={() => s.setTab('processing')}
-				>
-					Diproses
-					{#if s.tabCounts && s.tabCounts.processing > 0}
-						<span
-							id="queue-count-processing"
-							data-testid="queue-tab-count"
-							class="queue-tab-count"
-							class:queue-tab-count-active={s.activeTab === 'processing'}
-							title={s.tabCountsCached
-								? 'Pesanan tersimpan di perangkat'
-								: 'Jumlah pesanan diproses'}>{s.tabCounts.processing}</span
-						>
-					{/if}
-				</button>
-				<button
-					type="button"
-					role="tab"
-					aria-label="Selesai"
-					disabled={!s.started}
-					aria-selected={s.activeTab === 'done'}
-					class="z-10 flex h-9 min-h-0 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-xs font-bold transition-all duration-200 focus:outline-none max-[379px]:h-12 max-[379px]:flex-col max-[379px]:gap-0.5 md:h-10 md:text-sm {s.activeTab ===
-					'done'
-						? 'text-pink-700'
-						: 'text-white'}"
-					onclick={() => s.setTab('done')}
-				>
-					Selesai
-				</button>
-			</div>
+			<QueueTabs
+				activeTab={s.activeTab}
+				started={s.started}
+				{incomingCount}
+				tabCounts={s.tabCounts}
+				tabCountsCached={s.tabCountsCached}
+				onSelect={(tab) => {
+					if (tab === 'pending' && !s.kioskOnly) webOrders.current?.refresh();
+					void s.setTab(tab);
+				}}
+			/>
 			<!-- Tombol cari: ganti spacer penyeimbang agar pil tetap tengah -->
 			<button
 				type="button"
@@ -443,130 +337,15 @@
 		{:else}
 			<div class="space-y-3">
 				{#each s.filteredItems as card (card.idempotency_key)}
-					{@const orderId = webOrderIdFromKey(card.idempotency_key)}
-					<article
-						class="rounded-[24px] border border-white/60 bg-white/90 p-4 shadow-xl backdrop-blur-lg md:p-5"
-					>
-						<div class="flex items-start justify-between gap-3">
-							<div class="min-w-0">
-								<NomorPesananLabel
-									nomor={card.nomor_harian}
-									menunggu={card.unsynced}
-									kelas="text-3xl font-extrabold tabular-nums leading-none tracking-tight text-pink-700"
-									kelasMenunggu="text-3xl font-extrabold tabular-nums leading-none tracking-tight text-amber-600"
-								/>
-								<div class="mt-1 text-base font-extrabold wrap-anywhere text-slate-900">
-									{card.nama_pelanggan || 'Tanpa nama'}
-								</div>
-								<div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-									<span
-										>{s.activeTab !== 'done' && now && isTodayWita(card.waktu, now)
-											? 'Hari ini'
-											: formatTanggal(card.waktu)}</span
-									>
-									<span aria-hidden="true">·</span>
-									<span>{formatWaktu(card.waktu)} WITA</span>
-									<span aria-hidden="true">·</span>
-									<span>{card.items.reduce((n, i) => n + i.jumlah, 0)} gelas</span>
-									{#if card.production}
-										<span class="rounded-full bg-amber-50 px-2 py-1 font-bold text-amber-900">
-											{card.production === 'device'
-												? 'Di HP ini · belum terkirim'
-												: 'Menunggu sinkronisasi'}
-										</span>
-									{/if}
-									{#if card.unsynced && card.production !== 'device'}
-										<span
-											class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800"
-										>
-											<WifiOff class="h-3 w-3" />
-											Belum tersinkron
-										</span>
-									{/if}
-								</div>
-							</div>
-							{#if s.activeTab === 'pending'}
-								<div class="flex shrink-0 flex-col items-stretch gap-2">
-									<button
-										type="button"
-										disabled={isSyncing(card)}
-										class="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-sky-200 bg-white px-5 text-sm font-bold text-sky-700 shadow-2xs transition-all active:scale-95 disabled:cursor-wait disabled:opacity-60"
-										onclick={() => s.setStatus(card, 'processing')}
-										aria-label={`Mulai proses pesanan ${card.nama_pelanggan || card.idempotency_key}`}
-									>
-										<Play class="h-4 w-4 stroke-[2.5]" />
-										{isSyncing(card) ? 'Menyimpan' : 'Proses'}
-									</button>
-									<button
-										type="button"
-										disabled={isSyncing(card)}
-										class="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 px-5 text-sm font-bold text-white shadow-md transition-all active:scale-95 disabled:cursor-wait disabled:opacity-60"
-										onclick={() => s.setStatus(card, 'done')}
-										aria-label={`Tandai selesai pesanan ${card.nama_pelanggan || card.idempotency_key}`}
-									>
-										<Check class="h-4 w-4 stroke-[2.5]" />
-										{isSyncing(card) ? 'Menyimpan' : 'Selesai'}
-									</button>
-								</div>
-							{:else if s.activeTab === 'processing'}
-								<div class="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row">
-									{#if !s.kioskOnly}
-										<PrintWebOrderButton orderKey={card.idempotency_key} />
-									{/if}
-									<button
-										type="button"
-										disabled={isSyncing(card)}
-										class="flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 px-5 text-sm font-bold text-white shadow-md transition-all active:scale-95 disabled:cursor-wait disabled:opacity-60"
-										onclick={() => s.setStatus(card, 'done')}
-										aria-label={`Tandai selesai pesanan ${card.nama_pelanggan || card.idempotency_key}`}
-									>
-										<Check class="h-4 w-4 stroke-[2.5]" />
-										{isSyncing(card) ? 'Menyimpan' : 'Selesai'}
-									</button>
-								</div>
-							{:else if !card.production}
-								<button
-									type="button"
-									disabled={isSyncing(card)}
-									class="flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-5 text-sm font-bold text-slate-700 shadow-2xs transition-all active:scale-95 disabled:cursor-wait disabled:opacity-60"
-									onclick={() => s.setStatus(card, 'processing')}
-									aria-label={`Buka kembali pesanan ${card.nama_pelanggan || card.idempotency_key}`}
-								>
-									<Undo2 class="h-4 w-4" />
-									{isSyncing(card) ? 'Menyimpan' : 'Buka kembali'}
-								</button>
-							{/if}
-						</div>
-						{#if orderId && !s.kioskOnly}
-							<OrderContact {orderId} phone={webOrders.current?.contactFor(orderId)} />
-						{/if}
-						{#if s.activeTab === 'done'}
-							<div
-								class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"
-							>
-								<span class="text-sm font-bold text-slate-800">
-									{card.nominal !== null
-										? `Total Rp${formatRupiah(card.nominal)}`
-										: 'Total belum tersedia'}
-								</span>
-								<div class="flex flex-wrap items-center gap-2">
-									{#if !s.kioskOnly}
-										<PrintWebOrderButton orderKey={card.idempotency_key} />
-									{/if}
-									<button
-										type="button"
-										class="min-h-[44px] cursor-pointer rounded-full px-4 text-sm font-bold text-pink-700 hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600"
-										onclick={() => (selectedKey = card.idempotency_key)}
-										aria-label={`Lihat detail pesanan ${card.nama_pelanggan || formatNomorHarian(card.nomor_harian) || 'tanpa nama'}`}
-									>
-										Lihat detail
-									</button>
-								</div>
-							</div>
-						{:else}
-							<OrderItemsList items={card.items} />
-						{/if}
-					</article>
+					<OrderCard
+						{card}
+						activeTab={s.activeTab}
+						{now}
+						kioskOnly={s.kioskOnly}
+						syncing={isSyncing(card)}
+						onStatus={(target) => s.setStatus(card, target)}
+						onDetail={() => (selectedKey = card.idempotency_key)}
+					/>
 				{/each}
 			</div>
 		{/if}
@@ -592,53 +371,11 @@
 	</main>
 </div>
 
-<AppModal
+<OrderDetailDialog
+	card={selectedCard}
 	open={Boolean(selectedCard) && s.activeTab === 'done'}
-	label="Detail pesanan"
-	size="sm"
-	align="center"
-	panelClass="bg-white"
 	onClose={() => (selectedKey = null)}
->
-	{#if selectedCard}
-		<div class="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-			<h2 class="truncate text-base font-extrabold text-slate-900" id="antrean-detail-title">
-				Detail pesanan {selectedCard.nama_pelanggan || 'Tanpa nama'}
-			</h2>
-			<button
-				type="button"
-				onclick={() => (selectedKey = null)}
-				aria-label="Tutup detail pesanan"
-				class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-slate-100 text-slate-500 transition-all hover:bg-slate-200 hover:text-slate-800 active:scale-90"
-			>
-				<X class="h-4 w-4 stroke-[2.2]" />
-			</button>
-		</div>
-		<div class="max-h-[70dvh] min-h-0 overflow-y-auto px-5 py-4">
-			<NomorPesananLabel
-				nomor={selectedCard.nomor_harian}
-				menunggu={selectedCard.unsynced}
-				kelas="text-3xl font-extrabold tabular-nums leading-none tracking-tight text-pink-700"
-				kelasMenunggu="text-3xl font-extrabold tabular-nums leading-none tracking-tight text-amber-600"
-			/>
-			<p class="mt-1 text-xs text-slate-500">
-				{formatTanggal(selectedCard.waktu)} · {formatWaktu(selectedCard.waktu)} WITA · {selectedCard.items.reduce(
-					(n, i) => n + i.jumlah,
-					0
-				)} gelas
-			</p>
-			{#if selectedCard.unsynced}
-				<p class="mt-2 text-xs font-bold text-amber-800">Belum tersinkron</p>
-			{/if}
-			<OrderItemsList items={selectedCard.items} varian="dialog" />
-			<p class="border-t border-slate-100 pt-3 text-right text-sm font-extrabold text-slate-900">
-				{selectedCard.nominal !== null
-					? `Total Rp${formatRupiah(selectedCard.nominal)}`
-					: 'Total belum tersedia'}
-			</p>
-		</div>
-	{/if}
-</AppModal>
+/>
 
 <style>
 	.queue-controls {
@@ -649,27 +386,6 @@
 		.queue-controls {
 			grid-template-columns: 2.5rem min(25.2rem, calc((100% - 6rem) * 1.05)) 2.5rem;
 		}
-	}
-
-	.queue-tab-count {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: 1.125rem;
-		height: 1.125rem;
-		padding-inline: 0.25rem;
-		border-radius: 999px;
-		background: rgb(255 255 255 / 20%);
-		color: inherit;
-		font-size: 0.625rem;
-		font-weight: 700;
-		font-variant-numeric: tabular-nums;
-		line-height: 1;
-	}
-
-	.queue-tab-count-active {
-		background: var(--color-pink-100);
-		color: var(--color-pink-700);
 	}
 
 	/* Satu tombol hapus kustom; sembunyikan bawaan browser agar tak ganda. */

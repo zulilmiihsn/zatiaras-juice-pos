@@ -56,9 +56,6 @@ importers:
       pako:
         specifier: ^3.0.1
         version: 3.0.1
-      workbox-cacheable-response:
-        specifier: 7.4.1
-        version: 7.4.1
       workbox-core:
         specifier: 7.4.1
         version: 7.4.1

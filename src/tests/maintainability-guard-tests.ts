@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { computeMetrics } from '../../scripts/quality-baseline.mjs';
+import { computeMetrics, oversizedScripts } from '../../scripts/quality-baseline.mjs';
 
 /**
  * Guard maintainability. Batas di bawah adalah ratchet: angka saat ini, bukan target
@@ -28,16 +28,18 @@ assert.deepEqual(
 );
 
 // File terbesar tidak boleh melewati batas; pecah modul sebelum menambahkannya.
+const fileLimit = 500;
+assert.deepEqual(oversizedScripts(fileLimit), [], 'Pecah skrip dan pengujian di atas 500 baris');
 const maxFile = metrics.topFiles[0];
 assert.ok(
-	maxFile.lines <= 1250,
-	`hotspot ${maxFile.file} (${maxFile.lines} baris) melebihi cap 1250 — pecah dulu`
+	maxFile.lines <= fileLimit,
+	`hotspot ${maxFile.file} (${maxFile.lines} baris) melebihi cap ${fileLimit} — pecah dulu`
 );
 
 const maxProdFile = metrics.topProdFiles[0];
 assert.ok(
-	maxProdFile.lines <= 700,
-	`hotspot produksi ${maxProdFile.file} (${maxProdFile.lines} baris) melebihi cap 700 — pecah dulu`
+	maxProdFile.lines <= fileLimit,
+	`hotspot produksi ${maxProdFile.file} (${maxProdFile.lines} baris) melebihi cap ${fileLimit} — pecah dulu`
 );
 
 console.log(

@@ -6,7 +6,7 @@ import {
 	parseCountReconciliationBody,
 	requireReconciliationOwner
 } from '$lib/server/stock/stockReconciliationApi';
-import { updateBranchStockReconciliationCounts } from '$lib/server/stock/stockReconciliation';
+import { updateBranchStockReconciliationCounts } from '$lib/server/stock/stockReconciliationBranch';
 import type { RequestHandler } from './$types';
 
 export const PUT: RequestHandler = async ({ request, params, platform, locals }) => {

@@ -209,6 +209,13 @@ export function createManajemenmenuState() {
 		get savingAvailability() {
 			return menuSt.savingAvailability;
 		},
+		get menuSaveBlock() {
+			return menuSt.menuSaveBlock;
+		},
+		get recipePending() {
+			return menuSt.recipePending;
+		},
+		confirmRecipeSync: menuSt.confirmRecipeSync,
 		get isSavingMenu() {
 			return menuSt.isSavingMenu;
 		},
