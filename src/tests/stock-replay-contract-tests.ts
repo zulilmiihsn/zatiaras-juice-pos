@@ -4,9 +4,9 @@ import { branchContext, type BranchContext } from '../lib/server/branchResolver'
 import { loadStockPolicy, writeStockPolicy } from '../lib/server/stock/stockPolicy';
 import {
 	createStockReconciliation,
-	updateStockReconciliationCounts,
-	finalizeStockReconciliation
+	updateStockReconciliationCounts
 } from '../lib/server/stock/stockReconciliation';
+import { finalizeStockReconciliation } from '../lib/server/stock/stockReconciliationFinalize';
 import {
 	approveCurrentReview,
 	ensurePendingReview,

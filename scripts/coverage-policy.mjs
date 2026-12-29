@@ -15,7 +15,8 @@ export const CRITICAL_COVERAGE = Object.freeze([
 	{ file: 'src/lib/server/ledgerValidation.ts', lines: 95, branches: 90, functions: 90 },
 	{ file: 'src/lib/server/sessionStore.ts', lines: 90, branches: 90, functions: 80 },
 	{ file: 'src/lib/server/archive/archiveSnapshot.ts', lines: 98, branches: 80, functions: 90 },
-	{ file: 'src/lib/server/archive/archiveUseCase.ts', lines: 90, branches: 75, functions: 70 }
+	{ file: 'src/lib/server/archive/archiveUseCase.ts', lines: 90, branches: 75, functions: 70 },
+	{ file: 'src/lib/server/archive/archivePreview.ts', lines: 90, branches: 75, functions: 70 }
 ]);
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */

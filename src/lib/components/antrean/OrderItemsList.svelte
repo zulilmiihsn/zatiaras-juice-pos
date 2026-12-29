@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { UiOrderItem } from '$lib/utils/orderQueueLocal';
+	import type { UiOrderItem } from '$lib/utils/orderQueueCards';
 	import { formatLevelLabel } from '$lib/utils/orderDetails';
 
 	interface Props {

@@ -3,34 +3,24 @@
 	import Store from '@lucide/svelte/icons/store';
 	import Lock from '@lucide/svelte/icons/lock';
 	import X from '@lucide/svelte/icons/x';
-	import { transactionService } from '$lib/services/transactionService';
 	import {
 		bukaToko,
 		tutupToko,
-		getSesiSummary,
-		readCashierShiftControl,
-		readOwnerShiftControl,
-		changeOwnerShift,
-		changeCashierShift,
 		resetOwnerShiftPin,
 		coordinatedCashSummary
 	} from '$lib/services/sesiTokoService';
 	import { getNowWita, getTodayWita, witaToUtcISO } from '$lib/utils/dateTime';
 	import { formatRupiah } from '$lib/utils/currency';
-	import type { BukuKasRecord, TokoSession } from '$lib/types';
-	import { readPendingKioskPayment } from '$lib/services/kioskPosPayment';
-	import { readKioskSales } from '$lib/services/kioskSaleOutbox';
-	import {
-		getOfflineSessionRevision,
-		hasManagedCashierSession,
-		readOfflineSessionSnapshot
-	} from '$lib/auth/offlineSession';
-	import { getPendingTransactions } from '$lib/utils/offline';
-	import { hasPendingCatat } from '$lib/utils/offlineQueue';
-	import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
-	import { kioskPosCartKey } from '$lib/services/kioskPosSession';
-	import { hasScopedCart } from '$lib/stores/posCart.svelte';
+	import type { TokoSession } from '$lib/types';
 	import type { KioskShiftControl } from '$lib/types/store';
+	import TokoShiftPinField from './TokoShiftPinField.svelte';
+	import {
+		executeManagedShiftChange,
+		fetchRingkasanTutup,
+		resolveCoordinatorPin,
+		verifyTokoClose,
+		type RingkasanTutup
+	} from './tokoModalActions';
 
 	let {
 		show = $bindable(false),
@@ -62,7 +52,7 @@
 	let openingId = $state('');
 	let saving = $state(false);
 
-	let ringkasanTutup = $state({
+	let ringkasanTutup = $state<RingkasanTutup>({
 		modalAwal: 0,
 		totalPenjualan: 0,
 		pemasukanTunai: 0,
@@ -90,52 +80,7 @@
 
 	async function hitungRingkasanTutup() {
 		if (!sesiAktif) return;
-		// Ringkasan server: agregasi SELURUH ledger sesi (bukan 200 baris pertama).
-		try {
-			const summary = await getSesiSummary(sesiAktif.id);
-			if (summary) {
-				ringkasanTutup = {
-					modalAwal: summary.modalAwal,
-					totalPenjualan: summary.totalPemasukan,
-					pemasukanTunai: summary.pemasukanTunai,
-					pengeluaranTunai: summary.pengeluaranTunai,
-					uangKasir: summary.uangKasir
-				};
-				return;
-			}
-		} catch {
-			// Summary endpoint is an optimization; legacy ledger aggregation below remains the fallback.
-		}
-		const kasRaw = (await transactionService.getRows('buku_kas', {
-			id_sesi_toko: sesiAktif.id
-		})) as unknown as BukuKasRecord[];
-
-		let kas: BukuKasRecord[] = Array.isArray(kasRaw) ? kasRaw : [];
-
-		// Penjualan tunai (semua pemasukan tunai)
-		const penjualanTunai = kas
-			.filter((t) => t.tipe === 'in' && t.metode_bayar === 'tunai')
-			.reduce((a, b) => a + (b.nominal || 0), 0);
-		// Pengeluaran tunai
-		const pengeluaranTunai = kas
-			.filter((t) => t.tipe === 'out' && t.metode_bayar === 'tunai')
-			.reduce((a, b) => a + (b.nominal || 0), 0);
-		const modalAwalValue = sesiAktif.kas_awal || 0;
-		// Total penjualan = semua pemasukan (in)
-		const totalPenjualan = kas
-			.filter((t) => t.tipe === 'in')
-			.reduce((a, b) => a + (b.nominal || 0), 0);
-
-		// Uang kasir = modal awal + pemasukan tunai - pengeluaran tunai
-		const uangKasir = modalAwalValue + penjualanTunai - pengeluaranTunai;
-
-		ringkasanTutup = {
-			modalAwal: modalAwalValue,
-			totalPenjualan,
-			pemasukanTunai: penjualanTunai,
-			pengeluaranTunai,
-			uangKasir
-		};
+		ringkasanTutup = await fetchRingkasanTutup(sesiAktif);
 	}
 
 	function setPinRecovery(showRecovery: boolean) {
@@ -167,50 +112,6 @@
 		}
 	}
 
-	function coordinatorPin() {
-		if (!requiresCoordinatorPin) return undefined;
-		if (!/^\d{4}$/.test(shiftPin)) throw new Error('Masukkan PIN toko 4 digit.');
-		return shiftPin;
-	}
-
-	async function changeManagedShift(action: 'open' | 'close', id: string, openingCash?: number) {
-		const pin = coordinatorPin();
-		const cashier = kioskControl?.cashierIdentity;
-		if (action === 'close' && hasManagedCashierSession()) {
-			const branch = selectedBranch.value;
-			const epoch = selectedBranch.contextEpoch;
-			const revision = getOfflineSessionRevision();
-			const user = readOfflineSessionSnapshot()?.user;
-			const identity =
-				cashier ??
-				(user?.branch === branch && typeof user.id === 'string'
-					? { branch, userId: user.id }
-					: null);
-			if (identity) {
-				const pending = await readKioskSales(identity);
-				if (epoch !== selectedBranch.contextEpoch || revision !== getOfflineSessionRevision())
-					throw new Error('Sesi atau cabang berubah. Muat ulang status toko.');
-				if (pending.some((entry) => entry.sale.shiftId === id && !entry.review))
-					throw new Error(
-						'Sinkronkan transaksi yang masih tersimpan di HP ini sebelum menutup toko.'
-					);
-			}
-		}
-		if (!cashier) {
-			await changeOwnerShift(action, { id, openingCash, pin });
-			return;
-		}
-		const shift = kioskControl?.shift;
-		const key = kioskPosCartKey(
-			cashier.branch,
-			cashier.userId,
-			shift?.state === 'open' ? shift.id : null
-		);
-		if (readPendingKioskPayment(cashier) || hasScopedCart(key))
-			throw new Error('Selesaikan keranjang dan pembayaran terlebih dahulu.');
-		await changeCashierShift(cashier, action, { id, openingCash, pin });
-	}
-
 	async function handleBukaToko() {
 		if (saving) return;
 		pinErrorToko = '';
@@ -224,7 +125,13 @@
 			if (kioskControl) {
 				// A lost response must not create a fresh open operation on retry.
 				openingId ||= crypto.randomUUID();
-				await changeManagedShift('open', openingId, modalAwal);
+				await executeManagedShiftChange({
+					action: 'open',
+					id: openingId,
+					openingCash: modalAwal,
+					kioskControl,
+					pin: resolveCoordinatorPin(requiresCoordinatorPin, shiftPin)
+				});
 			} else {
 				const waktuBuka = witaToUtcISO(getTodayWita(), getNowWita().split('T')[1] || '08:00:00');
 				await bukaToko(modalAwal, waktuBuka);
@@ -236,42 +143,6 @@
 		} finally {
 			saving = false;
 		}
-	}
-
-	async function verifyClose(id: string) {
-		const branch = selectedBranch.value;
-		const epoch = selectedBranch.contextEpoch;
-		const revision = getOfflineSessionRevision();
-		const assertCurrent = () => {
-			if (epoch !== selectedBranch.contextEpoch || revision !== getOfflineSessionRevision())
-				throw new Error('Sesi atau cabang berubah. Muat ulang status toko.');
-		};
-		if (kioskControl) {
-			const cashier = kioskControl.cashierIdentity;
-			const latest = await (cashier ? readCashierShiftControl() : readOwnerShiftControl());
-			assertCurrent();
-			if (
-				latest?.source !== 'kiosk' ||
-				latest.shift.state !== 'open' ||
-				latest.shift.id !== id ||
-				latest.cashierIdentity?.userId !== cashier?.userId
-			)
-				throw new Error('Shift tidak dapat dikonfirmasi. Muat ulang status toko.');
-			const summary = coordinatedCashSummary(latest.shift);
-			if (
-				summary.pemasukanTunai !== ringkasanTutup.pemasukanTunai ||
-				summary.pengeluaranTunai !== ringkasanTutup.pengeluaranTunai ||
-				summary.totalPenjualan !== ringkasanTutup.totalPenjualan ||
-				summary.uangKasir !== ringkasanTutup.uangKasir
-			) {
-				ringkasanTutup = summary;
-				throw new Error('Ringkasan berubah. Cocokkan ulang uang di laci sebelum menutup toko.');
-			}
-		}
-		const pending = await getPendingTransactions();
-		assertCurrent();
-		if (hasPendingCatat(pending, branch, id))
-			throw new Error('Masih ada Catat di HP ini. Sinkronkan atau tinjau bersama pemilik dahulu.');
 	}
 
 	async function handleTutupToko() {
@@ -288,9 +159,22 @@
 		}
 		saving = true;
 		try {
-			await verifyClose(id);
-			if (kioskControl) await changeManagedShift('close', id);
-			else {
+			await verifyTokoClose({
+				id,
+				kioskControl,
+				ringkasanTutup,
+				onSummaryChanged: (summary) => {
+					ringkasanTutup = summary;
+				}
+			});
+			if (kioskControl) {
+				await executeManagedShiftChange({
+					action: 'close',
+					id,
+					kioskControl,
+					pin: resolveCoordinatorPin(requiresCoordinatorPin, shiftPin)
+				});
+			} else {
 				const waktuTutup = witaToUtcISO(getTodayWita(), getNowWita().split('T')[1] || '22:00:00');
 				await tutupToko(id, waktuTutup);
 			}
@@ -314,71 +198,6 @@
 		modalAwalInput = isNaN(num) ? '' : formatRupiah(num);
 	}
 </script>
-
-{#snippet shiftPinField()}
-	{#if requiresCoordinatorPin && recoveringPin}
-		<form class="mb-4 space-y-2" onsubmit={handleResetPin}>
-			<label for="shift-reset-password" class="block text-xs font-bold text-slate-700"
-				>Password akun pemilik</label
-			>
-			<input
-				id="shift-reset-password"
-				class="form-input"
-				type="password"
-				autocomplete="current-password"
-				bind:value={ownerPassword}
-				maxlength="256"
-				disabled={saving}
-				required
-			/>
-			<label for="shift-reset-new-pin" class="block text-xs font-bold text-slate-700"
-				>PIN buka/tutup baru</label
-			>
-			<input
-				id="shift-reset-new-pin"
-				class="form-input"
-				type="password"
-				inputmode="numeric"
-				pattern={'[0-9]{4}'}
-				maxlength="4"
-				autocomplete="off"
-				bind:value={newPin}
-				disabled={saving}
-				required
-			/>
-			<p class="text-xs text-slate-600">
-				Hanya mengganti PIN buka/tutup toko di cabang ini. Shift dan PIN halaman lain tidak berubah.
-			</p>
-			<div class="flex gap-3">
-				<button type="submit" class="btn-brand-primary" disabled={saving}>Reset PIN</button>
-				<button type="button" onclick={() => setPinRecovery(false)} disabled={saving}>Batal</button>
-			</div>
-		</form>
-	{:else if requiresCoordinatorPin}
-		<label for="coordinator-shift-pin" class="mb-1.5 block text-xs font-bold text-slate-700"
-			>PIN toko</label
-		>
-		<input
-			id="coordinator-shift-pin"
-			class="form-input mb-4"
-			type="password"
-			inputmode="numeric"
-			maxlength="4"
-			autocomplete="off"
-			bind:value={shiftPin}
-			disabled={saving}
-		/>
-		{#if !kioskControl.cashierIdentity}
-			<button
-				type="button"
-				class="mb-4 text-sm font-semibold underline"
-				onclick={() => setPinRecovery(true)}
-				disabled={saving}>Lupa PIN?</button
-			>
-		{/if}
-		{#if resetConfirmed}<p role="status" class="mb-4 text-sm">PIN baru siap dipakai.</p>{/if}
-	{/if}
-{/snippet}
 
 <AppModal
 	open={show}
@@ -435,7 +254,18 @@
 			</div>
 		</div>
 
-		{@render shiftPinField()}
+		<TokoShiftPinField
+			{requiresCoordinatorPin}
+			{recoveringPin}
+			hasCashierIdentity={Boolean(kioskControl?.cashierIdentity)}
+			{saving}
+			{resetConfirmed}
+			bind:shiftPin
+			bind:ownerPassword
+			bind:newPin
+			onResetPin={handleResetPin}
+			onSetPinRecovery={setPinRecovery}
+		/>
 		{#if pinErrorToko}
 			<div
 				role="alert"
@@ -508,7 +338,18 @@
 			</div>
 		</div>
 
-		{@render shiftPinField()}
+		<TokoShiftPinField
+			{requiresCoordinatorPin}
+			{recoveringPin}
+			hasCashierIdentity={Boolean(kioskControl?.cashierIdentity)}
+			{saving}
+			{resetConfirmed}
+			bind:shiftPin
+			bind:ownerPassword
+			bind:newPin
+			onResetPin={handleResetPin}
+			onSetPinRecovery={setPinRecovery}
+		/>
 		{#if pinErrorToko}
 			<div
 				role="alert"

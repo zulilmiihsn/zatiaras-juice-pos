@@ -6,6 +6,10 @@
  * epoch policy, dan shaping tinggal di sini.
  */
 import type { D1Database } from '@cloudflare/workers-types';
+import { hasKioskFence } from '../kiosk/kioskFence';
+import { requestKioskOwner } from '../kiosk/kioskOwnerClient';
+import { CASHIER_AVAILABLE_STOCK, ingredientKey } from '../kiosk/kioskInventory';
+import { DomainError } from '../domainError';
 import { getD1Database, type BranchContext } from '../branchResolver';
 import { getPosPricingKeyId, signPosPricingToken } from '../posPricingToken';
 import { loadStockPolicy } from '../stock/stockPolicy';
@@ -230,10 +234,39 @@ export async function buildPosCatalog(
 
 // KENAPA: route HTTP hanya boleh auth + parse + respons; resolusi DB milik
 // boundary server agar route tidak masuk allowlist import DB langsung.
-export function buildPosCatalogForBranch(
+export async function buildPosCatalogForBranch(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
 	channel: 'pos' | 'kiosk' = 'pos'
 ) {
-	return buildPosCatalog(getD1Database(platform?.env, branch), branch, platform, channel);
+	const db = getD1Database(platform?.env, branch);
+	const catalog = await buildPosCatalog(db, branch, platform, channel);
+	if (
+		channel !== 'pos' ||
+		catalog.stock_policy.mode !== 'tracked' ||
+		!(await hasKioskFence(db, branch))
+	)
+		return catalog;
+	const message = 'Stok tersedia belum dapat dikonfirmasi.';
+	const rows = await requestKioskOwner<[string, number][]>(
+		platform,
+		branch,
+		CASHIER_AVAILABLE_STOCK,
+		{},
+		message
+	);
+	if (
+		!Array.isArray(rows) ||
+		rows.some(
+			(row) =>
+				!Array.isArray(row) || typeof row[0] !== 'string' || !Number.isFinite(row[1]) || row[1] < 0
+		)
+	)
+		throw new DomainError(503, message);
+	const available = new Map(rows);
+	for (const product of catalog.products)
+		product.stok = available.get('inventory:product:' + product.id) ?? product.stok;
+	for (const ing of catalog.ingredients)
+		ing.stok_saat_ini = available.get(ingredientKey(ing.id)) ?? ing.stok_saat_ini;
+	return catalog;
 }

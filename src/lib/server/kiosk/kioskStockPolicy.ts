@@ -1,3 +1,4 @@
+import { activeHolds } from './webStockHolds';
 import type { D1Database, DurableObjectStorage } from '@cloudflare/workers-types';
 import { requestKioskOwner } from './kioskOwnerClient';
 import type { BranchContext } from '../branchResolver';
@@ -57,6 +58,8 @@ export async function manageKioskStockPolicy(
 			return { policy: current, changed: false };
 		const next = planStockPolicyChange(current, input);
 		if (next === current) return { policy: current, changed: false };
+		if ((await activeHolds(tx, Date.now())).length)
+			throw new DomainError(409, 'Tunggu reservasi pesanan online selesai sebelum mematikan stok.');
 		const key = `inventory:policy-change:${next.revision}`;
 		await tx.put(KIOSK_STOCK_POLICY, next);
 		await tx.put(KIOSK_INVENTORY_MODE, next.mode);

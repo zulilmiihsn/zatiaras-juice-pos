@@ -7,7 +7,7 @@ import { branchContext, getD1Database } from '../branchResolver';
 import { extractBranchFromProductImageKey, isPublicProductImageKey } from '../r2ObjectPolicy';
 import { loadBranchStockPolicy } from '../stock/branchStockPolicy';
 import { getWebStockAvailability } from '$lib/services/stockAlertService';
-import { DELETED_PRODUCT_TYPE } from '../kiosk/kioskCatalogCommand';
+import { DELETED_PRODUCT_TYPE } from '../kiosk/kioskInventory';
 import { branchForOutlet, productKey } from './mapping';
 import { WebOrderError, type WebOrderAddOn } from './types';
 
@@ -27,6 +27,7 @@ export interface PublicMenuItem {
 
 export interface PublicMenu {
 	outletId: string;
+	stockMode: 'tracked' | 'ignored';
 	items: PublicMenuItem[];
 }
 
@@ -92,6 +93,16 @@ export async function loadPublicMenu(
 		)
 		.bind(includeSoldOutAddOns || mode === 'ignored' ? 1 : 0, branch, DELETED_PRODUCT_TYPE)
 		.all<ProductRow>();
+	const recipeIndex = new Map<string, StockArgs[2]>();
+	const ingredientIndex = new Map(
+		(ingredients?.results as StockArgs[1] | undefined)?.map((row) => [String(row.id), row])
+	);
+	for (const row of (recipes?.results ?? []) as StockArgs[2]) {
+		const id = String(row.produk_id);
+		const group = recipeIndex.get(id) ?? [];
+		group.push(row);
+		recipeIndex.set(id, group);
+	}
 	const rows = results ?? [];
 	const activeNames = new Set(
 		rows.filter((row) => row.is_active === 1).map((row) => productKey(row.nama))
@@ -122,12 +133,13 @@ export async function loadPublicMenu(
 					// Broken legacy references do not block catalog browsing.
 				}
 			}
+			const rowsForProduct = recipeIndex.get(row.id) ?? [];
 			const stock =
 				mode === 'tracked'
 					? getWebStockAvailability(
 							row,
-							ingredients.results as StockArgs[1],
-							recipes.results as StockArgs[2]
+							rowsForProduct.flatMap((r) => ingredientIndex.get(String(r.bahan_id)) ?? []),
+							rowsForProduct
 						).availableStock
 					: null;
 			const availableQty = stock === null ? undefined : Math.floor(stock);
@@ -145,5 +157,5 @@ export async function loadPublicMenu(
 				available: row.is_active === 1 && (availableQty === undefined || availableQty > 0)
 			};
 		});
-	return { outletId, items };
+	return { outletId, items, stockMode: mode };
 }

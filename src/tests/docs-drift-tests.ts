@@ -64,9 +64,14 @@ for (const doc of DOCS) {
 }
 
 // Workflow: `run: pnpm <script>` harus ada; `pnpm exec <bin>` harus terinstal.
-for (const workflow of ['.github/workflows/ci.yml', '.github/workflows/deploy.yml']) {
+for (const workflow of [
+	'.github/workflows/ci.yml',
+	'.github/workflows/deploy.yml',
+	'.github/workflows/verify-release.yml'
+]) {
 	const text = readFileSync(join(ROOT, workflow), 'utf8');
-	for (const m of text.matchAll(/run:\s*pnpm\s+([a-z0-9:@_/-]+)/g)) {
+	// Periksa juga setiap perintah pnpm dalam blok run multibaris.
+	for (const m of text.matchAll(/(?:run:\s*|^[ \t]+)pnpm\s+([a-z0-9:@_/-]+)/gm)) {
 		const token = m[1];
 		if (PNPM_BUILTINS.has(token)) continue;
 		assert.ok(

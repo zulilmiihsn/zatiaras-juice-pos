@@ -1,7 +1,7 @@
 import { roundMoney } from '$lib/utils/money';
 import type { KioskPendingSale, KioskSaleIntent } from '$lib/services/kioskSaleOutbox';
 import type { KioskPosSession } from '$lib/services/kioskPosSession';
-import type { UiOrder, UiOrderItem } from './orderQueueLocal';
+import type { UiOrder, UiOrderItem } from './orderQueueCards';
 import { parseKioskSale } from './kioskSaleInput';
 
 type Products = KioskPosSession['products'];

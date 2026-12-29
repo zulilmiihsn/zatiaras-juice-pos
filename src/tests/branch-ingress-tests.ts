@@ -1,45 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { acceptBranchRelay, createBranchIngress } from '../lib/server/branchIngress';
-import {
-	createBranchGateway,
-	LIVE_CONNECTION_PATH,
-	PAUSED_CONNECTION_PATH,
-	probePausedGateway
-} from '../lib/server/branchGateway';
+import { createBranchGateway, LIVE_CONNECTION_PATH } from '../lib/server/branchGateway';
 import { readBranchAccountDeployment } from '../lib/server/branchAccountDeployment';
 import type { BranchId } from '../lib/server/branchResolver';
 import { isBranchStorageKey } from '../lib/server/branchStoragePolicy';
-import { createBranchStorageGateway } from '../lib/server/branchStorageGateway';
-import {
-	checkLiveBranchConnection,
-	checkPausedBranchConnection
-} from '../lib/server/pausedBranchConnection';
-import { createBranchStorageClient } from '../lib/server/branchStorageClient';
 import { withBranchStorage } from '../lib/server/branchStorageEnvironment';
-import storageWorker from '../../staging/branch-storage-worker';
-
-const origin = 'https://kasir.example.test';
-const routeSecret = 'r'.repeat(32);
-const sessionCookie = 'zatiaras_sid';
-const backends = new Map<BranchId, { origin: string; secret: string }>([
-	['samarinda', { origin: 'https://samarinda.example.test', secret: 's'.repeat(32) }],
-	['balikpapan', { origin: 'https://balikpapan.example.test', secret: 'a'.repeat(32) }],
-	['berau', { origin: 'https://berau.example.test', secret: 'b'.repeat(32) }]
-]);
-const reply = () => new Response(null, { status: 204 });
-const loginRequest = (branch: string) =>
-	new Request(`${origin}/api/veriflogin`, {
-		method: 'POST',
-		headers: {
-			origin,
-			'content-type': 'application/json',
-			'x-zatiaras-relay-key': 'spoofed',
-			'cf-connecting-ip': '192.0.2.1',
-			'x-zatiaras-relay-client-ip': '192.0.2.100'
-		},
-		body: JSON.stringify({ branch, username: 'kasir', password: 'uji' })
-	});
+import {
+	BRANCH_BACKENDS as backends,
+	BRANCH_ROUTE_SECRET as routeSecret,
+	BRANCH_SESSION_COOKIE as sessionCookie,
+	BRANCH_TEST_ORIGIN as origin,
+	branchLoginRequest as loginRequest,
+	createBranchIngressFixture as fixture,
+	replyNoContent as reply,
+	verifyPausedGatewayProbe
+} from './helpers/branchIngressFixture';
+import {
+	verifyBranchStorageClientAdapter,
+	verifyBranchStorageGateway,
+	verifyBranchStorageWorkerReadOnlyExit,
+	verifyBranchStorageWorkerSecurity,
+	verifyLiveBranchProbe,
+	verifyPausedBranchProbe
+} from './helpers/branchStorageRelayChecks';
 
 await test('gateway Pages dan Worker memakai binding privat tanpa fallback untuk backend satu akun', async () => {
 	const config = {
@@ -87,136 +71,8 @@ await test('gateway Pages dan Worker memakai binding privat tanpa fallback untuk
 });
 
 await test('probe Pages hanya meneruskan path baca yang tetap ketika gateway terkunci', async () => {
-	const probeKey = 'probe'.repeat(8);
-	const env = { BRANCH_PRODUCTION_CANDIDATE: 'yes', BRANCH_GATEWAY_PROBE_SECRET: probeKey };
-	const deployment = {
-		mode: 'gateway',
-		paused: true,
-		publicOrigin: origin,
-		routeSecret,
-		backends
-	} as const;
-	const reached: string[] = [];
-	const forward = async (request: Request) => {
-		const url = new URL(request.url);
-		assert.equal(url.pathname, PAUSED_CONNECTION_PATH);
-		assert.equal(url.search, '');
-		assert.equal(request.method, 'GET');
-		assert.equal(request.headers.get('x-zpos-cutover-probe'), null);
-		assert.equal(request.headers.get('cookie'), null);
-		const branch = request.headers.get('x-zatiaras-relay-branch') as BranchId;
-		assert.equal(url.origin, backends.get(branch)?.origin);
-		assert.equal(request.headers.get('x-zatiaras-relay-key'), backends.get(branch)?.secret);
-		reached.push(branch);
-		return new Response(null, { status: branch === 'berau' ? 503 : 204 });
-	};
-	const request = (search: string, key = probeKey, method = 'GET', from = origin) =>
-		new Request(`${from}${PAUSED_CONNECTION_PATH}?${search}`, {
-			method,
-			headers: { 'x-zpos-cutover-probe': key, cookie: 'ambient=ignored' }
-		});
-	for (const invalid of [
-		request('branch=samarinda', 'invalid'),
-		request('branch=samarinda', probeKey, 'POST'),
-		request('branch=samarinda', probeKey, 'GET', 'https://wrong.test'),
-		request('branch=samarinda&branch=berau')
-	]) {
-		assert.equal((await probePausedGateway(invalid, deployment, env, forward))?.status, 404);
-	}
-	assert.equal(
-		(
-			await probePausedGateway(
-				request('branch=samarinda'),
-				{ ...deployment, paused: false },
-				env,
-				forward
-			)
-		)?.status,
-		404
-	);
-	assert.deepEqual(reached, []);
-	assert.equal(
-		await probePausedGateway(new Request(`${origin}/login`), deployment, env, forward),
-		null
-	);
-	assert.equal(
-		(await probePausedGateway(request('branch=samarinda'), deployment, env, forward))?.status,
-		204
-	);
-	assert.equal(
-		(await probePausedGateway(request('branch=berau'), deployment, env, forward))?.status,
-		503
-	);
-	assert.deepEqual(reached, ['samarinda', 'berau']);
+	await verifyPausedGatewayProbe();
 });
-
-function fixture(paused = false) {
-	const called: string[] = [];
-	const outages = new Set<BranchId>();
-	const handle = createBranchIngress({
-		origin,
-		backends,
-		routeSecret,
-		paused,
-		sessionCookie,
-		servePublic: async () => reply(),
-		forward: async (request) => {
-			const url = new URL(request.url);
-			const entry = [...backends].find(([, backend]) => backend.origin === url.origin);
-			assert.ok(entry);
-			const [branch, backend] = entry;
-			called.push(branch);
-			assert.equal(request.redirect, 'manual');
-			const internal = acceptBranchRelay(request, {
-				branch,
-				secret: backend.secret,
-				publicOrigin: origin
-			});
-			assert.ok(internal);
-			assert.equal(internal.headers.get('x-zatiaras-relay-key'), null);
-			assert.equal(internal.headers.get('x-zatiaras-relay-branch'), null);
-			assert.equal(new URL(internal.url).origin, origin);
-			if (url.pathname === '/api/upload' && request.method === 'GET') {
-				assert.equal(internal.headers.get('cookie'), null);
-				assert.equal(internal.headers.get('authorization'), null);
-			}
-			if (url.pathname === '/api/public/menu' && request.method === 'GET') {
-				assert.equal(internal.headers.get('cookie'), null);
-				assert.equal(internal.headers.get('authorization'), 'Bearer fixture-menu');
-				assert.equal(internal.headers.get('x-zpos-web-intake-proof'), null);
-			}
-			if (url.pathname === '/api/public/web-orders/notify') {
-				assert.equal(internal.method, 'POST');
-				assert.equal(internal.headers.get('cookie'), null);
-				assert.equal(internal.headers.get('authorization'), 'Bearer fixture-notify');
-				assert.equal(internal.headers.get('origin'), null);
-			}
-			if (outages.has(branch)) throw new Error('Backend offline');
-			if (url.pathname === '/api/veriflogin') {
-				assert.equal(internal.headers.get('origin'), origin);
-				assert.equal(internal.headers.get('cf-connecting-ip'), '192.0.2.1');
-				assert.equal(internal.headers.get('x-zatiaras-relay-client-ip'), null);
-				assert.deepEqual(await internal.json(), { branch, username: 'kasir', password: 'uji' });
-				const response = Response.json({ success: true });
-				response.headers.append(
-					'set-cookie',
-					`${sessionCookie}=fixture-${branch}; Path=/; HttpOnly`
-				);
-				response.headers.append('set-cookie', 'zatiaras_csrf=csrf; Path=/');
-				return response;
-			}
-			return Response.json({
-				branch,
-				url: internal.url,
-				body: await internal.text(),
-				...(internal.headers.has('x-zpos-web-intake-proof')
-					? { intakeProof: internal.headers.get('x-zpos-web-intake-proof') }
-					: {})
-			});
-		}
-	});
-	return { handle, called, outages };
-}
 
 test('mode jeda menutup akses ketiga cabang sebelum menyentuh backend', async () => {
 	const { handle, called } = fixture(true);
@@ -342,6 +198,34 @@ test('menu publik dirutekan ke cabang outlet tanpa sesi; method lain dan outlet 
 	);
 });
 
+test('cek stok mengikuti outlet dan tidak meneruskan sesi kasir', async () => {
+	const { handle } = fixture();
+	// Jam ramai: 100 pesanan terbuka dengan 20 baris tidak boleh ditolak karena ukurannya.
+	const held = Array(100).fill(
+		Array(20).fill({ productId: crypto.randomUUID(), qty: 1, addOnIds: [] })
+	);
+	assert.ok(JSON.stringify(held).length > 128 * 1024);
+	for (const [outlet, branch] of [
+		['juanda', 'samarinda'],
+		['merah-delima', 'berau'],
+		['kutilang', 'balikpapan']
+	]) {
+		const res = await handle(
+			new Request(`${origin}/api/public/web-orders/stock?outlet=${outlet}`, {
+				method: 'POST',
+				headers: {
+					'content-type': 'application/json',
+					authorization: 'Bearer fixture-stock',
+					cookie: 'fixture'
+				},
+				body: JSON.stringify({ items: [{ productId: 'p', qty: 2 }], held })
+			})
+		);
+		assert.equal(res.status, 200);
+		assert.equal((await res.json()).branch, branch);
+	}
+});
+
 test('notifikasi web hanya menuju cabang dari satu outlet dan tanpa sesi atau isi', async () => {
 	const { handle, called } = fixture();
 	const notify = (query: string, method = 'POST', body?: string, proof?: string) =>
@@ -403,317 +287,27 @@ test('penyimpanan bersama hanya menerima key gambar dan arsip milik cabang', () 
 });
 
 test('relay R2 membatasi identitas, cabang, operasi, ukuran dan kegagalan bucket', async () => {
-	const secrets = new Map<BranchId, string>([
-		['samarinda', 's'.repeat(32)],
-		['balikpapan', 'b'.repeat(32)],
-		['berau', 'r'.repeat(32)]
-	]);
-	let value: Uint8Array | undefined;
-	let fail = false;
-	const bucket: Parameters<typeof createBranchStorageGateway>[0] = {
-		async put(_key, bytes) {
-			if (fail) throw new Error('secret');
-			value = bytes;
-		},
-		async get() {
-			if (fail) throw new Error('secret');
-			return value
-				? {
-						body: new ReadableStream({
-							start(c) {
-								c.enqueue(value!);
-								c.close();
-							}
-						}),
-						httpMetadata: { contentType: 'image/png' }
-					}
-				: null;
-		},
-		async delete() {
-			value = undefined;
-		}
-	};
-	const handle = createBranchStorageGateway(bucket, secrets);
-	const readOnly = createBranchStorageGateway(bucket, secrets, { readOnly: true });
-	const request = (
-		secret: string,
-		key: string,
-		method = 'GET',
-		body?: Uint8Array,
-		contentType = 'image/png'
-	) =>
-		handle(
-			new Request(`https://storage.test/object?${new URLSearchParams({ key })}`, {
-				method,
-				headers: { 'x-storage-secret': secret, 'content-type': contentType },
-				body: body ? new Uint8Array(body).buffer : undefined
-			})
-		);
-	const own = 'produk/berau/1234.png';
-	const probe = (method: string, secret: string) =>
-		readOnly(
-			new Request(`https://storage.test/object?key=${own}`, {
-				method,
-				headers: { 'x-storage-secret': secret, 'content-type': 'image/png' },
-				body: method === 'PUT' ? new Uint8Array([9]) : undefined
-			})
-		);
-	assert.equal((await probe('PUT', secrets.get('berau')!)).status, 405);
-	assert.equal(value, undefined, 'Read-only PUT cannot touch the bucket');
-	assert.equal((await request('invalid', own)).status, 401);
-	assert.equal((await request(secrets.get('samarinda')!, own)).status, 404);
-	assert.equal((await request(secrets.get('berau')!, own, 'PUT', new Uint8Array([1]))).status, 204);
-	assert.equal((await probe('DELETE', secrets.get('berau')!)).status, 405);
-	assert.equal((await probe('GET', secrets.get('samarinda')!)).status, 404);
-	assert.deepEqual(
-		[...new Uint8Array(await (await probe('GET', secrets.get('berau')!)).arrayBuffer())],
-		[1]
-	);
-	assert.deepEqual(
-		[...new Uint8Array(await (await request(secrets.get('berau')!, own)).arrayBuffer())],
-		[1]
-	);
-	assert.equal(
-		(await request(secrets.get('berau')!, own, 'PUT', new Uint8Array(5 * 1024 * 1024 + 1))).status,
-		413
-	);
-	assert.equal(
-		(
-			await request(
-				secrets.get('berau')!,
-				'arsip/berau/2025/arsip-berau-sebelum-2025-1234abcd.json',
-				'DELETE'
-			)
-		).status,
-		403
-	);
-	fail = true;
-	const failed = await request(secrets.get('berau')!, own);
-	assert.equal(failed.status, 503);
-	assert.equal(await failed.text(), '');
+	await verifyBranchStorageGateway();
 });
 
 test('adapter R2 meneruskan metadata dan readback serta gagal tertutup saat relay gagal', async () => {
-	const secrets = new Map<BranchId, string>([
-		['samarinda', 's'.repeat(32)],
-		['balikpapan', 'b'.repeat(32)],
-		['berau', 'r'.repeat(32)]
-	]);
-	let stored: Uint8Array | undefined;
-	let metadata: Record<string, string> | undefined;
-	let fail = false;
-	const gateway = createBranchStorageGateway(
-		{
-			async put(
-				_key,
-				value,
-				options: { customMetadata?: Record<string, string>; onlyIf?: { etagDoesNotMatch: string } }
-			) {
-				if (fail) throw new Error('storage down');
-				if (stored && options.onlyIf?.etagDoesNotMatch === '*') return null;
-				stored = value;
-				metadata = options.customMetadata;
-			},
-			async get() {
-				if (fail) throw new Error('storage down');
-				const bytes = stored;
-				return bytes
-					? {
-							body: new ReadableStream({
-								start(c) {
-									c.enqueue(bytes);
-									c.close();
-								}
-							}),
-							httpMetadata: { contentType: 'application/json' }
-						}
-					: null;
-			},
-			async delete() {
-				stored = undefined;
-			}
-		},
-		secrets
-	);
-	const client = createBranchStorageClient(
-		'berau',
-		'https://storage.test',
-		secrets.get('berau')!,
-		gateway
-	);
-	const key = 'arsip/berau/2025/arsip-berau-sebelum-2025-1234abcd.json';
-	assert.equal(await client.get(key), null);
-	await client.put(key, '{"test":true}', {
-		httpMetadata: { contentType: 'application/json' },
-		customMetadata: { branch: 'berau', sha256: '1234', uploaded_by: 'Kasir É' }
-	});
-	assert.deepEqual(metadata, { branch: 'berau', sha256: '1234', uploaded_by: 'Kasir É' });
-	assert.equal(await (await client.get(key))!.text(), '{"test":true}');
-	const replacements = await Promise.all([
-		client.put(key, '{"test":null}', { httpMetadata: { contentType: 'application/json' } }),
-		client.put(key, '{"test":true}', { httpMetadata: { contentType: 'application/json' } })
-	]);
-	assert.deepEqual(replacements, [null, null]);
-	assert.equal(await (await client.get(key))!.text(), '{"test":true}');
-	assert.deepEqual(metadata, { branch: 'berau', sha256: '1234', uploaded_by: 'Kasir É' });
-	await assert.rejects(() =>
-		client.put(key, '{}', {
-			httpMetadata: { contentType: 'application/json' },
-			customMetadata: { branch: 'samarinda' }
-		})
-	);
-	await assert.rejects(() => client.get('produk/samarinda/1234.png'));
-	fail = true;
-	await assert.rejects(() => client.get(key), /sementara tidak tersedia/);
-	await assert.rejects(
-		() => client.put(key, '{}', { httpMetadata: { contentType: 'application/json' } }),
-		/sementara tidak tersedia/
-	);
-	assert.throws(() =>
-		createBranchStorageClient('berau', 'http://storage.test', secrets.get('berau')!, gateway)
-	);
+	await verifyBranchStorageClientAdapter();
 });
 
 test('worker R2 menolak konfigurasi hilang dan identitas palsu', async () => {
-	const request = new Request('https://storage.test/object?key=produk%2Fberau%2F1234.png');
-	assert.equal((await storageWorker.fetch(request, {})).status, 503);
-	const env = {
-		STORAGE: { get: async () => null },
-		STORAGE_SECRET_SAMARINDA: 's'.repeat(32),
-		STORAGE_SECRET_BALIKPAPAN: 'b'.repeat(32),
-		STORAGE_SECRET_BERAU: 'r'.repeat(32)
-	};
-	assert.equal((await storageWorker.fetch(request, env)).status, 401);
-	assert.equal(
-		(
-			await storageWorker.fetch(
-				new Request(request, { headers: { 'x-storage-secret': env.STORAGE_SECRET_BERAU } }),
-				env
-			)
-		).status,
-		404
-	);
-	assert.equal(
-		(
-			await storageWorker.fetch(request, {
-				...env,
-				STORAGE_SECRET_BERAU: env.STORAGE_SECRET_SAMARINDA
-			})
-		).status,
-		503
-	);
+	await verifyBranchStorageWorkerSecurity();
 });
 
 await test('worker R2 harus secara eksplisit keluar dari mode read-only produksi', async () => {
-	let puts = 0;
-	const env = {
-		STORAGE: {
-			put: async () => {
-				puts++;
-			}
-		},
-		STORAGE_SECRET_SAMARINDA: 's'.repeat(32),
-		STORAGE_SECRET_BALIKPAPAN: 'b'.repeat(32),
-		STORAGE_SECRET_BERAU: 'r'.repeat(32)
-	};
-	const put = (readOnly: string, secret = env.STORAGE_SECRET_BERAU) =>
-		storageWorker.fetch(
-			new Request('https://storage.test/object?key=produk%2Fberau%2F1234.png', {
-				method: 'PUT',
-				headers: { 'x-storage-secret': secret, 'content-type': 'image/png' },
-				body: new Uint8Array([1])
-			}),
-			{ ...env, STORAGE_PRODUCTION_READ_ONLY: readOnly }
-		);
-	assert.equal((await put('yes')).status, 405);
-	assert.equal((await put('invalid')).status, 405);
-	assert.equal((await put('no', env.STORAGE_SECRET_SAMARINDA)).status, 404);
-	assert.equal(puts, 0);
-	assert.equal((await put('no')).status, 204);
-	assert.equal(puts, 1);
+	await verifyBranchStorageWorkerReadOnlyExit();
 });
 
 await test('probe tertutup hanya membaca D1 cabang dan R2; shift aktif atau relay gagal menolak kesiapan', async () => {
-	let shifts = 0;
-	let relayStatus = 404;
-	let reads = 0;
-	const env = {
-		DB_SAMARINDA_GROUP: {
-			prepare(sql: string) {
-				assert.match(sql, /^SELECT\s+\(SELECT COUNT\(\*\) FROM sesi_toko WHERE cabang_id = \?/);
-				assert.match(sql, /FROM kiosk_shift_cutover WHERE cabang_id = \?/);
-				return {
-					bind(branch: string, fenceBranch: string) {
-						assert.equal(branch, 'samarinda');
-						assert.equal(fenceBranch, branch);
-						return { first: async () => ({ shifts, managed: 0 }) };
-					}
-				};
-			}
-		},
-		BRANCH_STORAGE_ORIGIN: 'https://storage.test',
-		BRANCH_STORAGE_SECRET: 'storage'.repeat(6),
-		BRANCH_STORAGE_LOCAL: {
-			async fetch(request: Request) {
-				reads++;
-				assert.equal(request.method, 'GET');
-				assert.match(new URL(request.url).searchParams.get('key') ?? '', /^produk\/samarinda\//);
-				return new Response(null, { status: relayStatus });
-			}
-		}
-	};
-	assert.equal((await checkPausedBranchConnection(env, 'samarinda')).status, 204);
-	assert.equal(reads, 1);
-	assert.equal((await checkPausedBranchConnection(env, 'berau')).status, 503);
-	shifts = 1;
-	assert.equal((await checkPausedBranchConnection(env, 'samarinda')).status, 503);
-	assert.equal(reads, 1);
-	shifts = 0;
-	relayStatus = 401;
-	assert.equal((await checkPausedBranchConnection(env, 'samarinda')).status, 503);
-	assert.equal(reads, 2);
+	await verifyPausedBranchProbe();
 });
 
 await test('probe rilis live memerlukan fence cabang dan status koordinator aktif tanpa mengosongkan antrean', async () => {
-	let managed = 1;
-	let status = { shift: 'open', paused: false, pending: 2 };
-	const env = {
-		KIOSK_PROJECTION_BRANCHES: 'samarinda',
-		DB_SAMARINDA_GROUP: {
-			prepare(sql: string) {
-				assert.match(sql, /^SELECT .* FROM kiosk_shift_cutover WHERE cabang_id = \?/);
-				return {
-					bind(branch: string) {
-						assert.equal(branch, 'samarinda');
-						return { first: async () => (managed ? { cabang_id: branch } : null) };
-					}
-				};
-			}
-		},
-		REALTIME_HUB: {
-			idFromName: (name: string) => name,
-			get(name: string) {
-				assert.equal(name, 'cashier:samarinda');
-				return { fetch: async () => Response.json(status) };
-			}
-		}
-	};
-	const check = () => checkLiveBranchConnection(env, 'samarinda');
-	const active = await check();
-	assert.equal(active.status, 204);
-	assert.equal(active.headers.get('x-zpos-coordinator-shift'), 'open');
-	assert.equal(active.headers.get('cache-control'), 'no-store');
-	assert.equal(await active.text(), '');
-	status = { shift: 'closed', paused: false, pending: 0 };
-	assert.equal((await check()).status, 204);
-	status = { ...status, paused: true };
-	assert.equal((await check()).status, 503);
-	status = { ...status, shift: 'uninitialized', paused: false };
-	assert.equal((await check()).status, 503);
-	status = { ...status, shift: 'open' };
-	managed = 0;
-	assert.equal((await check()).status, 503);
-	assert.equal((await checkLiveBranchConnection(env, 'berau')).status, 503);
+	await verifyLiveBranchProbe();
 });
 
 test('adapter hanya aktif pada backend dengan konfigurasi lengkap dan tidak menimpa bucket lokal', () => {

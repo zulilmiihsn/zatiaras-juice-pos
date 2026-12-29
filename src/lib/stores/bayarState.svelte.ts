@@ -5,57 +5,25 @@
  */
 
 import { goto } from '$app/navigation';
-import { formatRupiah } from '$lib/utils/currency';
-import { calculateCartTotal } from '$lib/utils/cartPricing';
 import { ErrorHandler } from '$lib/utils/errorHandling';
 import { userRole } from '$lib/stores/userRole.svelte';
 import { matchesStoredCart, posCart } from '$lib/stores/posCart.svelte';
 import { showToast } from '$lib/stores/toastState.svelte';
 import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 import { getSesiAktif } from '$lib/services/sesiTokoService';
-import { getKioskPos, kioskPosCartKey } from '$lib/services/kioskPosSession';
-import { payKiosk, readPendingKioskPayment } from '$lib/services/kioskPosPayment';
-import { kioskPaymentLines } from '$lib/utils/kioskPaymentLines';
-import type { CommittedReceipt } from '$lib/utils/saleReceipt';
-import type { ReceiptSnapshot } from '$lib/utils/receiptSnapshot';
+import { kioskPosCartKey } from '$lib/services/kioskPosSession';
+import { payKiosk } from '$lib/services/kioskPosPayment';
 import type { ReceiptSettings } from '$lib/types/laporan';
 import type { TokoSession } from '$lib/types/store';
 import type { CartItem } from '$lib/types/cart';
-import type { NotifModalType } from '$lib/types';
+import { BayarView } from './bayarView.svelte';
 import * as bayarQuote from './bayarQuote';
 import * as bayarSubmit from './bayarSubmit';
 import { generateTransactionCode, loadReceiptSettings, printBayarReceipt } from './bayarPrint';
 
-class BayarState {
-	readonly #kiosk = getKioskPos();
-	readonly #cartStore = this.#kiosk?.cart ?? posCart;
-
-	cart = $state<CartItem[]>([]);
-	customerName = $state('');
-	paymentMethod = $state('');
-	#isOffline = $state(false);
-	cashReceived = $state('');
-	showNotifModal = $state(false);
-
-	#pendingKiosk = $state(false);
-	#pendingKioskOffline = $state(false);
-	#pendingKioskReview = $state(false);
-	#legacyDraft = $state(false);
+class BayarState extends BayarView {
+	readonly #cartStore = this._kiosk?.cart ?? posCart;
 	#viewedRevision: string | null = null;
-	#showCancelModal = $state(false);
-	#showCashModal = $state(false);
-	#isProcessingPayment = $state(false);
-	#paymentTakingLong = $state(false);
-	#showSuccessModal = $state(false);
-	#isPrinting = $state(false);
-	#showQrisWarning = $state(false);
-	/** Nomor antrean harian resmi; null = offline menunggu sinkron. */
-	#nomorPesanan = $state<number | null>(null);
-	#transactionQueuedOffline = $state(false);
-	#notifModalMsg = $state('');
-	#notifModalType = $state<NotifModalType>('warning');
-	#quotedTotal = $state<number | null>(null);
-	#committedReceipt = $state<CommittedReceipt | ReceiptSnapshot | null>(null);
 
 	#meta = {
 		transactionId: '',
@@ -66,122 +34,7 @@ class BayarState {
 		sesiAktif: null as TokoSession | null
 	};
 
-	readonly #coordinatedOffline = $derived(
-		Boolean(this.#kiosk && (this.#isOffline || this.#kiosk.offline()))
-	);
-	readonly currentUserRole = $derived(userRole.value || '');
-	#cartSummary = $derived(calculateCartTotal(this.cart));
-	readonly totalQty = $derived(this.#cartSummary.items);
-	readonly totalHarga = $derived(this.#quotedTotal ?? this.#cartSummary.total);
-	readonly kembalian = $derived(
-		this.#committedReceipt?.change ?? (parseInt(this.cashReceived) || 0) - this.totalHarga
-	);
-	readonly formattedCashReceived = $derived(
-		this.cashReceived ? formatRupiah(parseInt(this.cashReceived)) : ''
-	);
-	readonly kioskCartIssue = $derived.by(() => {
-		if (!this.#kiosk || this.#pendingKiosk || this.#showSuccessModal || !this.cart.length)
-			return '';
-		try {
-			kioskPaymentLines(this.cart, this.#kiosk.session.products);
-			return '';
-		} catch (error) {
-			return ErrorHandler.extractErrorMessage(error);
-		}
-	});
-	readonly canPay = $derived(
-		Boolean(
-			!this.#pendingKiosk &&
-			!this.kioskCartIssue &&
-			(!this.#coordinatedOffline ||
-				((this.paymentMethod === 'tunai' || this.paymentMethod === 'qris') &&
-					this.#kiosk?.queueReady())) &&
-			this.paymentMethod &&
-			this.customerName.trim() &&
-			this.cart.length > 0 &&
-			(!this.#isOffline || this.paymentMethod === 'tunai' || this.paymentMethod === 'qris')
-		)
-	);
-
-	readonly kiosk = Boolean(this.#kiosk);
-	get pendingKiosk() {
-		return this.#pendingKiosk;
-	}
-	get pendingKioskReview() {
-		return this.#pendingKioskReview;
-	}
-	get legacyDraft() {
-		return this.#legacyDraft;
-	}
-	get pendingKioskOffline() {
-		return this.#pendingKioskOffline;
-	}
-	get canQueueKiosk() {
-		return this.#kiosk?.queueReady() ?? false;
-	}
-	get isOffline() {
-		return this.#isOffline || this.#coordinatedOffline;
-	}
-	set isOffline(v: boolean) {
-		this.#isOffline = v;
-	}
-	get showCancelModal() {
-		return this.#showCancelModal;
-	}
-	get showCashModal() {
-		return this.#showCashModal && !this.kioskCartIssue;
-	}
-	get isProcessingPayment() {
-		return this.#isProcessingPayment;
-	}
-	get paymentTakingLong() {
-		return this.#paymentTakingLong;
-	}
-	get showSuccessModal() {
-		return this.#showSuccessModal;
-	}
-	get isPrinting() {
-		return this.#isPrinting;
-	}
-	get showQrisWarning() {
-		return this.#showQrisWarning && !this.kioskCartIssue;
-	}
-	get nomorPesanan() {
-		return this.#nomorPesanan;
-	}
-	get transactionQueuedOffline() {
-		return this.#transactionQueuedOffline;
-	}
-	get notifModalMsg() {
-		return this.#notifModalMsg;
-	}
-	get notifModalType() {
-		return this.#notifModalType;
-	}
-
 	cartItemKey = (item: CartItem) => this.#cartStore.cartItemKey(item);
-
-	#notify = (message: string, type: NotifModalType) => {
-		this.#notifModalMsg = message;
-		this.#notifModalType = type;
-		this.showNotifModal = true;
-	};
-
-	#showErrorNotif = (message: string) => showToast(message, 'error');
-
-	#readPendingPayment = () => {
-		if (!this.#kiosk) return;
-		try {
-			const pending = readPendingKioskPayment(this.#kiosk.session);
-			this.#pendingKiosk = pending !== null;
-			this.#pendingKioskOffline = pending?.queuedAt !== undefined;
-			this.#pendingKioskReview = Boolean(pending?.review);
-		} catch {
-			this.#pendingKiosk = true;
-			this.#pendingKioskOffline = false;
-			this.#pendingKioskReview = false;
-		}
-	};
 
 	cekSesiTokoAktif = async () => {
 		this.#meta.sesiAktif = await getSesiAktif();
@@ -195,13 +48,13 @@ class BayarState {
 	init = () => {
 		this.cart = [...this.#cartStore.items];
 		this.#viewedRevision = this.#cartStore.revision;
-		if (this.#kiosk) {
-			this.#readPendingPayment();
+		if (this._kiosk) {
+			this._readPendingPayment();
 			return;
 		}
 		this.#meta.transactionId = crypto.randomUUID();
 		this.#meta.transactionCode = generateTransactionCode();
-		this.#nomorPesanan = null;
+		this._nomorPesanan = null;
 		this.cekSesiTokoAktif();
 		this.fetchPengaturanStruk();
 	};
@@ -212,11 +65,11 @@ class BayarState {
 	};
 
 	handleCancel = () => {
-		this.#showCancelModal = true;
+		this._showCancelModal = true;
 	};
 	confirmCancel = () => {
-		this.#showCancelModal = false;
-		const session = this.#kiosk?.session;
+		this._showCancelModal = false;
+		const session = this._kiosk?.session;
 		if (
 			!session ||
 			(session.shiftStatus.state === 'open' &&
@@ -231,68 +84,68 @@ class BayarState {
 		goto('/pos');
 	};
 	closeModal = () => {
-		this.#showCancelModal = false;
+		this._showCancelModal = false;
 	};
 	closeNotifModal = () => {
 		this.showNotifModal = false;
 	};
 	closeQrisWarning = () => {
-		if (!this.#isProcessingPayment) this.#showQrisWarning = false;
+		if (!this._isProcessingPayment) this._showQrisWarning = false;
 	};
 	closeCashModal = () => {
-		if (!this.#isProcessingPayment) this.#showCashModal = false;
+		if (!this._isProcessingPayment) this._showCashModal = false;
 	};
 
 	#prepareLocalPrice = (): 'ready' | 'failed' => {
 		this.setOffline(true);
 		if (bayarQuote.hasValidOfflineCatalog(this.cart)) return 'ready';
-		this.#showErrorNotif(bayarQuote.OFFLINE_CATALOG_EXPIRED_MESSAGE);
+		this._showErrorNotif(bayarQuote.OFFLINE_CATALOG_EXPIRED_MESSAGE);
 		return 'failed';
 	};
 
 	#prepareOnlineQuote = async (): Promise<'ready' | 'changed' | 'failed'> => {
-		const outcome = await bayarQuote.requestOnlinePosQuote(this.cart, this.#cartSummary.total);
+		const outcome = await bayarQuote.requestOnlinePosQuote(this.cart, this._cartSummary.total);
 		if (outcome.status === 'fallback_offline') return this.#prepareLocalPrice();
 		if (outcome.status === 'failed') {
 			this.#meta.activeQuoteToken = '';
 			this.#meta.quoteExpiresAt = '';
-			this.#quotedTotal = null;
-			this.#showErrorNotif(outcome.errorMessage);
+			this._quotedTotal = null;
+			this._showErrorNotif(outcome.errorMessage);
 			return 'failed';
 		}
 		this.cart = outcome.cart;
 		posCart.items = this.cart;
 		this.#meta.activeQuoteToken = outcome.quoteToken;
 		this.#meta.quoteExpiresAt = outcome.quoteExpiresAt;
-		this.#quotedTotal = outcome.quotedTotal;
-		this.#committedReceipt = null;
+		this._quotedTotal = outcome.quotedTotal;
+		this._committedReceipt = null;
 		if (outcome.status === 'changed' && outcome.changedMessage) {
-			this.#notify(outcome.changedMessage, 'warning');
+			this._notify(outcome.changedMessage, 'warning');
 			return 'changed';
 		}
 		return 'ready';
 	};
 
 	handleBayar = async () => {
-		if (this.#kiosk) {
+		if (this._kiosk) {
 			if (
-				this.#kiosk.session.shiftStatus.state !== 'open' ||
-				(this.#coordinatedOffline &&
+				this._kiosk.session.shiftStatus.state !== 'open' ||
+				(this._coordinatedOffline &&
 					((this.paymentMethod !== 'tunai' && this.paymentMethod !== 'qris') ||
-						!this.#kiosk.queueReady()))
+						!this._kiosk.queueReady()))
 			) {
-				this.#notify(
+				this._notify(
 					'Pastikan toko buka dan HP siap menyimpan pembayaran saat tanpa koneksi.',
 					'error'
 				);
 				return;
 			}
-			if (this.#pendingKiosk || this.kioskCartIssue || !this.cart.length) return;
+			if (this._pendingKiosk || this.kioskCartIssue || !this.cart.length) return;
 			if (this.paymentMethod === 'tunai') {
-				this.#showCashModal = true;
+				this._showCashModal = true;
 				this.cashReceived = '';
 			} else {
-				this.#showQrisWarning = true;
+				this._showQrisWarning = true;
 			}
 			return;
 		}
@@ -301,68 +154,68 @@ class BayarState {
 			selectedBranch.value
 		);
 		if (stockError) {
-			this.#showErrorNotif(stockError);
+			this._showErrorNotif(stockError);
 			return;
 		}
-		const quoteStatus = this.#isOffline
+		const quoteStatus = this._isOffline
 			? this.#prepareLocalPrice()
 			: await this.#prepareOnlineQuote();
 		if (quoteStatus !== 'ready') return;
 		if (this.paymentMethod === 'tunai') {
-			this.#showCashModal = true;
+			this._showCashModal = true;
 			this.cashReceived = '';
 		} else {
-			this.#showQrisWarning = true;
+			this._showQrisWarning = true;
 		}
 	};
 
 	#runPaymentProcessing = async (task: () => Promise<void>) => {
-		this.#isProcessingPayment = true;
-		this.#paymentTakingLong = false;
-		const timer = setTimeout(() => (this.#paymentTakingLong = true), 8000);
+		this._isProcessingPayment = true;
+		this._paymentTakingLong = false;
+		const timer = setTimeout(() => (this._paymentTakingLong = true), 8000);
 		try {
 			await task();
 		} finally {
 			clearTimeout(timer);
-			this.#isProcessingPayment = false;
-			this.#paymentTakingLong = false;
+			this._isProcessingPayment = false;
+			this._paymentTakingLong = false;
 		}
 	};
 
 	confirmQrisChecked = async () => {
-		if (this.#isProcessingPayment) return;
-		if (this.#coordinatedOffline && !this.#kiosk?.queueReady()) {
-			this.#notify('Sambungkan internet untuk menyiapkan pembayaran di HP ini.', 'error');
+		if (this._isProcessingPayment) return;
+		if (this._coordinatedOffline && !this._kiosk?.queueReady()) {
+			this._notify('Sambungkan internet untuk menyiapkan pembayaran di HP ini.', 'error');
 			return;
 		}
-		if (!this.#kiosk) {
+		if (!this._kiosk) {
 			const readinessError = bayarQuote.validateQrisQuoteReadiness({
 				cart: this.cart,
-				isOffline: this.#isOffline,
+				isOffline: this._isOffline,
 				activeQuoteToken: this.#meta.activeQuoteToken,
 				quoteExpiresAt: this.#meta.quoteExpiresAt
 			});
 			if (readinessError) {
-				this.#showQrisWarning = false;
-				this.#showErrorNotif(readinessError);
+				this._showQrisWarning = false;
+				this._showErrorNotif(readinessError);
 				return;
 			}
 		}
 		await this.#runPaymentProcessing(async () => {
-			this.#showQrisWarning = false;
+			this._showQrisWarning = false;
 			this.cashReceived = this.totalHarga.toString();
 			if (await this.#catatTransaksiKeLaporan()) {
-				if (!this.#kiosk) this.clearCartStorage();
-				this.#showSuccessModal = true;
+				if (!this._kiosk) this.clearCartStorage();
+				this._showSuccessModal = true;
 			}
 		});
 	};
 
 	finishCash = async () => {
-		if (this.#isProcessingPayment) return;
+		if (this._isProcessingPayment) return;
 		const validationError = bayarSubmit.validateCashCompletion(this.cashReceived, this.totalHarga);
 		if (validationError) {
-			this.#showErrorNotif(validationError);
+			this._showErrorNotif(validationError);
 			return;
 		}
 		await this.#runPaymentProcessing(async () => {
@@ -373,20 +226,20 @@ class BayarState {
 					cashReceived: this.cashReceived,
 					change: this.kembalian,
 					itemsCount: this.cart.length,
-					queuedOffline: this.#transactionQueuedOffline
+					queuedOffline: this._transactionQueuedOffline
 				});
-				if (!this.#kiosk) this.clearCartStorage();
-				this.#showCashModal = false;
-				this.#showSuccessModal = true;
+				if (!this._kiosk) this.clearCartStorage();
+				this._showCashModal = false;
+				this._showSuccessModal = true;
 			}
 		});
 	};
 
 	#recordKioskPayment = async (action: 'new' | 'retry'): Promise<boolean> => {
-		if (!this.#kiosk) return false;
+		if (!this._kiosk) return false;
 		try {
 			const result = await payKiosk(
-				this.#kiosk.session,
+				this._kiosk.session,
 				action === 'retry'
 					? { action }
 					: {
@@ -395,15 +248,15 @@ class BayarState {
 							payment: this.paymentMethod === 'qris' ? 'qris' : 'tunai',
 							cash: Number(this.cashReceived),
 							customerName: this.customerName,
-							offline: this.#coordinatedOffline,
-							canQueue: this.#kiosk.queueReady,
+							offline: this._coordinatedOffline,
+							canQueue: this._kiosk.queueReady,
 							cartRevision: this.#viewedRevision
 						},
 				this.clearCartStorage
 			);
 			if ('review' in result) {
-				this.#readPendingPayment();
-				this.#showCashModal = false;
+				this._readPendingPayment();
+				this._showCashModal = false;
 				showToast(
 					'Transaksi perlu diperiksa. Jangan tagih ulang; lihat alasannya di Kasir.',
 					'warning'
@@ -411,43 +264,43 @@ class BayarState {
 				await goto('/pos');
 				return false;
 			}
-			this.#legacyDraft = result.legacyDraft;
-			this.#transactionQueuedOffline = result.queued;
-			this.#committedReceipt = result.queued ? null : result.receipt;
-			this.#quotedTotal = result.queued ? result.total : result.receipt.total_amount;
-			this.#nomorPesanan = result.queued ? null : result.orderNumber;
+			this._legacyDraft = result.legacyDraft;
+			this._transactionQueuedOffline = result.queued;
+			this._committedReceipt = result.queued ? null : result.receipt;
+			this._quotedTotal = result.queued ? result.total : result.receipt.total_amount;
+			this._nomorPesanan = result.queued ? null : result.orderNumber;
 			this.paymentMethod = result.sale.payment;
 			this.customerName = result.queued
 				? result.sale.customerName
 				: (result.receipt.customer_name ?? '');
 			this.cashReceived = String(result.queued ? result.sale.cash : result.receipt.cash_received);
-			this.#pendingKiosk = false;
-			this.#pendingKioskOffline = false;
+			this._pendingKiosk = false;
+			this._pendingKioskOffline = false;
 			return true;
 		} catch (error) {
-			this.#readPendingPayment();
-			if (this.#pendingKiosk) this.#showCashModal = false;
-			this.#notify(ErrorHandler.extractErrorMessage(error), 'error');
+			this._readPendingPayment();
+			if (this._pendingKiosk) this._showCashModal = false;
+			this._notify(ErrorHandler.extractErrorMessage(error), 'error');
 			return false;
 		}
 	};
 
 	retryKioskPayment = async () => {
-		if (this.#isProcessingPayment || !this.#pendingKiosk) return;
-		this.#isProcessingPayment = true;
+		if (this._isProcessingPayment || !this._pendingKiosk) return;
+		this._isProcessingPayment = true;
 		try {
 			if (await this.#recordKioskPayment('retry')) {
-				this.#showCashModal = false;
-				this.#showSuccessModal = true;
+				this._showCashModal = false;
+				this._showSuccessModal = true;
 			}
 		} finally {
-			this.#isProcessingPayment = false;
+			this._isProcessingPayment = false;
 		}
 	};
 
 	#catatTransaksiKeLaporan = async (): Promise<boolean> => {
-		if (this.#kiosk) return this.#recordKioskPayment('new');
-		this.#transactionQueuedOffline = false;
+		if (this._kiosk) return this.#recordKioskPayment('new');
+		this._transactionQueuedOffline = false;
 		await this.cekSesiTokoAktif();
 		const result = await bayarSubmit.submitPosTransaction({
 			cart: this.cart,
@@ -460,46 +313,46 @@ class BayarState {
 			transactionCode: this.#meta.transactionCode,
 			activeQuoteToken: this.#meta.activeQuoteToken,
 			quoteExpiresAt: this.#meta.quoteExpiresAt,
-			isOffline: this.#isOffline,
+			isOffline: this._isOffline,
 			currentUserRole: userRole.value || '',
 			sesiAktif: this.#meta.sesiAktif,
 			branchId: selectedBranch.value,
-			existingReceipt: this.#committedReceipt,
+			existingReceipt: this._committedReceipt,
 			snapshot: (value) => $state.snapshot(value),
-			notify: this.#notify
+			notify: this._notify
 		});
 		if (!result.ok) {
-			if (result.receipt) this.#committedReceipt = result.receipt;
+			if (result.receipt) this._committedReceipt = result.receipt;
 			return false;
 		}
-		this.#committedReceipt = result.receipt;
+		this._committedReceipt = result.receipt;
 		if (result.queuedOffline) {
-			this.#transactionQueuedOffline = true;
+			this._transactionQueuedOffline = true;
 		} else {
-			this.#quotedTotal = result.quotedTotal;
-			this.#nomorPesanan = result.nomorPesanan;
+			this._quotedTotal = result.quotedTotal;
+			this._nomorPesanan = result.nomorPesanan;
 		}
 		return true;
 	};
 
 	printStrukViaEscPosService = async () => {
-		if (this.#isPrinting) return;
-		this.#isPrinting = true;
+		if (this._isPrinting) return;
+		this._isPrinting = true;
 		try {
 			await printBayarReceipt({
-				receipt: this.#committedReceipt,
+				receipt: this._committedReceipt,
 				cart: this.cart,
 				settings: this.#meta.pengaturanStruk,
-				nomorHarian: this.#nomorPesanan,
+				nomorHarian: this._nomorPesanan,
 				customerName: this.customerName,
 				total: this.totalHarga,
 				paymentMethod: this.paymentMethod,
 				cashReceived: parseInt(this.cashReceived) || 0,
 				change: this.kembalian,
-				queuedOffline: this.#transactionQueuedOffline
+				queuedOffline: this._transactionQueuedOffline
 			});
 		} finally {
-			this.#isPrinting = false;
+			this._isPrinting = false;
 		}
 	};
 
@@ -518,28 +371,28 @@ class BayarState {
 		this.cashReceived = bayarQuote.applyCashKeypadButton(this.cashReceived, key);
 	};
 	handleSetPaymentMethod = (id: string) => {
-		if ((this.#coordinatedOffline || this.#isOffline) && id !== 'tunai' && id !== 'qris') {
-			this.#showErrorNotif('Metode pembayaran tidak tersedia saat offline.');
+		if ((this._coordinatedOffline || this._isOffline) && id !== 'tunai' && id !== 'qris') {
+			this._showErrorNotif('Metode pembayaran tidak tersedia saat offline.');
 			return;
 		}
 		this.paymentMethod = id;
 	};
 	handleBackToKasir = () => {
-		this.#showSuccessModal = false;
-		if (!this.#kiosk) this.clearCartStorage();
+		this._showSuccessModal = false;
+		if (!this._kiosk) this.clearCartStorage();
 		goto('/pos');
 	};
 	handleGoToAntrean = () => {
-		this.#showSuccessModal = false;
-		if (!this.#kiosk) this.clearCartStorage();
+		this._showSuccessModal = false;
+		if (!this._kiosk) this.clearCartStorage();
 		goto('/antrean?tab=processing');
 	};
 	setOffline = (value: boolean) => {
-		this.#isOffline = value;
-		if (this.#isOffline) {
+		this._isOffline = value;
+		if (this._isOffline) {
 			this.#meta.activeQuoteToken = '';
 			this.#meta.quoteExpiresAt = '';
-			this.#quotedTotal = null;
+			this._quotedTotal = null;
 			if (this.paymentMethod && this.paymentMethod !== 'tunai' && this.paymentMethod !== 'qris') {
 				this.paymentMethod = 'tunai';
 			}

@@ -67,7 +67,7 @@ test.describe('Menu Management Behavioral Flows', () => {
 	});
 
 	test('owner sees which ingredient locks a menu while stock is tracked', async ({ page }) => {
-		await loginAsOwner(page);
+		// Beranda memuat dan menyimpan produk segera setelah login. Pasang semua data uji lebih dulu.
 		await page.route(/\/api\/produk\?/, (route) =>
 			route.fulfill({
 				json: [
@@ -104,6 +104,7 @@ test.describe('Menu Management Behavioral Flows', () => {
 				]
 			})
 		);
+		await loginAsOwner(page);
 		await page.goto('/pengaturan/pemilik/manajemenmenu');
 		await expect(page.getByRole('switch', { name: 'Jus Kurang Bahan' })).toContainText(
 			'Bahan Alpukat habis',

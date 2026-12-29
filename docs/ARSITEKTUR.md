@@ -60,6 +60,10 @@ memeriksa otoritas cabang dan key objek. Arsip mempunyai aturan akses tersendiri
 
 Pada cabang terkoordinasi, HP mengirim perintah penjualan ke `POST /api/pos/kiosk`.
 Durable Object `cashier:<cabang>` menerima perintah semua perangkat cabang tersebut.
+Body `lookup` pada rute yang sama hanya membaca jurnal: aplikasi Android memakainya untuk
+mencocokkan penjualan atau Catat berstatus REVIEW tanpa mencatat ulang.
+Untuk Catat, balasan `recorded` menyertakan `entryId` yang cocok dan `pendingSync` bertipe boolean.
+Jika salah satunya tidak valid, kasus tetap terbuka di HP.
 Satu HP dapat keluar tanpa menutup shift perangkat lain. Data dashboard dapat
 tertinggal dari jurnal kasir.
 

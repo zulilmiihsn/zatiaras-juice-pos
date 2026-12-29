@@ -40,6 +40,7 @@
 	<!-- Scrollable Form Content -->
 	<form
 		id="menu-form"
+		inert={s.isSavingMenu || Boolean(s.menuSaveBlock)}
 		class="flex flex-1 flex-col gap-5 overflow-y-auto p-6"
 		onsubmit={(e) => {
 			e.preventDefault();
@@ -192,13 +193,26 @@
 			</div>
 		</div>
 	</form>
+	{#if s.menuSaveBlock}
+		<div class="px-5 py-2 text-sm font-medium text-slate-700" role="status">
+			{s.menuSaveBlock}
+			{#if s.recipePending}
+				<button
+					class="ml-1 font-bold underline transition-transform ease-out active:scale-[0.98]"
+					type="button"
+					onclick={s.confirmRecipeSync}
+					disabled={s.isSavingMenu}>Periksa sinkronisasi</button
+				>
+			{/if}
+		</div>
+	{/if}
 
 	<!-- Fixed Action Buttons -->
 	<div class="flex shrink-0 gap-3 border-t border-slate-100 bg-white p-5">
 		<button
 			type="submit"
 			form="menu-form"
-			disabled={s.isSavingMenu}
+			disabled={s.isSavingMenu || Boolean(s.menuSaveBlock)}
 			class="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-r from-pink-600 via-pink-500 to-rose-500 py-3 text-xs font-bold text-white shadow-md shadow-pink-500/25 transition-all hover:opacity-95 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
 		>
 			{#if s.isSavingMenu}

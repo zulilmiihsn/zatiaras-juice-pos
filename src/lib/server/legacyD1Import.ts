@@ -1,21 +1,16 @@
 import { normalizeMoney } from '../utils/money.ts';
 import { classifyLegacyHeaders, type LegacyHeader } from './legacyMigrationPreflight.ts';
 import type { LegacySnapshot } from './legacyMigrationSnapshot.ts';
+import type { D1Statement, Row } from './legacyD1Client.ts';
+export {
+	type SqlParam,
+	type D1Statement,
+	type D1ResultSet,
+	type D1RestClient,
+	createD1RestClient
+} from './legacyD1Client.ts';
 
 export type LegacyBranch = 'samarinda' | 'berau';
-export type SqlParam = string | number | null;
-export interface D1Statement {
-	sql: string;
-	params?: SqlParam[];
-}
-export interface D1ResultSet {
-	results: Record<string, unknown>[];
-	success: boolean;
-}
-export interface D1RestClient {
-	query: (sql: string, params?: SqlParam[]) => Promise<Record<string, unknown>[]>;
-	batch: (statements: D1Statement[]) => Promise<D1ResultSet[]>;
-}
 export interface TargetDetailRow {
 	buku_kas_id: string;
 	produk_id: string | null;
@@ -41,8 +36,6 @@ export interface DailyImportDelta {
 	penjualan_nontunai: number;
 }
 
-type Row = Record<string, unknown>;
-
 function requireText(value: unknown, label: string): string {
 	if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} tidak valid`);
 	if (value.includes('\0')) throw new Error(`${label} mengandung byte NUL`);
@@ -66,104 +59,6 @@ function witaDay(value: unknown): string {
 	const ms = Date.parse(iso);
 	if (!Number.isFinite(ms)) throw new Error('Format waktu tidak valid');
 	return new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
-}
-
-function sanitizeErrorText(text: string, secret: string): string {
-	return secret ? text.split(secret).join('[REDACTED]') : text;
-}
-
-/** Create a D1 REST API client using Cloudflare's atomic `{ batch: [...] }` endpoint. */
-export function createD1RestClient(options: {
-	accountId: string;
-	databaseId: string;
-	token: string;
-	fetcher?: typeof fetch;
-	timeoutMs?: number;
-}): D1RestClient {
-	if (
-		!/^[a-f0-9]{32}$/.test(options.accountId) ||
-		!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(options.databaseId) ||
-		!options.token
-	) {
-		throw new Error('Konfigurasi koneksi D1 tidak valid');
-	}
-	const fetcher = options.fetcher ?? fetch;
-	const timeoutMs = options.timeoutMs ?? 28_000;
-	const endpoint = `https://api.cloudflare.com/client/v4/accounts/${options.accountId}/d1/database/${options.databaseId}/query`;
-
-	async function post(payload: unknown, expectedResults: number): Promise<D1ResultSet[]> {
-		let response: Response;
-		try {
-			response = await fetcher(endpoint, {
-				method: 'POST',
-				headers: {
-					authorization: `Bearer ${options.token}`,
-					'content-type': 'application/json'
-				},
-				body: JSON.stringify(payload),
-				redirect: 'error',
-				signal: AbortSignal.timeout(timeoutMs)
-			});
-		} catch (error) {
-			const msg = sanitizeErrorText(
-				error instanceof Error ? error.message : String(error),
-				options.token
-			);
-			// eslint-disable-next-line preserve-caught-error -- Sengaja tidak menempelkan cause mentah agar nilai token tidak bocor.
-			throw new Error(`Permintaan D1 gagal (jaringan/timeout): ${msg}`);
-		}
-		let body: unknown;
-		try {
-			body = await response.json();
-		} catch {
-			throw new Error(`Respons D1 bukan JSON valid (HTTP ${response.status})`);
-		}
-		const record = body && typeof body === 'object' && !Array.isArray(body) ? (body as Row) : null;
-		if (!response.ok || record?.success !== true || !Array.isArray(record.result)) {
-			const codes = Array.isArray(record?.errors)
-				? record.errors
-						.map((e) => (e && typeof e === 'object' ? (e as Row).code : undefined))
-						.filter((c) => Number.isSafeInteger(c))
-						.join(',')
-				: '';
-			throw new Error(
-				`Eksekusi D1 ditolak (HTTP ${response.status}${codes ? `; kode ${codes}` : ''})`
-			);
-		}
-		if (record.result.length !== expectedResults) {
-			throw new Error(
-				`Jumlah hasil D1 tidak cocok (${record.result.length} vs ${expectedResults})`
-			);
-		}
-		const sets: D1ResultSet[] = [];
-		for (const item of record.result) {
-			if (!item || typeof item !== 'object' || Array.isArray(item)) {
-				throw new Error('Entri hasil D1 tidak valid');
-			}
-			const entry = item as Row;
-			if (entry.success !== true || !Array.isArray(entry.results)) {
-				throw new Error('Pernyataan dalam batch D1 gagal');
-			}
-			sets.push({ results: entry.results as Row[], success: true });
-		}
-		return sets;
-	}
-
-	return {
-		async query(sql: string, params?: SqlParam[]) {
-			const [first] = await post(params?.length ? { sql, params } : { sql }, 1);
-			return first.results;
-		},
-		async batch(statements: D1Statement[]) {
-			if (!statements.length) throw new Error('Batch D1 tidak boleh kosong');
-			const payload = {
-				batch: statements.map((stmt) =>
-					stmt.params?.length ? { sql: stmt.sql, params: stmt.params } : { sql: stmt.sql }
-				)
-			};
-			return post(payload, statements.length);
-		}
-	};
 }
 
 function detailSignature(rows: TargetDetailRow[]): string[] {
@@ -514,132 +409,4 @@ export function buildLegacyTransactionPlans(
 	};
 }
 
-export function chunkLegacyTransactionPlans(
-	plans: TransactionImportPlan[],
-	options: { maxTransactions?: number; maxStatements?: number } = {}
-): TransactionImportPlan[][] {
-	const maxTransactions = options.maxTransactions ?? 10;
-	const maxStatements = options.maxStatements ?? 80;
-	if (maxTransactions < 1 || maxStatements < 10) {
-		throw new Error('Ukuran chunk tidak valid');
-	}
-	const chunks: TransactionImportPlan[][] = [];
-	let current: TransactionImportPlan[] = [];
-	let stmtCount = 0;
-	for (const plan of plans) {
-		if (
-			current.length > 0 &&
-			(current.length >= maxTransactions || stmtCount + plan.statements.length > maxStatements)
-		) {
-			chunks.push(current);
-			current = [];
-			stmtCount = 0;
-		}
-		current.push(plan);
-		stmtCount += plan.statements.length;
-	}
-	if (current.length > 0) chunks.push(current);
-	return chunks;
-}
-
-async function inspectChunkState(
-	client: D1RestClient,
-	branch: LegacyBranch,
-	chunk: TransactionImportPlan[]
-): Promise<'none' | 'all_imported' | 'conflict'> {
-	const ids = chunk.map((p) => p.headerId);
-	const txs = chunk.map((p) => p.transactionId);
-	const idPlaceholders = ids.map(() => '?').join(',');
-	const txPlaceholders = txs.map(() => '?').join(',');
-	const [imporRows, bkRows] = await Promise.all([
-		client.query(
-			`SELECT buku_kas_id, transaction_id FROM pos_impor_supabase WHERE cabang_id = ? AND (buku_kas_id IN (${idPlaceholders}) OR transaction_id IN (${txPlaceholders}))`,
-			[branch, ...ids, ...txs]
-		),
-		client.query(
-			`SELECT id, transaction_id FROM buku_kas WHERE cabang_id = ? AND (id IN (${idPlaceholders}) OR transaction_id IN (${txPlaceholders}))`,
-			[branch, ...ids, ...txs]
-		)
-	]);
-	if (imporRows.length === 0 && bkRows.length === 0) return 'none';
-	const imporById = new Map(
-		imporRows.map((r) => [String(r.buku_kas_id), String(r.transaction_id)])
-	);
-	const bkById = new Map(bkRows.map((r) => [String(r.id), String(r.transaction_id)]));
-	const allExact =
-		imporRows.length === chunk.length &&
-		bkRows.length === chunk.length &&
-		chunk.every(
-			(p) =>
-				imporById.get(p.headerId) === p.transactionId && bkById.get(p.headerId) === p.transactionId
-		);
-	return allExact ? 'all_imported' : 'conflict';
-}
-
-/**
- * Execute chunked atomic D1 REST batches with idempotent skip-on-retry and fail-closed conflict
- * detection. On an uncertain transport/timeout error, reads back chunk state before deciding.
- */
-export async function applyLegacyImportChunks(
-	client: D1RestClient,
-	branch: LegacyBranch,
-	chunks: TransactionImportPlan[][]
-): Promise<{
-	appliedChunks: number;
-	skippedChunks: number;
-	appliedHeaders: number;
-	skippedHeaders: number;
-	recoveredUncertainChunks: number;
-}> {
-	let appliedChunks = 0;
-	let skippedChunks = 0;
-	let appliedHeaders = 0;
-	let skippedHeaders = 0;
-	let recoveredUncertainChunks = 0;
-
-	for (let i = 0; i < chunks.length; i++) {
-		const chunk = chunks[i];
-		const state = await inspectChunkState(client, branch, chunk);
-		if (state === 'all_imported') {
-			skippedChunks += 1;
-			skippedHeaders += chunk.length;
-			continue;
-		}
-		if (state === 'conflict') {
-			throw new Error(
-				`Konflik parsial atau duplikasi terdeteksi sebelum chunk ${i + 1}/${chunks.length}`
-			);
-		}
-		const batchStatements = chunk.flatMap((plan) => plan.statements);
-		try {
-			await client.batch(batchStatements);
-			appliedChunks += 1;
-			appliedHeaders += chunk.length;
-		} catch (error) {
-			const msg = error instanceof Error ? error.message : String(error);
-			if (msg.includes('jaringan/timeout')) {
-				const afterState = await inspectChunkState(client, branch, chunk);
-				if (afterState === 'all_imported') {
-					appliedChunks += 1;
-					appliedHeaders += chunk.length;
-					recoveredUncertainChunks += 1;
-					continue;
-				}
-				if (afterState === 'conflict') {
-					throw new Error(
-						`Chunk ${i + 1}/${chunks.length} dalam kondisi parsial pasca-timeout; hentikan dan periksa D1`,
-						{ cause: error }
-					);
-				}
-			}
-			throw error;
-		}
-	}
-	return {
-		appliedChunks,
-		skippedChunks,
-		appliedHeaders,
-		skippedHeaders,
-		recoveredUncertainChunks
-	};
-}
+export { chunkLegacyTransactionPlans, applyLegacyImportChunks } from './legacyD1Chunks.ts';

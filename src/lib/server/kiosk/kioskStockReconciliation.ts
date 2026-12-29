@@ -2,13 +2,15 @@ import type { D1Database, DurableObjectStorage } from '@cloudflare/workers-types
 import type { BranchContext } from '../branchResolver';
 import { DomainError } from '../domainError';
 import { readStockPolicyForWrite, type StockPolicy } from '../stock/stockPolicy';
+import { cancelStockReconciliation } from '../stock/stockReconciliation';
 import {
-	cancelStockReconciliation,
 	finalizeStockReconciliation,
-	fingerprintReconciliationCounts,
+	fingerprintReconciliationCounts
+} from '../stock/stockReconciliationFinalize';
+import {
 	loadStockReconciliation,
 	StockReconciliationError
-} from '../stock/stockReconciliation';
+} from '../stock/stockReconciliationModel';
 import {
 	KIOSK_INVENTORY_MODE,
 	readKioskInventorySeed,

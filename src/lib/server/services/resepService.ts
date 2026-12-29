@@ -4,6 +4,15 @@ import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { DomainError } from '$lib/server/domainError';
+import { requestKioskOwner } from '../kiosk/kioskOwnerClient';
+import { OWNER_KIOSK_CATALOG } from '../kiosk/kioskCatalogCommand';
+import { hasKioskFence } from '../kiosk/kioskFence';
+import {
+	isRecipeId,
+	isRecipeVersion,
+	MAX_RESEP_ROWS,
+	recipeVersion
+} from '../../utils/recipeVersion';
 import { finiteNumber } from '$lib/server/payloadFields';
 
 export type Database = ReturnType<typeof getDb>;
@@ -66,6 +75,8 @@ async function normalizeRecipeRows(
 	productId?: string
 ): Promise<RecipeRow[]> {
 	const rows = payload.map((row): RecipeRow => {
+		if (typeof row.id === 'string' && row.id && !isRecipeId(row.id))
+			throw new DomainError(400, 'ID resep tidak valid.');
 		const jumlah = finiteNumber(row.jumlah_per_item);
 		const dasar = finiteNumber(row.jumlah_dasar_per_item);
 		const porsi =
@@ -240,13 +251,45 @@ export async function deleteResepByProduct(
 
 // KENAPA: route HTTP hanya boleh auth + parse + respons; resolusi DB milik
 // boundary server agar route tidak masuk allowlist import DB langsung.
-export function getResepListForBranch(
+async function checkProjectedRecipe(
+	platform: App.Platform | undefined,
+	branch: BranchContext,
+	id: string,
+	version: string | undefined
+) {
+	const unavailable = 'Status sinkronisasi resep belum dapat dikonfirmasi. Buka kembali menu.';
+	const result = await requestKioskOwner<{ ok?: unknown; recipe_version?: unknown }>(
+		platform,
+		branch,
+		OWNER_KIOSK_CATALOG,
+		{ action: 'recipe_status', produk_id: id },
+		unavailable
+	);
+	if (
+		result?.ok !== true ||
+		(result.recipe_version !== null && !isRecipeVersion(result.recipe_version))
+	)
+		throw new DomainError(503, unavailable);
+	if (version !== undefined && result.recipe_version !== null && result.recipe_version !== version)
+		throw new DomainError(409, 'Resep sedang disinkronkan. Buka kembali menu.');
+}
+
+export async function getResepListForBranch(
 	platform: App.Platform | undefined,
 	branch: BranchContext,
 	productId: string | null,
 	limit: number
 ) {
-	return getResepList(getDb(platform, branch), branch, productId, limit);
+	const rows = await getResepList(getDb(platform, branch), branch, productId, limit);
+	if (productId && (await hasKioskFence(getRawDb(platform, branch), branch))) {
+		await checkProjectedRecipe(
+			platform,
+			branch,
+			productId,
+			rows.length < limit && rows.length <= MAX_RESEP_ROWS ? recipeVersion(rows) : undefined
+		);
+	}
+	return rows;
 }
 
 export function insertResepRowsForBranch(

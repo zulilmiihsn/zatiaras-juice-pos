@@ -7,6 +7,7 @@ import { createServer, type ViteDevServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { calculateCartTotal, isCustomCartItem } from '../lib/utils/cartPricing.js';
 import { getCartItemKey, normalizeStoredCartItems } from '../lib/utils/cartKey.js';
+import { checkRecipeEditor } from './helpers/storeStateMenuChecks';
 
 interface HarnessProps {
 	emptyCart?: boolean;
@@ -97,6 +98,14 @@ export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
 		setBrowser: (value: boolean) => void;
 	};
 	dispose = harness.dispose;
+
+	const { createMenuState } = (await server.ssrLoadModule(
+		'/src/lib/stores/menuState.svelte.ts'
+	)) as typeof import('../lib/stores/menuState.svelte');
+	const { selectedBranch } = (await server.ssrLoadModule(
+		'/src/lib/stores/selectedBranch.svelte.ts'
+	)) as typeof import('../lib/stores/selectedBranch.svelte');
+	await checkRecipeEditor({ createMenuState, selectedBranch });
 	function state(props: HarnessProps = {}): Record<string, string> {
 		const html = harness.run(props);
 		assert.match(html, /<output\s/);

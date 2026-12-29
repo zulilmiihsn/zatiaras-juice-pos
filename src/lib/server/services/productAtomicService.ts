@@ -1,11 +1,18 @@
 import type { D1PreparedStatement } from '@cloudflare/workers-types';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
+import { isRecipeVersion, MAX_RESEP_ROWS, recipeVersion } from '../../utils/recipeVersion';
 import { getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { loadStockPolicy } from '$lib/server/stock/stockPolicy';
 import { DomainError } from '$lib/server/domainError';
 import { hasKioskFence } from '$lib/server/kiosk/kioskFence';
-import { insertProdukRowsForBranch, updateProdukForBranch } from './catalogService';
+import { publishBranchEvent } from '$lib/server/realtimePublisher';
+import { requestKioskCatalogCommand } from '$lib/server/kiosk/kioskCatalogCommand';
+import {
+	assertCatalogFields,
+	insertProdukRowsForBranch,
+	updateProdukForBranch
+} from './catalogService';
 
 export type SessionUser = App.Locals['authSession'];
 
@@ -32,8 +39,16 @@ interface AtomicRecipeInput {
 	jumlah_dasar_per_item?: number;
 }
 
+// Bandingkan semua ID, termasuk perubahan satu baris lewat API resep lama.
+// JSON menjaga batas ID meski data lama memuat koma atau ID kosong.
+const RECIPE_IDS_SQL = `SELECT json_group_array(id) FROM (
+	SELECT id FROM resep_produk WHERE cabang_id = ? AND produk_id = ?
+	ORDER BY id COLLATE BINARY LIMIT ${MAX_RESEP_ROWS + 1}
+)`;
+
 export interface SaveAtomicBody {
 	branch?: string;
+	expected_recipe_version?: string;
 	produk: AtomicProductInput;
 	resep?: AtomicRecipeInput[];
 }
@@ -43,28 +58,6 @@ export class SaveAtomicError extends DomainError {
 		super(status, message);
 		this.name = 'SaveAtomicError';
 	}
-}
-
-async function recipesUnchanged(
-	rawDb: D1Database,
-	branch: BranchContext,
-	productId: string,
-	next: Array<{ bahan_id: string; porsi: string; qty: number; baseQty: number }>
-): Promise<boolean> {
-	const { results } = await rawDb
-		.prepare(
-			`SELECT bahan_id, LOWER(COALESCE(NULLIF(porsi, ''), 'reguler')) AS porsi, jumlah_per_item AS qty,
-			        COALESCE(NULLIF(jumlah_dasar_per_item, 0), jumlah_per_item) AS baseQty
-			   FROM resep_produk WHERE cabang_id = ? AND produk_id = ?`
-		)
-		.bind(branch, productId)
-		.all<(typeof next)[number]>();
-	const key = (rows: typeof next) =>
-		rows
-			.map((row) => JSON.stringify([row.bahan_id, row.porsi, row.qty, row.baseQty]))
-			.sort()
-			.join();
-	return key(results) === key(next);
 }
 
 /**
@@ -87,6 +80,11 @@ export async function saveProductAtomic(
 		fail(400, 'Data produk tidak lengkap');
 	}
 
+	const rawRecipes = Array.isArray(body!.resep) ? body!.resep : [];
+	if (rawRecipes.length > MAX_RESEP_ROWS)
+		fail(400, `Maksimal ${MAX_RESEP_ROWS} baris resep reguler dan jumbo.`);
+	const expectedVersion = body!.expected_recipe_version;
+	const stale = 'Versi resep tidak sesuai. Buka kembali menu sebelum menyimpan.';
 	const prod = body!.produk;
 	const productId = prod.id || crypto.randomUUID();
 	const isEdit = Boolean(prod.id);
@@ -122,19 +120,30 @@ export async function saveProductAtomic(
 	let existingStok: number | null = null;
 	let existingLacak: boolean | null = null;
 	let existingLacakBahan = false;
+	if (expectedVersion !== undefined && !isRecipeVersion(expectedVersion)) fail(409, stale);
+	const expectedIds = JSON.stringify(expectedVersion ? expectedVersion.split(',') : []);
 	if (isEdit) {
 		const current = (await rawDb
 			.prepare(
-				'SELECT stok, lacak_stok, lacak_bahan, is_active FROM produk WHERE cabang_id = ? AND id = ? LIMIT 1'
+				`SELECT stok, lacak_stok, lacak_bahan, is_active,
+					(${RECIPE_IDS_SQL}) AS recipe_version
+					FROM produk WHERE cabang_id = ? AND id = ? LIMIT 1`
 			)
-			.bind(branch, productId)
+			.bind(branch, productId, branch, productId)
 			.first()) as {
+			recipe_version: string;
 			stok?: number | null;
 			lacak_stok?: number | null;
 			lacak_bahan?: number | null;
 			is_active?: number | null;
 		} | null;
+		if (!current) fail(404, 'Produk tidak ditemukan di cabang ini.');
 		if (current) {
+			if (
+				(current.lacak_bahan || lacakBahan || current.recipe_version !== '[]') &&
+				(expectedVersion === undefined || expectedIds !== current.recipe_version)
+			)
+				fail(409, stale);
 			existingStok = current.stok ?? null;
 			existingLacak = current.lacak_stok == null ? null : Boolean(current.lacak_stok);
 			existingLacakBahan = Boolean(current.lacak_bahan);
@@ -159,7 +168,6 @@ export async function saveProductAtomic(
 	}
 
 	// Validate recipes when lacak_bahan is enabled
-	const rawRecipes = Array.isArray(body!.resep) ? body!.resep : [];
 	if (lacakBahan && rawRecipes.length === 0) {
 		fail(400, 'Produk dengan lacak bahan wajib memiliki minimal 1 resep bahan baku');
 	}
@@ -174,20 +182,22 @@ export async function saveProductAtomic(
 	}> = [];
 
 	if (lacakBahan && rawRecipes.length > 0) {
-		const bahanIds = rawRecipes.map((r) => String(r.bahan_id || '').trim()).filter(Boolean);
+		const bahanIds = rawRecipes.map((r) => String(r?.bahan_id || '').trim()).filter(Boolean);
 		if (bahanIds.length !== rawRecipes.length) {
 			fail(400, 'Semua item resep wajib memiliki bahan_id');
 		}
 
 		// Verify that all ingredients exist in the active branch
-		const placeholders = bahanIds.map(() => '?').join(',');
+		const uniqueIds = [...new Set(bahanIds)];
 		const validBahanRows = (await rawDb
-			.prepare(`SELECT id FROM bahan WHERE cabang_id = ? AND id IN (${placeholders})`)
-			.bind(branch, ...bahanIds)
+			.prepare(
+				`SELECT id FROM bahan WHERE cabang_id = ? AND is_active = 1 AND id IN (SELECT value FROM json_each(?))`
+			)
+			.bind(branch, JSON.stringify(uniqueIds))
 			.all()) as { results?: Array<{ id: string }> };
 
 		const validBahanSet = new Set((validBahanRows.results || []).map((r) => String(r.id)));
-		for (const bid of bahanIds) {
+		for (const bid of uniqueIds) {
 			if (!validBahanSet.has(bid)) {
 				fail(400, `Bahan baku dengan ID ${bid} tidak ditemukan di cabang ${branch}`);
 			}
@@ -231,6 +241,7 @@ export async function saveProductAtomic(
 		}
 	}
 
+	const recipe_version = recipeVersion(normalizedRecipes);
 	const savedProduct = {
 		id: productId,
 		cabang_id: branch,
@@ -248,17 +259,13 @@ export async function saveProductAtomic(
 		is_active: isActive
 	};
 
-	// Cabang terkoordinasi menolak tulis langsung: menu lewat koordinator, resep dan pelacakan
-	// stok tetap terkunci karena salinannya dipegang koordinator.
+	// Cabang terkoordinasi menolak tulis langsung: menu dan resep lewat koordinator. Pelacakan
+	// stok tetap terkunci karena saldonya dipegang koordinator.
 	if (await hasKioskFence(rawDb, branch)) {
-		if (
-			lacakStok !== Boolean(existingLacak) ||
-			lacakBahan !== existingLacakBahan ||
-			(lacakBahan && !(await recipesUnchanged(rawDb, branch, productId, normalizedRecipes)))
-		) {
+		if (lacakStok !== Boolean(existingLacak) || lacakBahan !== existingLacakBahan) {
 			fail(
 				409,
-				'Resep dan pelacakan stok belum bisa diubah di cabang ini. Batalkan perubahan resep, lalu simpan lagi.'
+				'Pelacakan stok belum bisa diubah di cabang ini. Simpan ulang tanpa mengubah pelacakan.'
 			);
 		}
 		const fields = {
@@ -271,7 +278,44 @@ export async function saveProductAtomic(
 			gambar: savedProduct.gambar,
 			...(prod.is_active === undefined ? {} : { is_active: isActive })
 		};
-		if (isEdit) await updateProdukForBranch(platform, branch, session, { id: productId }, fields);
+		if (lacakBahan) {
+			// Selalu dikirim (replace-all, idempoten): D1 bisa tertinggal dari outbox koordinator,
+			// sehingga membandingkan dengan D1 bisa membuang perubahan yang belum terproyeksi.
+			// Satu perintah untuk menu dan resep agar keduanya berhasil atau ditolak bersama.
+			assertCatalogFields(fields, { requireName: true, requireHarga: true });
+			const receipt = await requestKioskCatalogCommand(platform, branch, {
+				action: 'recipe',
+				expected_recipe_version: expectedVersion,
+				produk_id: productId,
+				rows: normalizedRecipes.map((r) => ({
+					id: r.id,
+					bahan_id: r.bahan_id,
+					porsi: r.porsi,
+					jumlah_per_item: r.qty,
+					satuan_resep: r.satuanResep,
+					jumlah_dasar_per_item: r.baseQty
+				})),
+				fields: { ...fields, updated_at: now }
+			});
+			await publishBranchEvent(platform?.env, branch, 'produk', 'update', { id: productId });
+			await auditDataChange(rawDb, branch, session, 'produk', 'update', productId, {
+				fields: Object.keys(fields),
+				coordinated: true
+			});
+			await publishBranchEvent(platform?.env, branch, 'resep_produk', 'update', {
+				transaction_id: productId
+			});
+			await auditDataChange(rawDb, branch, session, 'resep_produk', 'update', productId, {
+				count: normalizedRecipes.length,
+				coordinated: true
+			});
+			return {
+				...receipt,
+				recipe_version,
+				data: { product: savedProduct, recipes: normalizedRecipes }
+			};
+		} else if (isEdit)
+			await updateProdukForBranch(platform, branch, session, { id: productId }, fields);
 		else await insertProdukRowsForBranch(platform, branch, session, [{ id: productId, ...fields }]);
 		return { ok: true, data: { product: savedProduct, recipes: normalizedRecipes } };
 	}
@@ -279,6 +323,14 @@ export async function saveProductAtomic(
 	const statements: D1PreparedStatement[] = [];
 
 	if (isEdit) {
+		// Ikuti guard batch migrasi D1. Overflow membatalkan seluruh batch bila versi berubah setelah preflight.
+		statements.push(
+			rawDb
+				.prepare(
+					`SELECT CASE WHEN ? = (${RECIPE_IDS_SQL}) THEN 1 ELSE abs(-9223372036854775808) END`
+				)
+				.bind(expectedIds, branch, productId)
+		);
 		statements.push(
 			rawDb
 				.prepare(
@@ -373,7 +425,13 @@ export async function saveProductAtomic(
 	}
 
 	// Execute atomic batch
-	await rawDb.batch(statements);
+	try {
+		await rawDb.batch(statements);
+	} catch (error) {
+		if (isEdit && error instanceof Error && /integer overflow/i.test(error.message))
+			fail(409, stale);
+		throw error;
+	}
 
 	// Publish realtime events
 	await Promise.all([
@@ -391,6 +449,9 @@ export async function saveProductAtomic(
 
 	return {
 		ok: true,
+		pending_sync: false,
+		sequence: 0,
+		recipe_version,
 		data: {
 			product: savedProduct,
 			recipes: normalizedRecipes

@@ -1,23 +1,13 @@
 import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
+import { createMenuList } from '$lib/stores/menuList.svelte';
+import { createMenuRecipeEditor } from '$lib/stores/menuRecipeEditor.svelte';
 import { createMenuCrud } from '$lib/services/manajemenmenuCrud';
-import {
-	deleteMenuImage,
-	readImageFile,
-	uploadMenuImageFromDataUrl
-} from '$lib/utils/manajemenmenuImage';
-import { formatRupiah, parseRupiah, parseQuantityInput } from '$lib/utils/currency';
+import { readImageFile, uploadMenuImageFromDataUrl } from '$lib/utils/manajemenmenuImage';
+import { formatRupiah, parseRupiah } from '$lib/utils/currency';
 import { ErrorHandler } from '$lib/utils/errorHandling';
-import { convertToBaseUnit } from '$lib/utils/unitConversion';
 import { fetchWithCsrfRetry } from '$lib/utils/csrf';
+import { isRecipeVersion, MAX_RESEP_ROWS, recipeVersion } from '$lib/utils/recipeVersion';
 import type { Ingredient, Product } from '$lib/types/product';
-
-interface RecipeItemState {
-	bahan_id: string | number;
-	porsi?: 'reguler' | 'jumbo';
-	jumlah_per_item: string;
-	satuan_resep?: string;
-	jumlah_dasar_per_item?: number;
-}
 
 interface MenuDeps {
 	showNotif: (msg: string, type: string) => void;
@@ -28,26 +18,40 @@ interface MenuDeps {
 
 export function createMenuState(deps: MenuDeps) {
 	const menuCrud = createMenuCrud();
+	const menuList = createMenuList(menuCrud, deps);
+	const recipeEditor = createMenuRecipeEditor(deps);
 
-	let menus = $state<Product[]>([]);
-	const imageError = $state<Record<string, boolean>>({});
 	let showMenuForm = $state(false);
 	let isSavingMenu = $state(false);
 	let editMenuId = $state<string | number | null>(null);
-	let showDeleteModal = $state(false);
-	let menuIdToDelete = $state<string | number | null>(null);
 	let showCropperDialog = $state(false);
 	let cropperDialogImage = $state('');
 	let isCropping = $state(false);
 	let fileInputEl = $state<HTMLInputElement | null>(null);
-	let recipeItems = $state<RecipeItemState[]>([]);
-	let activeRecipePorsi = $state<'reguler' | 'jumbo'>('reguler');
-	let recipeDraft = $state({ bahan_id: '', jumlah_per_item: '', satuan_resep: '' });
+	let editorGeneration = 0;
+	let editorBranch = $state(selectedBranch.value);
+	let editorEpoch = $state(selectedBranch.contextEpoch);
+	let expectedVersion = '';
+	let recipeBlock = $state('');
+	let pendingVersion = $state('');
+
+	function menuSaveBlock() {
+		if (editorEpoch !== selectedBranch.contextEpoch || editorBranch !== selectedBranch.value)
+			return 'Cabang berubah. Buka kembali menu.';
+		return recipeBlock;
+	}
+	function editorActive(generation: number, id: string | number | null) {
+		return (
+			showMenuForm &&
+			editorGeneration === generation &&
+			editMenuId === id &&
+			editorEpoch === selectedBranch.contextEpoch &&
+			editorBranch === selectedBranch.value
+		);
+	}
 	let selectedKategori = $state<string | number>('Semua');
 	let searchKeyword = $state('');
 	let isGridView = $state(true);
-	let isLoadingMenus = $state(true);
-	let savingAvailability = $state<string | number | null>(null);
 
 	let menuForm = $state({
 		nama: '',
@@ -77,19 +81,13 @@ export function createMenuState(deps: MenuDeps) {
 		};
 	}
 
-	async function fetchMenus(): Promise<void> {
-		isLoadingMenus = true;
-		try {
-			menus = await menuCrud.load();
-		} catch (error) {
-			deps.showNotif('Gagal memuat menu: ' + ErrorHandler.extractErrorMessage(error), 'error');
-		}
-		isLoadingMenus = false;
-	}
-
 	async function openMenuForm(menu: Product | null = null): Promise<void> {
+		if (isSavingMenu) return;
+		closeMenuForm();
+		const generation = editorGeneration;
+		editorBranch = selectedBranch.value;
+		editorEpoch = selectedBranch.contextEpoch;
 		showMenuForm = true;
-		activeRecipePorsi = 'reguler';
 		if (menu) {
 			editMenuId = menu.id;
 			menuForm.nama = menu.nama;
@@ -104,35 +102,80 @@ export function createMenuState(deps: MenuDeps) {
 			menuForm.ekstra_ids = menu.ekstra_ids ?? [];
 			menuForm.gambar = menu.gambar || '';
 			if (menuForm.lacak_bahan) {
-				const recipes = await menuCrud.loadRecipes(menu.id);
-				recipeItems = recipes.map((recipe) => ({
-					bahan_id: recipe.bahan_id,
-					porsi: recipe.porsi || 'reguler',
-					jumlah_per_item: String(recipe.jumlah_per_item || ''),
-					satuan_resep: recipe.satuan_resep || undefined,
-					jumlah_dasar_per_item: recipe.jumlah_dasar_per_item ?? Number(recipe.jumlah_per_item || 0)
-				}));
+				recipeBlock = 'Memuat resep…';
+				try {
+					const recipes = await menuCrud.loadRecipes(menu.id);
+					if (!editorActive(generation, menu.id)) return;
+					expectedVersion = recipeVersion(recipes);
+					recipeEditor.recipeItems = recipes.map((recipe) => ({
+						bahan_id: recipe.bahan_id,
+						porsi: recipe.porsi || 'reguler',
+						jumlah_per_item: String(recipe.jumlah_per_item || ''),
+						satuan_resep: recipe.satuan_resep || undefined,
+						jumlah_dasar_per_item:
+							recipe.jumlah_dasar_per_item ?? Number(recipe.jumlah_per_item || 0)
+					}));
+					recipeBlock = '';
+				} catch (error) {
+					if (editorActive(generation, menu.id))
+						recipeBlock =
+							'Gagal memuat resep. ' +
+							ErrorHandler.extractErrorMessage(error) +
+							' Buka kembali menu.';
+				}
 			}
-		} else {
-			editMenuId = null;
-			resetMenuForm();
 		}
 	}
 
 	function closeMenuForm() {
+		editorGeneration++;
+		recipeBlock = '';
+		pendingVersion = '';
+		expectedVersion = '';
 		showMenuForm = false;
 		editMenuId = null;
 		resetMenuForm();
-		recipeItems = [];
-		activeRecipePorsi = 'reguler';
-		recipeDraft = { bahan_id: '', jumlah_per_item: '', satuan_resep: '' };
+		recipeEditor.recipeItems = [];
+		recipeEditor.activeRecipePorsi = 'reguler';
+		recipeEditor.recipeDraft = { bahan_id: '', jumlah_per_item: '', satuan_resep: '' };
+	}
+
+	async function confirmRecipeSync() {
+		const id = editMenuId;
+		const generation = editorGeneration;
+		if (isSavingMenu || !pendingVersion || id === null || !editorActive(generation, id)) return;
+		isSavingMenu = true;
+		try {
+			const rows = await menuCrud.loadRecipes(id);
+			if (!editorActive(generation, id)) return;
+			if (recipeVersion(rows) !== pendingVersion) {
+				recipeBlock = 'Versi resep belum sesuai. Buka kembali menu untuk memuat versi terbaru.';
+				return;
+			}
+			closeMenuForm();
+			await deps.afterUpdate();
+			await Promise.all([menuList.fetchMenus(), deps.fetchRecipes()]);
+			deps.showNotif('Menu dan resep sudah tersinkron.', 'success');
+		} catch (error) {
+			if (editorActive(generation, id))
+				recipeBlock =
+					'Sinkronisasi belum terkonfirmasi. ' + ErrorHandler.extractErrorMessage(error);
+		} finally {
+			isSavingMenu = false;
+		}
 	}
 
 	async function saveMenu(e?: SubmitEvent | MouseEvent) {
 		if (e?.preventDefault) {
 			e.preventDefault();
 		}
-		if (isSavingMenu) return;
+		const generation = editorGeneration;
+		const id = editMenuId;
+		if (isSavingMenu || !editorActive(generation, id) || menuSaveBlock()) return;
+		if (menuForm.lacak_bahan && recipeEditor.recipeItems.length > MAX_RESEP_ROWS) {
+			deps.showNotif(`Maksimal ${MAX_RESEP_ROWS} baris resep reguler dan jumbo.`, 'warning');
+			return;
+		}
 
 		if (!menuForm.nama || menuForm.nama.trim() === '') {
 			deps.showNotif('Nama menu wajib diisi!', 'warning');
@@ -142,7 +185,7 @@ export function createMenuState(deps: MenuDeps) {
 			deps.showNotif('Harga menu wajib diisi!', 'warning');
 			return;
 		}
-		if (menuForm.lacak_bahan && recipeItems.length === 0) {
+		if (menuForm.lacak_bahan && recipeEditor.recipeItems.length === 0) {
 			deps.showNotif('Resep bahan wajib diisi untuk menu jus.', 'warning');
 			return;
 		}
@@ -159,6 +202,7 @@ export function createMenuState(deps: MenuDeps) {
 				}
 			}
 
+			if (!editorActive(generation, id)) return;
 			const productPayload = {
 				id: editMenuId || null,
 				nama: menuForm.nama,
@@ -183,7 +227,7 @@ export function createMenuState(deps: MenuDeps) {
 			};
 
 			const recipesPayload = menuForm.lacak_bahan
-				? recipeItems.map((item) => ({
+				? recipeEditor.recipeItems.map((item) => ({
 						bahan_id: String(item.bahan_id),
 						porsi: item.porsi || 'reguler',
 						jumlah_per_item: Number(item.jumlah_per_item || 0),
@@ -198,25 +242,53 @@ export function createMenuState(deps: MenuDeps) {
 					'Content-Type': 'application/json'
 				},
 				body: JSON.stringify({
-					branch: selectedBranch.value,
+					branch: editorBranch,
+					expected_recipe_version: expectedVersion,
 					produk: productPayload,
 					resep: recipesPayload
 				})
 			});
+			if (!editorActive(generation, id)) return;
 			if (!res.ok) {
 				const errData = await res.json().catch(() => ({}));
-				throw new Error(errData.message || 'Gagal menyimpan menu');
+				if (!editorActive(generation, id)) return;
+				const message = errData.message || 'Gagal menyimpan menu';
+				if (res.status === 409 || res.status >= 500) recipeBlock = message + ' Buka kembali menu.';
+				deps.showNotif(message, 'error');
+				return;
 			}
 
+			const receipt = await res.json();
+			if (!editorActive(generation, id)) return;
+			if (
+				receipt?.ok !== true ||
+				(productPayload.lacak_bahan &&
+					(typeof receipt.pending_sync !== 'boolean' ||
+						!isRecipeVersion(receipt.recipe_version) ||
+						!receipt.recipe_version ||
+						receipt.recipe_version === expectedVersion ||
+						!Number.isSafeInteger(receipt.sequence) ||
+						receipt.sequence < (receipt.pending_sync ? 1 : 0)))
+			) {
+				recipeBlock = 'Status penyimpanan belum terkonfirmasi. Buka kembali menu.';
+				return;
+			}
+			if (receipt.pending_sync) {
+				pendingVersion = receipt.recipe_version;
+				recipeBlock = `Menu diterima. Menunggu sinkronisasi resep nomor ${receipt.sequence}.`;
+				return;
+			}
 			const wasEditing = Boolean(editMenuId);
 			closeMenuForm();
 			await deps.afterUpdate();
-			await Promise.all([fetchMenus(), deps.fetchRecipes()]);
+			await Promise.all([menuList.fetchMenus(), deps.fetchRecipes()]);
 			deps.showNotif(
 				wasEditing ? 'Menu berhasil diperbarui!' : 'Menu berhasil disimpan!',
 				'success'
 			);
 		} catch (error) {
+			if (!editorActive(generation, id)) return;
+			recipeBlock = 'Periksa hasil penyimpanan dengan membuka kembali menu.';
 			deps.showNotif('Gagal menyimpan menu: ' + ErrorHandler.extractErrorMessage(error), 'error');
 		} finally {
 			isSavingMenu = false;
@@ -224,103 +296,8 @@ export function createMenuState(deps: MenuDeps) {
 	}
 
 	function addRecipeItem() {
-		const bahanId = recipeDraft.bahan_id;
-		const jumlah = parseQuantityInput(recipeDraft.jumlah_per_item);
-		if (!bahanId || !Number.isFinite(jumlah) || jumlah <= 0) {
-			deps.showNotif('Pilih bahan dan isi takaran resep.', 'warning');
-			return;
-		}
-		const bahanList = deps.getBahanList ? deps.getBahanList() : [];
-		const bahan = bahanList.find((b) => String(b.id) === String(bahanId));
-		const baseUnit = bahan?.satuan || 'gram';
-		const recipeUnit = recipeDraft.satuan_resep || baseUnit;
-		const packSize = bahan?.isi_per_kemasan || 1;
-		let baseAmount: number;
-		try {
-			baseAmount = convertToBaseUnit(jumlah, recipeUnit, baseUnit, packSize);
-		} catch (err) {
-			deps.showNotif(
-				err instanceof Error ? err.message : 'Konversi satuan tidak kompatibel.',
-				'warning'
-			);
-			return;
-		}
-
-		const existing = recipeItems.find(
-			(item) =>
-				String(item.bahan_id) === String(bahanId) && (item.porsi || 'reguler') === activeRecipePorsi
-		);
-		if (existing) {
-			existing.jumlah_per_item = String(jumlah);
-			existing.satuan_resep = recipeUnit;
-			existing.jumlah_dasar_per_item = baseAmount;
-			recipeItems = [...recipeItems];
-		} else {
-			recipeItems = [
-				...recipeItems,
-				{
-					bahan_id: bahanId,
-					porsi: activeRecipePorsi,
-					jumlah_per_item: String(jumlah),
-					satuan_resep: recipeUnit,
-					jumlah_dasar_per_item: baseAmount
-				}
-			];
-		}
-		recipeDraft = { bahan_id: '', jumlah_per_item: '', satuan_resep: '' };
-	}
-
-	function removeRecipeItem(bahanId: string | number, porsi?: 'reguler' | 'jumbo') {
-		const targetPorsi = porsi || activeRecipePorsi;
-		recipeItems = recipeItems.filter(
-			(item) =>
-				!(String(item.bahan_id) === String(bahanId) && (item.porsi || 'reguler') === targetPorsi)
-		);
-	}
-
-	async function toggleAvailable(menu: Product) {
-		if (savingAvailability !== null) return;
-		const available = menu.is_active === false;
-		savingAvailability = menu.id;
-		try {
-			await menuCrud.setAvailable(menu.id, available);
-			menus = menus.map((m) => (m.id === menu.id ? { ...m, is_active: available } : m));
-			deps.showNotif(`${menu.nama} ${available ? 'tersedia lagi' : 'ditandai habis'}.`, 'success');
-			await deps.afterUpdate();
-		} catch (error) {
-			deps.showNotif('Gagal mengubah status: ' + ErrorHandler.extractErrorMessage(error), 'error');
-		} finally {
-			savingAvailability = null;
-		}
-	}
-
-	function confirmDeleteMenu(id: string | number) {
-		menuIdToDelete = id;
-		showDeleteModal = true;
-	}
-
-	async function doDeleteMenu() {
-		if (menuIdToDelete !== null) {
-			try {
-				const menu = menus.find((m) => m.id === menuIdToDelete);
-				await menuCrud.remove(menuIdToDelete);
-				// Sesudah produk terhapus: hapus produk yang gagal tak boleh menghilangkan gambarnya.
-				await deleteMenuImage(menu?.gambar);
-				deps.showNotif('Menu berhasil dihapus!', 'success');
-			} catch (error) {
-				deps.showNotif('Gagal menghapus menu: ' + ErrorHandler.extractErrorMessage(error), 'error');
-				return;
-			}
-			showDeleteModal = false;
-			menuIdToDelete = null;
-			await fetchMenus();
-			await deps.afterUpdate();
-		}
-	}
-
-	function cancelDeleteMenu() {
-		showDeleteModal = false;
-		menuIdToDelete = null;
+		if (menuSaveBlock() || isSavingMenu) return;
+		recipeEditor.addRecipeItem();
 	}
 
 	async function handleFileChange(e: Event) {
@@ -352,10 +329,6 @@ export function createMenuState(deps: MenuDeps) {
 		if (fileInputEl) fileInputEl.value = '';
 	}
 
-	function handleImgError(menuId: string | number) {
-		imageError[menuId] = true;
-	}
-
 	function setMenuType(type: 'minuman' | 'makanan' | 'snack') {
 		menuForm.tipe = type;
 	}
@@ -384,10 +357,10 @@ export function createMenuState(deps: MenuDeps) {
 
 	return {
 		get menus() {
-			return menus;
+			return menuList.menus;
 		},
 		get imageError() {
-			return imageError;
+			return menuList.imageError;
 		},
 		get menuForm() {
 			return menuForm;
@@ -402,7 +375,7 @@ export function createMenuState(deps: MenuDeps) {
 			return editMenuId;
 		},
 		get showDeleteModal() {
-			return showDeleteModal;
+			return menuList.showDeleteModal;
 		},
 		get showCropperDialog() {
 			return showCropperDialog;
@@ -420,22 +393,22 @@ export function createMenuState(deps: MenuDeps) {
 			fileInputEl = v;
 		},
 		get recipeItems() {
-			return recipeItems;
+			return recipeEditor.recipeItems;
 		},
 		set recipeItems(v) {
-			recipeItems = v;
+			recipeEditor.recipeItems = v;
 		},
 		get activeRecipePorsi() {
-			return activeRecipePorsi;
+			return recipeEditor.activeRecipePorsi;
 		},
 		set activeRecipePorsi(v: 'reguler' | 'jumbo') {
-			activeRecipePorsi = v;
+			recipeEditor.activeRecipePorsi = v;
 		},
 		get recipeDraft() {
-			return recipeDraft;
+			return recipeEditor.recipeDraft;
 		},
 		set recipeDraft(v) {
-			recipeDraft = v;
+			recipeEditor.recipeDraft = v;
 		},
 		get selectedKategori() {
 			return selectedKategori;
@@ -456,29 +429,36 @@ export function createMenuState(deps: MenuDeps) {
 			isGridView = v;
 		},
 		get isLoadingMenus() {
-			return isLoadingMenus;
+			return menuList.isLoadingMenus;
 		},
 		get savingAvailability() {
-			return savingAvailability;
+			return menuList.savingAvailability;
 		},
+		get menuSaveBlock() {
+			return menuSaveBlock();
+		},
+		get recipePending() {
+			return Boolean(pendingVersion);
+		},
+		confirmRecipeSync,
 		get isSavingMenu() {
 			return isSavingMenu;
 		},
-		fetchMenus,
+		fetchMenus: menuList.fetchMenus,
 		openMenuForm,
 		closeMenuForm,
 		saveMenu,
-		toggleAvailable,
-		confirmDeleteMenu,
-		doDeleteMenu,
-		cancelDeleteMenu,
+		toggleAvailable: menuList.toggleAvailable,
+		confirmDeleteMenu: menuList.confirmDeleteMenu,
+		doDeleteMenu: menuList.doDeleteMenu,
+		cancelDeleteMenu: menuList.cancelDeleteMenu,
 		addRecipeItem,
-		removeRecipeItem,
+		removeRecipeItem: recipeEditor.removeRecipeItem,
 		handleFileChange,
 		handleCropperDone,
 		handleCropperCancel,
 		removeImage,
-		handleImgError,
+		handleImgError: menuList.handleImgError,
 		setMenuType,
 		setMenuKategori,
 		toggleEkstra,

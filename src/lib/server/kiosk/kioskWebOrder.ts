@@ -1,3 +1,4 @@
+import { dropHold } from './webStockHolds';
 import type { DurableObjectStorage } from '@cloudflare/workers-types';
 import { isPosCatalogSnapshot } from '$lib/types/posCatalog';
 import { parseKioskSaleLines } from '$lib/utils/kioskSaleInput';
@@ -22,7 +23,7 @@ type WebOrderResult =
 	| { status: 'recorded' | 'replayed'; orderNumber: number; sale: WebSaleReceipt };
 
 type WebOrderCommand =
-	| { action: 'inspect' | 'reject'; orderId: string }
+	| { action: 'inspect' | 'reject' | 'cancelled'; orderId: string }
 	| {
 			action: 'accept';
 			expiresAt?: number;
@@ -70,7 +71,8 @@ export async function handleKioskWebOrder(
 	};
 	if (!command || typeof command.orderId !== 'string' || !WEB_ORDER_ID.test(command.orderId))
 		throw new DomainError(400, 'Kode pesanan web tidak valid');
-	const id = coordinatedWebSaleId(command.orderId);
+	const orderId = command.orderId;
+	const id = coordinatedWebSaleId(orderId);
 	const saleKey = `sale:request:${id}`;
 	const rejectionKey = rejectedWebSaleKey(id);
 	const replay = (saved: CoordinatedSaleRecord): WebOrderResult => ({
@@ -79,12 +81,21 @@ export async function handleKioskWebOrder(
 		sale: { committedAt: Date.parse(saved.receipt.committed_at), total: saved.receipt.total_amount }
 	});
 
-	if (command.action === 'inspect' || command.action === 'reject') {
+	if (
+		command.action === 'inspect' ||
+		command.action === 'reject' ||
+		command.action === 'cancelled'
+	) {
 		return storage.transaction(async (tx) => {
 			const saved = await tx.get<CoordinatedSaleRecord>(saleKey);
 			if (saved) return replay(saved);
-			if (command.action === 'reject') await tx.put(rejectionKey, true);
-			return { status: (await tx.get(rejectionKey)) ? 'rejected' : 'waiting' };
+			if (command.action === 'reject') {
+				await tx.put(rejectionKey, true);
+			}
+			const rejected = await tx.get(rejectionKey);
+			// A lost cancellation response must not let cashiers spend a still-payable order.
+			if (command.action === 'cancelled' && rejected) await dropHold(tx, orderId);
+			return { status: rejected ? 'rejected' : 'waiting' };
 		});
 	}
 	if (

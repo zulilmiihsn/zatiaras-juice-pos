@@ -5,191 +5,40 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { validateD1Config, verifyManifest, canonicalizeExternalPath } from './d1-backup.mjs';
+import { verifyManifest, canonicalizeExternalPath } from './d1-backup.mjs';
 import { BRANCH_GROUPS } from '../src/lib/server/branchResolver.ts';
 import {
 	validateBukuKasBusiness,
 	validateTransaksiKasirBusiness,
 	validateRestoreRelationships
 } from './restore-archive-lib.mjs';
+import {
+	assertSafeDrillSql,
+	canonicalSql,
+	decodeVerifiedSql,
+	DRILL_SCHEMA_SQL,
+	DRILL_TABLE_SQL,
+	drillDatabaseIdentity,
+	drillIdentifier,
+	drillSha256,
+	failDrill,
+	loadDrillBaseline,
+	loadDrillContract,
+	validateDrillBaseline
+} from './restore-drill-baseline.mjs';
 
-const directory = new URL('../drizzle/', import.meta.url);
-const contracts = new Map();
-const tableSql = `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY name`;
-const schemaSql = `SELECT type,name,tbl_name,sql FROM sqlite_master WHERE type IN ('table','index','trigger') AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY type,name`;
-const identifier = (value) => `"${String(value).replaceAll('"', '""')}"`;
 /** Shared with d1-live-baseline: captureDrillParity issues exactly these statement shapes. */
-export { tableSql as DRILL_TABLE_SQL, identifier as drillIdentifier };
-const fail = (name, detail) => {
-	throw new Error(`DRILL FAIL ${name}: ${detail}`);
+export {
+	assertSafeDrillSql,
+	canonicalSql,
+	decodeVerifiedSql,
+	DRILL_TABLE_SQL,
+	drillDatabaseIdentity,
+	drillIdentifier,
+	loadDrillBaseline,
+	loadDrillContract,
+	validateDrillBaseline
 };
-
-export function canonicalSql(sql) {
-	// Whitespace/casing outside quoted values is irrelevant; literal defaults must stay exact.
-	// A backtick/bracket-quoted plain identifier is the same object as bare x (production
-	// DDL applied by hand differs from drizzle output only in this quoting). Double quotes stay
-	// exact: SQLite may read "x" as a string literal (DQS), e.g. DEFAULT "CURRENT_TIMESTAMP".
-	return (
-		String(sql).match(/'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[\w]+|[^\s]/g) ?? []
-	)
-		.map((token) => {
-			const quoted = /^(?:`([A-Za-z_]\w*)`|\[([A-Za-z_]\w*)\])$/.exec(token);
-			if (quoted) return (quoted[1] ?? quoted[2]).toLowerCase();
-			return /^[\w]+$/.test(token) ? token.toLowerCase() : token;
-		})
-		.join(' ');
-}
-
-/** Derive complete schema and version from verified canonical migrations, not a two-table allowlist. */
-export function loadDrillContract(expectedMigration) {
-	const journal = JSON.parse(readFileSync(new URL('meta/_journal.json', directory), 'utf8'));
-	const manifest = JSON.parse(readFileSync(new URL('meta/manifest.json', directory), 'utf8'));
-	const names = journal.entries.map((entry) => `${entry.tag}.sql`);
-	const end = expectedMigration ? names.indexOf(expectedMigration) + 1 : names.length;
-	if (!end) fail('migrasi', 'target migrasi tidak dikenal');
-	const files = names.slice(0, end);
-	const target = files.at(-1);
-	if (contracts.has(target)) return contracts.get(target);
-	const db = new DatabaseSync(':memory:');
-	try {
-		for (const file of files) {
-			const bytes = readFileSync(new URL(file, directory));
-			if (createHash('sha256').update(bytes).digest('hex') !== manifest[file])
-				fail('migrasi', `checksum sumber migrasi berbeda: ${file}`);
-			db.exec(bytes.toString('utf8'));
-		}
-		const tables = db
-			.prepare(tableSql)
-			.all()
-			.map((row) => String(row.name));
-		const columns = Object.fromEntries(
-			tables.map((name) => [
-				name,
-				db
-					.prepare(`PRAGMA table_info(${identifier(name)})`)
-					.all()
-					.map((c) => String(c.name))
-			])
-		);
-		const objects = db
-			.prepare(schemaSql)
-			.all()
-			.map((row) => ({ key: `${row.type}:${row.name}`, sql: canonicalSql(row.sql) }));
-		const contract = { files, target, tables, columns, objects };
-		contracts.set(target, contract);
-		return contract;
-	} finally {
-		db.close();
-	}
-}
-
-/** Block SQL capable of escaping the in-memory database; do not inspect quoted business text. */
-export function assertSafeDrillSql(sql) {
-	const executable = sql.replace(
-		/'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\//g,
-		' '
-	);
-	if (/\b(?:ATTACH|DETACH|VACUUM|load_extension)\b/i.test(executable))
-		fail('safety', 'dump mengandung operasi file/extension yang tidak diizinkan');
-}
-
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const hashPattern = /^[0-9a-f]{64}$/;
-
-export function drillDatabaseIdentity(binding) {
-	const identity = validateD1Config(
-		readFileSync(new URL('../wrangler.pages.jsonc', import.meta.url), 'utf8')
-	).find((database) => database.binding === binding);
-	if (!identity) fail('baseline', 'shard target wajib valid');
-	return identity;
-}
-
-/** The approved hash is an out-of-band trust anchor, never recomputed from the candidate dump. */
-export function validateDrillBaseline(
-	options,
-	contract = loadDrillContract(options.expectedMigration)
-) {
-	const input = options.baseline;
-	if (!input || typeof input.text !== 'string' || !hashPattern.test(input.approvedSha256 ?? ''))
-		fail('baseline', 'baseline eksternal dan SHA-256 approved wajib diberikan');
-	if (sha256(input.text) !== input.approvedSha256)
-		fail('baseline', 'SHA-256 baseline berbeda dari approved reference');
-	let baseline;
-	try {
-		baseline = JSON.parse(input.text);
-	} catch {
-		fail('baseline', 'JSON baseline tidak valid');
-	}
-	if (
-		!isRecord(baseline) ||
-		baseline.schema !== 'zatiaraspos-drill-baseline-v1' ||
-		!isRecord(baseline.database) ||
-		!isRecord(baseline.source) ||
-		!isRecord(baseline.tables)
-	)
-		fail('baseline', 'schema baseline tidak valid');
-	const identity = options.databaseIdentity;
-	if (
-		!identity ||
-		!['binding', 'name', 'id'].every(
-			(field) => typeof identity[field] === 'string' && identity[field] === baseline.database[field]
-		) ||
-		!Object.hasOwn(BRANCH_GROUPS, identity.binding)
-	)
-		fail('baseline', 'identity baseline tidak cocok dengan target');
-	const configured = drillDatabaseIdentity(identity.binding);
-	if (!['binding', 'name', 'id'].every((field) => identity[field] === configured[field]))
-		fail('baseline', 'identity target berbeda dari konfigurasi canonical');
-	if (baseline.migration !== contract.target)
-		fail('baseline', 'migration baseline tidak cocok dengan target eksplisit');
-	const source = options.sourceIdentity;
-	if (
-		!Number.isSafeInteger(baseline.source.bytes) ||
-		baseline.source.bytes <= 0 ||
-		!hashPattern.test(baseline.source.sha256 ?? '') ||
-		!source ||
-		source.bytes !== baseline.source.bytes ||
-		source.sha256 !== baseline.source.sha256
-	)
-		fail('baseline', 'bytes/SHA-256 source tidak cocok dengan baseline');
-	for (const name of [...contract.tables, 'd1_migrations'])
-		if (!Object.hasOwn(baseline.tables, name))
-			fail('baseline', 'inventory tabel wajib tidak lengkap');
-	for (const value of Object.values(baseline.tables))
-		if (
-			!isRecord(value) ||
-			!Number.isSafeInteger(value.count) ||
-			value.count < 0 ||
-			!hashPattern.test(value.sha256 ?? '')
-		)
-			fail('baseline', 'count/hash inventory tidak valid');
-	return baseline;
-}
-
-export function loadDrillBaseline(file, approvedSha256, sourceBytes, binding, expectedMigration) {
-	if (!file || !approvedSha256)
-		fail('baseline', '--expect-baseline dan --expect-baseline-sha256 wajib diberikan');
-	const options = {
-		expectedMigration,
-		baseline: { text: readFileSync(resolve(file), 'utf8'), approvedSha256 },
-		databaseIdentity: drillDatabaseIdentity(binding),
-		sourceIdentity: { bytes: sourceBytes.byteLength, sha256: sha256(sourceBytes) }
-	};
-	validateDrillBaseline(options);
-	return options;
-}
-
-/** .sql path, exact UTF-8 (no lossy rewrite), non-empty, no file/extension escapes. */
-export function decodeVerifiedSql(sqlFile, bytes) {
-	if (!String(sqlFile).endsWith('.sql')) throw new Error('File sumber harus .sql');
-	const sql = bytes.toString('utf8');
-	if (!Buffer.from(sql, 'utf8').equals(bytes))
-		throw new Error('Source bukan UTF-8 utuh; recovery ditolak tanpa rewrite bytes');
-	if (!sql.trim()) throw new Error('File sumber kosong. Hentikan.');
-	assertSafeDrillSql(sql);
-	return sql;
-}
 
 /** Shared immutable source boundary for destructive consumers; no target calls or mutation here. */
 export async function verifyRecoverySource(
@@ -205,7 +54,7 @@ export async function verifyRecoverySource(
 		sqlFile = join(dirname(verified.manifestPath), entry.file);
 	} else sqlFile = await canonicalizeExternalPath(file, { mustExist: true });
 	const bytes = readFileSync(sqlFile);
-	if (entry && (bytes.byteLength !== entry.bytes || sha256(bytes) !== entry.sha256))
+	if (entry && (bytes.byteLength !== entry.bytes || drillSha256(bytes) !== entry.sha256))
 		throw new Error('Source berubah setelah manifest verification');
 	const sql = decodeVerifiedSql(sqlFile, bytes);
 	const reference = baselineFile
@@ -235,29 +84,32 @@ export async function verifyRecoverySource(
 /** Sync and async adapters share the same checker; callers MUST await it. */
 export async function checkDrillDatabase(adapter, scope = 'full', options = {}) {
 	const contract = loadDrillContract(options.expectedMigration);
-	const tables = (await adapter.all(tableSql)).map((row) => String(row.name));
+	const tables = (await adapter.all(DRILL_TABLE_SQL)).map((row) => String(row.name));
 	const checks = [];
 	for (const table of contract.tables) {
-		if (!tables.includes(table)) fail('schema', `tabel aplikasi hilang: ${table}`);
+		if (!tables.includes(table)) failDrill('schema', `tabel aplikasi hilang: ${table}`);
 		const have = new Set(
-			(await adapter.all(`PRAGMA table_info(${identifier(table)})`)).map((c) => String(c.name))
+			(await adapter.all(`PRAGMA table_info(${drillIdentifier(table)})`)).map((c) => String(c.name))
 		);
 		const missing = contract.columns[table].filter((c) => !have.has(c));
-		if (missing.length) fail('schema', `${table} kolom hilang: ${missing.join(', ')}`);
+		if (missing.length) failDrill('schema', `${table} kolom hilang: ${missing.join(', ')}`);
 	}
 	const actual = new Map(
-		(await adapter.all(schemaSql)).map((row) => [`${row.type}:${row.name}`, canonicalSql(row.sql)])
+		(await adapter.all(DRILL_SCHEMA_SQL)).map((row) => [
+			`${row.type}:${row.name}`,
+			canonicalSql(row.sql)
+		])
 	);
 	for (const object of contract.objects) {
 		if (actual.get(object.key) !== object.sql)
-			fail('schema', `definisi/constraint hilang atau berbeda: ${object.key}`);
+			failDrill('schema', `definisi/constraint hilang atau berbeda: ${object.key}`);
 	}
-	if (!tables.includes('d1_migrations')) fail('migrasi', 'ledger d1_migrations hilang');
+	if (!tables.includes('d1_migrations')) failDrill('migrasi', 'ledger d1_migrations hilang');
 	const migrated = (await adapter.all('SELECT name FROM d1_migrations ORDER BY id')).map((row) =>
 		String(row.name)
 	);
 	if (JSON.stringify(migrated) !== JSON.stringify(contract.files))
-		fail('migrasi', 'ledger tidak cocok target migrasi');
+		failDrill('migrasi', 'ledger tidak cocok target migrasi');
 	checks.push({
 		name: 'schema',
 		detail: `${contract.tables.length} tabel aplikasi lengkap; target ${contract.target}`
@@ -267,11 +119,11 @@ export async function checkDrillDatabase(adapter, scope = 'full', options = {}) 
 		for (const pragma of ['integrity_check', 'quick_check']) {
 			const result = await adapter.all(`PRAGMA ${pragma}`);
 			if (result.length !== 1 || String(result[0][pragma]).toLowerCase() !== 'ok')
-				fail(pragma, 'integritas SQLite tidak sehat');
+				failDrill(pragma, 'integritas SQLite tidak sehat');
 			checks.push({ name: pragma, detail: 'ok' });
 		}
 		if ((await adapter.all('PRAGMA foreign_key_check')).length)
-			fail('foreign-key', 'referensi FK deklaratif tidak sehat');
+			failDrill('foreign-key', 'referensi FK deklaratif tidak sehat');
 	}
 	// D1 enforces declared FKs. Legacy relations without FKs still need branch-aware detectors.
 	const zeroChecks = [
@@ -308,23 +160,23 @@ export async function checkDrillDatabase(adapter, scope = 'full', options = {}) 
 	];
 	for (const [name, sql, reason] of zeroChecks) {
 		const count = Number((await adapter.get(sql))?.n);
-		if (!Number.isSafeInteger(count) || count !== 0) fail(name, reason);
+		if (!Number.isSafeInteger(count) || count !== 0) failDrill(name, reason);
 		checks.push({ name, detail: '0 pelanggaran' });
 	}
 	for (const [table, validate] of [
 		['buku_kas', validateBukuKasBusiness],
 		['transaksi_kasir', validateTransaksiKasirBusiness]
 	]) {
-		for (const row of await adapter.all(`SELECT * FROM ${identifier(table)}`)) {
+		for (const row of await adapter.all(`SELECT * FROM ${drillIdentifier(table)}`)) {
 			const errors = validate(row);
-			if (errors.length) fail('business', errors.join('; '));
+			if (errors.length) failDrill('business', errors.join('; '));
 		}
 	}
 	const relationshipErrors = validateRestoreRelationships(
 		await adapter.all('SELECT * FROM buku_kas'),
 		await adapter.all('SELECT * FROM transaksi_kasir')
 	);
-	if (relationshipErrors.length) fail('relationships', relationshipErrors.join('; '));
+	if (relationshipErrors.length) failDrill('relationships', relationshipErrors.join('; '));
 	checks.push({
 		name: 'relationships',
 		detail: 'header/detail/receipt financial invariants cocok; legacy unknown tidak dikarang'
@@ -336,20 +188,20 @@ export async function checkDrillDatabase(adapter, scope = 'full', options = {}) 
 	const baseline = validateDrillBaseline(options, contract);
 	for (const name of tables) {
 		if (!baseline.tables[name])
-			fail('baseline', 'source memiliki tabel di luar inventory approved');
-		const columns = (await adapter.all(`PRAGMA table_info(${identifier(name)})`)).map((column) =>
-			String(column.name)
+			failDrill('baseline', 'source memiliki tabel di luar inventory approved');
+		const columns = (await adapter.all(`PRAGMA table_info(${drillIdentifier(name)})`)).map(
+			(column) => String(column.name)
 		);
 		if (columns.includes('cabang_id')) {
 			const branches = await adapter.all(
-				`SELECT DISTINCT cabang_id FROM ${identifier(name)} WHERE cabang_id IS NOT NULL`
+				`SELECT DISTINCT cabang_id FROM ${drillIdentifier(name)} WHERE cabang_id IS NOT NULL`
 			);
 			if (
 				branches.some(
 					(row) => !BRANCH_GROUPS[options.databaseIdentity.binding].includes(row.cabang_id)
 				)
 			)
-				fail('baseline', 'tenant source bukan milik shard target');
+				failDrill('baseline', 'tenant source bukan milik shard target');
 		}
 	}
 	const inventory = await captureDrillParity(adapter);
@@ -362,7 +214,7 @@ export async function checkDrillDatabase(adapter, scope = 'full', options = {}) 
 				inventory[name].sha256 !== baseline.tables[name].sha256
 		)
 	)
-		fail('baseline', 'expected counts/field hashes berbeda dari reference approved');
+		failDrill('baseline', 'expected counts/field hashes berbeda dari reference approved');
 	checks.push({
 		name: 'baseline',
 		detail: 'approved identity/source digest/migration dan inventory semua tabel cocok'
@@ -373,13 +225,13 @@ export async function checkDrillDatabase(adapter, scope = 'full', options = {}) 
 
 /** All fields, including receipt bytes/idempotency/fingerprints, participate in deterministic parity. */
 export async function captureDrillParity(adapter) {
-	const tables = (await adapter.all(tableSql)).map((row) => String(row.name));
+	const tables = (await adapter.all(DRILL_TABLE_SQL)).map((row) => String(row.name));
 	const parity = {};
 	for (const table of tables) {
-		const columns = (await adapter.all(`PRAGMA table_info(${identifier(table)})`))
+		const columns = (await adapter.all(`PRAGMA table_info(${drillIdentifier(table)})`))
 			.map((row) => String(row.name))
 			.sort();
-		const rows = await adapter.all(`SELECT * FROM ${identifier(table)}`);
+		const rows = await adapter.all(`SELECT * FROM ${drillIdentifier(table)}`);
 		const values = rows
 			.map((row) =>
 				JSON.stringify(
@@ -406,7 +258,7 @@ export async function captureDrillParity(adapter) {
 
 export function assertDrillParity(expected, actual) {
 	if (JSON.stringify(expected) !== JSON.stringify(actual))
-		fail('parity', 'counts/field hashes sumber dan hasil restore berbeda');
+		failDrill('parity', 'counts/field hashes sumber dan hasil restore berbeda');
 }
 
 function sqliteAdapter(db) {
@@ -415,17 +267,17 @@ function sqliteAdapter(db) {
 
 /** Tables/indexes first, rows next, triggers last: replaying triggers would double source aggregates. */
 export async function copyToD1(mem, db) {
-	const objects = mem.prepare(schemaSql).all();
+	const objects = mem.prepare(DRILL_SCHEMA_SQL).all();
 	for (const type of ['table', 'index']) {
 		for (const object of objects.filter((o) => o.type === type)) await db.prepare(object.sql).run();
 	}
 	for (const { name } of objects.filter((o) => o.type === 'table')) {
 		const cols = mem
-			.prepare(`PRAGMA table_info(${identifier(name)})`)
+			.prepare(`PRAGMA table_info(${drillIdentifier(name)})`)
 			.all()
 			.map((c) => String(c.name));
-		const rows = mem.prepare(`SELECT * FROM ${identifier(name)}`).all();
-		const sql = `INSERT INTO ${identifier(name)} (${cols.map(identifier).join(',')}) VALUES (${cols.map(() => '?').join(',')})`;
+		const rows = mem.prepare(`SELECT * FROM ${drillIdentifier(name)}`).all();
+		const sql = `INSERT INTO ${drillIdentifier(name)} (${cols.map(drillIdentifier).join(',')}) VALUES (${cols.map(() => '?').join(',')})`;
 		for (let i = 0; i < rows.length; i += 50) {
 			await db.batch(
 				rows.slice(i, i + 50).map((row) =>
