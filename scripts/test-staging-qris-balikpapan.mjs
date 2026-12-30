@@ -68,11 +68,7 @@ const line = (qty) => ({
 	portion: 'reguler',
 	addOnIds: []
 });
-const reservation = {
-	orderId: `ZT-${Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 32]).join('')}`,
-	token: randomUUID(),
-	expiresAt: Date.now() + 120000
-};
+const website = 'https://zatiarasjuice-staging.zulilmiihsn.workers.dev';
 async function stock(body) {
 	return checked(
 		await fetch(`${origin}/api/public/web-orders/stock?outlet=kutilang`, {
@@ -92,7 +88,9 @@ await query('INSERT INTO profil (id,cabang_id,username,password,role) VALUES(?,?
 	'kasir'
 ]);
 let opened = false;
-let attempted = false;
+let orderId;
+let cancelled = false;
+let csrf;
 try {
 	let { token } = await checked(await call('/api/csrf'), 'CSRF');
 	await checked(
@@ -104,6 +102,7 @@ try {
 		'Login'
 	);
 	token = (await checked(await call('/api/csrf'), 'CSRF kasir')).token;
+	csrf = token;
 	const scope = { expectedBranch: branch, expectedUserId: id };
 	const action = (method, body) =>
 		call('/api/pos/kiosk', {
@@ -113,23 +112,138 @@ try {
 		});
 	await checked(await action('PATCH', { action: 'open', id, openingCash: 0 }), 'Buka shift');
 	opened = true;
-	attempted = true;
-	const held = await stock({ items: [line(10)], held: [], heldIds: [], reservation });
-	assert.equal(held.available, true);
-	assert.equal(held.reservedOrderId, reservation.orderId);
+	await checked(await call('/api/antrean/web'), 'Antrean web POS');
+	assert.equal((await stock({ items: [line(10)], held: [], heldIds: [] })).available, true);
+	const checkoutKey = randomUUID();
+	const checkoutBody = JSON.stringify({
+		outletId: 'kutilang',
+		name: 'Uji Checkout Staging',
+		pickupChoiceId: 'now',
+		items: [{ posProductId: 'juice', qty: 10, expectedUnitPrice: 10000 }]
+	});
+	const checkout = () =>
+		fetch(`${website}/api/orders`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', 'idempotency-key': checkoutKey },
+			body: checkoutBody,
+			signal: AbortSignal.timeout(20000)
+		});
+	const order = await checked(await checkout(), 'Checkout website staging');
+	orderId = order.id;
+	assert.equal(order.state, 'AWAITING_CASHIER');
+	assert.equal((await checked(await checkout(), 'Retry checkout')).id, orderId);
+	assert.equal((await stock({ items: [line(1)], held: [], heldIds: [] })).available, false);
+	assert.equal(
+		(await checked(await fetch(`${website}/api/orders/${orderId}`), 'Status website')).state,
+		'AWAITING_CASHIER'
+	);
 	const sale = { id: `${id}-sale`, shiftId: id, payment: 'tunai', cash: 10000, lines: [line(1)] };
 	const response = await action('POST', { sale });
 	const body = await response.json();
 	assert.equal(response.status, 409, JSON.stringify(body));
 	assert.match(body.message, /stok/i);
 	assert.equal(response.headers.get('x-zpos-rejected-sale'), sale.id);
-	console.log('Balikpapan: reservasi dikonfirmasi dan penjualan kasir ditolak.');
+	console.log('Balikpapan: checkout dan retry berhasil, stok tertahan, penjualan kasir ditolak.');
+	await checked(
+		await call(`/api/antrean/web/${orderId}/tolak`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+			body: '{}'
+		}),
+		'Pembatalan POS'
+	);
+	cancelled = true;
+	assert.equal(
+		(await checked(await fetch(`${website}/api/orders/${orderId}`), 'Status dibatalkan')).state,
+		'CANCELLED'
+	);
+	assert.equal((await stock({ items: [line(10)], held: [], heldIds: [] })).available, true);
+	console.log('Balikpapan: status dibatalkan dan stok kembali tersedia.');
+
+	const acceptedOrder = await checked(
+		await fetch(`${website}/api/orders`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() },
+			body: JSON.stringify({
+				outletId: 'kutilang',
+				name: 'Uji Checkout Staging',
+				pickupChoiceId: 'now',
+				items: [{ posProductId: 'juice', qty: 1, expectedUnitPrice: 10000 }]
+			}),
+			signal: AbortSignal.timeout(20000)
+		}),
+		'Checkout untuk penerimaan POS'
+	);
+	orderId = acceptedOrder.id;
+	cancelled = false;
+	const accept = () =>
+		call(`/api/antrean/web/${orderId}/terima`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+			body: '{}'
+		});
+	const accepted = await checked(await accept(), 'Penerimaan POS');
+	cancelled = true;
+	const replay = await checked(await accept(), 'Retry penerimaan POS');
+	assert.equal(replay.data.nomor_harian, accepted.data.nomor_harian);
+	assert.equal(replay.data.idempotent, true);
+	assert.equal(
+		(await checked(await fetch(`${website}/api/orders/${orderId}`), 'Status diproses')).state,
+		'PREPARING'
+	);
+	let projected;
+	const deadline = Date.now() + 60000;
+	do {
+		[projected] = await query(
+			'SELECT preparation_revision FROM buku_kas WHERE cabang_id=? AND idempotency_key=?',
+			[branch, `kiosk:web:${orderId}`]
+		);
+		if (!projected) await new Promise((resolve) => setTimeout(resolve, 1000));
+	} while (!projected && Date.now() < deadline);
+	assert.ok(projected, 'Penjualan staging belum terproyeksi');
+	await checked(
+		await call('/api/antrean/status', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+			body: JSON.stringify({
+				idempotency_key: `kiosk:web:${orderId}`,
+				target: 'done',
+				expected_revision: projected.preparation_revision
+			})
+		}),
+		'Selesaikan pesanan POS'
+	);
+	let state;
+	for (let attempt = 0; attempt < 15; attempt++) {
+		state = (await checked(await fetch(`${website}/api/orders/${orderId}`), 'Status siap')).state;
+		if (state === 'READY') break;
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+	}
+	assert.equal(state, 'READY');
+	await checked(
+		await fetch(`${website}/api/pos/orders/${orderId}/state`, {
+			method: 'POST',
+			headers: { authorization: `Bearer ${webToken}`, 'content-type': 'application/json' },
+			body: JSON.stringify({ outletId: 'kutilang', to: 'COMPLETED' })
+		}),
+		'Pesanan selesai diambil'
+	);
+	assert.equal(
+		(await checked(await fetch(`${website}/api/orders/${orderId}`), 'Status selesai')).state,
+		'COMPLETED'
+	);
+	console.log('Balikpapan: penerimaan simulasi, retry idempoten, siap, dan selesai terverifikasi.');
 } finally {
 	try {
-		if (attempted) {
-			assert.equal((await stock({ release: reservation })).available, true);
-			assert.equal((await stock({ items: [line(10)], held: [], heldIds: [] })).available, true);
-			console.log('Balikpapan: reservasi dilepas dan stok kembali tersedia.');
+		if (orderId && !cancelled) {
+			await checked(
+				await call(`/api/antrean/web/${orderId}/tolak`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+					body: '{}'
+				}),
+				'Pembatalan cleanup POS'
+			);
 		}
 	} finally {
 		try {
