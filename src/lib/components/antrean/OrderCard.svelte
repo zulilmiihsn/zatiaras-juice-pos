@@ -101,7 +101,7 @@
 			</div>
 		{:else if activeTab === 'processing'}
 			<div class="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row">
-				{#if !kioskOnly}
+				{#if !kioskOnly && !card.unsynced}
 					<PrintWebOrderButton orderKey={card.idempotency_key} />
 				{/if}
 				<button
@@ -139,7 +139,7 @@
 				{card.nominal !== null ? `Total Rp${formatRupiah(card.nominal)}` : 'Total belum tersedia'}
 			</span>
 			<div class="flex flex-wrap items-center gap-2">
-				{#if !kioskOnly}
+				{#if !kioskOnly && !card.unsynced}
 					<PrintWebOrderButton orderKey={card.idempotency_key} />
 				{/if}
 				<button

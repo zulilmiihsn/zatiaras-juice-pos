@@ -1,7 +1,9 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { pengaturan } from '$lib/database/schema';
 import type { D1Database } from '@cloudflare/workers-types';
-import type { BranchContext } from '$lib/server/branchResolver';
+import { buildAuditPayload } from '$lib/server/auditEnvelope';
+import { drainAuditOutbox } from '$lib/server/auditDrain';
+import { requireBranch, type BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { sanitizeUpdatePayload } from '$lib/server/payloadFields';
 import { DomainError } from '$lib/server/domainError';
@@ -9,14 +11,115 @@ import { DomainError } from '$lib/server/domainError';
 export type Database = ReturnType<typeof getDb>;
 export type SessionUser = App.Locals['authSession'];
 
-const DETAIL_UPDATE_ALLOW = new Set([
-	'nama_toko',
-	'alamat',
-	'telepon',
-	'instagram',
-	'ucapan',
-	'halaman_terkunci'
-]);
+const RECEIPT_LIMITS = {
+	nama_toko: 50,
+	alamat: 100,
+	telepon: 20,
+	instagram: 30,
+	ucapan: 120
+} as const;
+
+function receiptFields(input: unknown, previous = false) {
+	if (!input || typeof input !== 'object' || Array.isArray(input)) {
+		throw new DomainError(400, 'Format identitas struk tidak valid');
+	}
+	const fields: Record<string, string> = {};
+	for (const [key, value] of Object.entries(input)) {
+		if (!Object.hasOwn(RECEIPT_LIMITS, key)) {
+			throw new DomainError(403, 'Kasir hanya boleh mengubah identitas struk');
+		}
+		const max = RECEIPT_LIMITS[key as keyof typeof RECEIPT_LIMITS];
+		if (
+			typeof value !== 'string' ||
+			value.length > max ||
+			/\p{Cc}/u.test(key === 'ucapan' ? value.replaceAll('\n', '') : value)
+		) {
+			throw new DomainError(400, 'Isi identitas struk tidak valid');
+		}
+		fields[key] = value.trim();
+	}
+	if (!Object.keys(fields).length || (!previous && fields.nama_toko === '')) {
+		throw new DomainError(400, 'Isi identitas struk tidak lengkap');
+	}
+	return fields;
+}
+
+async function writeCashierReceipt(
+	db: D1Database,
+	branch: string,
+	session: NonNullable<SessionUser>,
+	platform: App.Platform | undefined,
+	payload: unknown,
+	updateId?: string,
+	expected?: unknown
+) {
+	if (session.branch !== branch || !session.userId || session.role !== 'kasir') {
+		throw new DomainError(403, 'Akses identitas struk ditolak');
+	}
+	const target = requireBranch(branch);
+	const fields = receiptFields(payload);
+	const keys = Object.keys(fields);
+	const original = expected === undefined ? undefined : receiptFields(expected, true);
+	if (
+		original &&
+		(Object.keys(original).length !== keys.length ||
+			keys.some((key) => !Object.hasOwn(original, key)))
+	) {
+		throw new DomainError(400, 'Data pembanding tidak sesuai');
+	}
+	if (updateId === undefined && !fields.nama_toko)
+		throw new DomainError(400, 'Nama toko wajib diisi');
+	const id = updateId ?? crypto.randomUUID();
+	const action = updateId === undefined ? 'insert' : 'update';
+	const now = new Date().toISOString();
+	const values = Object.values(fields);
+	const criteria = original
+		? keys.map((key) => ` AND trim(coalesce(${key}, '')) = ?`).join('')
+		: '';
+	const mutation =
+		updateId === undefined
+			? db
+					.prepare(
+						`INSERT INTO pengaturan(id,cabang_id,kunci,nilai,${keys.join(',')},updated_at)
+	VALUES(?,?,NULL,NULL,${keys.map(() => '?').join(',')},?) ON CONFLICT DO NOTHING`
+					)
+					.bind(id, target, ...values, now)
+			: db
+					.prepare(
+						`UPDATE pengaturan SET ${keys.map((key) => `${key}=?`).join(',')},updated_at=?
+	WHERE cabang_id=? AND id=? AND kunci IS NULL${criteria}`
+					)
+					.bind(...values, now, target, id, ...(original ? keys.map((key) => original[key]) : []));
+	const eventId = crypto.randomUUID();
+	const audit = buildAuditPayload({
+		action: `pengaturan.${action}`,
+		entityType: 'pengaturan',
+		entityId: id,
+		session: { userId: session.userId, username: session.username, role: session.role },
+		metadata: { fields: keys }
+	});
+	// changes() refers to the immediately preceding write in the same D1 batch. Stale edits
+	// and duplicate inserts create no audit event, and audit failure rolls back the edit.
+	const [result] = await db.batch([
+		mutation,
+		db
+			.prepare(
+				`INSERT INTO audit_log_outbox(id,cabang_id,payload,attempt_count,last_error,created_at,updated_at)
+			SELECT ?,?,?,0,NULL,?,? WHERE changes()=1`
+			)
+			.bind(eventId, target, audit, now, now)
+	]);
+	if (result.meta.changes !== 1) {
+		if (updateId !== undefined && !original)
+			throw new DomainError(404, 'Pengaturan cabang tidak ditemukan');
+		throw new DomainError(409, 'Identitas struk berubah. Periksa kembali.');
+	}
+	await publish(platform, target, 'pengaturan', action, { id });
+	await drainAuditOutbox(db, target, { limit: 1, ids: [eventId] });
+	return { id, ...fields };
+}
+
+const DETAIL_UPDATE_ALLOW = new Set([...Object.keys(RECEIPT_LIMITS), 'halaman_terkunci']);
 
 function containsPinFields(value: unknown): boolean {
 	if (!value || typeof value !== 'object') return false;
@@ -77,6 +180,11 @@ export async function insertPengaturanRows(
 	platform: App.Platform | undefined,
 	requestedRows: Array<Record<string, unknown>>
 ) {
+	if (session?.role === 'kasir') {
+		if (requestedRows.length !== 1) throw new DomainError(400, 'Kirim satu identitas struk');
+		const row = await writeCashierReceipt(rawDb, branch, session, platform, requestedRows[0]);
+		return { ok: true, data: [row] };
+	}
 	if (requestedRows.some(containsPinFields)) {
 		throw new DomainError(400, 'PIN hanya dapat diubah melalui endpoint keamanan');
 	}
@@ -117,8 +225,13 @@ export async function updatePengaturanRow(
 	session: SessionUser,
 	platform: App.Platform | undefined,
 	id: string,
-	payload: Record<string, unknown>
+	payload: Record<string, unknown>,
+	expected?: unknown
 ) {
+	if (session?.role === 'kasir') {
+		await writeCashierReceipt(rawDb, branch, session, platform, payload, id, expected);
+		return { ok: true };
+	}
 	if (containsProtectedDetailFields(payload)) {
 		throw new DomainError(400, 'PIN/kunci/nilai hanya via endpoint khusus');
 	}
@@ -178,7 +291,8 @@ export function updatePengaturanRowForBranch(
 	branch: BranchContext,
 	session: SessionUser,
 	id: string,
-	payload: Record<string, unknown>
+	payload: Record<string, unknown>,
+	expected?: unknown
 ) {
 	return updatePengaturanRow(
 		getDb(platform, branch),
@@ -187,6 +301,7 @@ export function updatePengaturanRowForBranch(
 		session,
 		platform,
 		id,
-		payload
+		payload,
+		expected
 	);
 }
