@@ -165,6 +165,8 @@ try {
 	for (const [id, key] of [
 		['order-today-a', 'web-ZT-ABC234'],
 		['order-today-b', 'kiosk:web:ZT-ABC234'],
+		['order-yesterday', 'kiosk:penjualan-hp-lain'],
+		['order-next-day', 'kiosk:penjualan-besok'],
 		['other-branch-private', 'web-ZT-OTH234'],
 		['manual-private', 'web-ZT-MAN234'],
 		['order-too-old', 'web-ZT-OLD234']
@@ -194,7 +196,14 @@ try {
 		(await orders('idempotency_key=kiosk%3Aweb%3AZT-ABC234')).data.map((row) => row.id),
 		['order-today-b']
 	);
-	for (const key of ['web-ZT-OTH234', 'web-ZT-MAN234', 'web-ZT-OLD234']) {
+	// Struk penjualan kasir biasa bisa dicetak dari HP mana pun di cabang yang sama.
+	assert.deepEqual(
+		(await orders('rentang=7-hari&idempotency_key=kiosk%3Apenjualan-hp-lain')).data.map(
+			(row) => row.id
+		),
+		['order-yesterday']
+	);
+	for (const key of ['web-ZT-OTH234', 'web-ZT-MAN234', 'web-ZT-OLD234', 'kiosk:penjualan-besok']) {
 		assert.deepEqual((await orders('rentang=7-hari&idempotency_key=' + key)).data, []);
 	}
 	for (const row of today.data) {
@@ -236,6 +245,8 @@ try {
 	for (const query of [
 		'rentang=semua',
 		'idempotency_key=%25',
+		'idempotency_key=pendek',
+		'idempotency_key=kiosk%3Akode%20spasi',
 		'start=2000-01-01',
 		'sumber=catat',
 		'tipe=out',

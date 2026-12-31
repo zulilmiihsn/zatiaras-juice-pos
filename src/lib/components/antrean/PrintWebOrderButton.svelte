@@ -6,7 +6,6 @@
 	import Printer from '@lucide/svelte/icons/printer';
 	import { printStrukPesananWeb } from '$lib/services/riwayatPrint';
 	import { showToast } from '$lib/stores/toastState.svelte';
-	import { webOrderIdFromKey } from '$lib/utils/webOrderKey';
 
 	let { orderKey }: { orderKey: string } = $props();
 
@@ -25,14 +24,12 @@
 	}
 </script>
 
-{#if webOrderIdFromKey(orderKey)}
-	<button
-		type="button"
-		class="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-pink-200 bg-white px-3 text-sm font-bold text-pink-700 hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60"
-		disabled={printingKey !== null}
-		onclick={printStruk}
-	>
-		<Printer class="size-4 shrink-0" aria-hidden="true" />
-		{printingKey === orderKey ? 'Menyiapkan struk…' : 'Cetak struk'}
-	</button>
-{/if}
+<button
+	type="button"
+	class="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-pink-200 bg-white px-3 text-sm font-bold text-pink-700 hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60"
+	disabled={printingKey !== null}
+	onclick={printStruk}
+>
+	<Printer class="size-4 shrink-0" aria-hidden="true" />
+	{printingKey === orderKey ? 'Menyiapkan struk…' : 'Cetak struk'}
+</button>

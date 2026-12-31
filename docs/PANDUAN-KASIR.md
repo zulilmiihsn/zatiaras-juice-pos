@@ -31,6 +31,13 @@ setelah koordinator cabang menerima penjualan.
   Jika printer gagal, cari transaksi yang sama untuk cetak ulang. Periksa kertas
   sebelum mencetak lagi karena struk sebelumnya mungkin sudah tercetak sebagian.
 
+## Mengubah identitas struk
+
+Di **Pengaturan Printer**, kasir dapat mengubah nama toko, alamat, telepon, Instagram,
+dan ucapan penutup untuk cabang tempatnya masuk. Perubahan yang berhasil dicatat dalam
+log audit beserta akun kasir dan nama kolom yang diubah. Struk lama tetap menggunakan
+identitas saat transaksi dicatat. Pengaturan keamanan dan pajak tetap khusus pemilik.
+
 ## Membaca status pembayaran
 
 | Yang terlihat                                      | Yang perlu dilakukan                                                                                                 |

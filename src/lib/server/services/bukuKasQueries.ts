@@ -3,7 +3,6 @@ import { bukuKas } from '$lib/database/schema';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb } from '$lib/server/dataApiHelpers';
 import { toCursorPage } from '$lib/server/dataPagination';
-import { webOrderIdFromKey } from '$lib/utils/webOrderKey';
 import { DomainError } from '$lib/server/domainError';
 import { rentangHariWitaUtc } from '$lib/utils/dateTime';
 
@@ -163,8 +162,8 @@ export async function getOrderHistoryForBranch(
 	const search = filter.search?.trim() || null;
 	if (search && search.length > 200) throw new DomainError(400, 'Pencarian maksimal 200 karakter');
 	const key = filter.idempotencyKey;
-	if (key != null && !webOrderIdFromKey(key))
-		throw new DomainError(400, 'Kode transaksi web tidak valid');
+	if (key != null && !/^[A-Za-z0-9:._-]{8,120}$/.test(key))
+		throw new DomainError(400, 'Kode transaksi tidak valid');
 	const { startUtc, endUtc } = rentangHariWitaUtc(rentang === '7-hari' ? 7 : 1);
 	const result = await getBukuKasListForBranch(
 		platform,
