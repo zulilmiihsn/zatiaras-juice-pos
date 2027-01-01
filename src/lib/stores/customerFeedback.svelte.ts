@@ -55,7 +55,9 @@ function createFeedback(branch: string) {
 					signal: AbortSignal.timeout(10000)
 				});
 				if (!response.ok) throw new Error(`HTTP ${response.status}`);
-				const { data } = (await response.json()) as { data: CustomerFeedback[] };
+				const { data } = (await response.json()) as { data?: CustomerFeedback[] };
+				// Daftar ini dipakai layout: respons rusak tidak boleh menjatuhkan semua halaman.
+				if (!Array.isArray(data)) throw new Error('Respons masukan tidak valid');
 				if (busyId) dirty = true;
 				else {
 					items = data;
