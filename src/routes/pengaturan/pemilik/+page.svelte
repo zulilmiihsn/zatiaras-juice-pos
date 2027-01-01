@@ -169,7 +169,8 @@
 					<span
 						class="absolute top-3.5 right-3.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-rose-600 px-1.5 text-xs font-black text-white"
 					>
-						{openFeedback}{' '}<span class="sr-only">masukan belum selesai</span>
+						<span aria-hidden="true">{openFeedback}</span>
+						<span class="sr-only">{openFeedback} masukan belum selesai</span>
 					</span>
 				{/if}
 				<div>
