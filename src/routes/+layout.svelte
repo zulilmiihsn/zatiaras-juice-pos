@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { isOwnerRole, isKasirRole, isStaffRole, isPemilikRole } from '$lib/utils/roles';
 	import { webOrders } from '$lib/stores/webOrders.svelte';
+	import { customerFeedback } from '$lib/stores/customerFeedback.svelte';
 	import '../app.css';
 	import AppNav from '$lib/components/shared/AppNav.svelte';
 	import PwaUpdateBanner from '$lib/components/shared/PwaUpdateBanner.svelte';
@@ -298,6 +299,14 @@
 	$effect(() => {
 		const identity = webQueueIdentity;
 		if (identity) return untrack(() => webOrders.start(identity));
+	});
+
+	const feedbackBranch = $derived(
+		notificationsEnabled && isOwnerRole(userRole.value) ? selectedBranch.value : null
+	);
+	$effect(() => {
+		const branch = feedbackBranch;
+		if (branch) return untrack(() => customerFeedback.start(branch));
 	});
 
 	onMount(startKioskContinuity);

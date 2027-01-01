@@ -99,6 +99,18 @@ resmi dan laporan. Penundaan dari koordinator ke D1 saja tidak menggeser tanggal
    pesanan yang sama jika status situs terlambat. Tandai **Selesai** setelah pesanan
    selesai disiapkan. Periksa tab Masuk secara berkala saat bekerja.
 
+## Masukan pelanggan
+
+Masukan dari halaman Bantuan di website hanya dapat dibaca pemilik. Saat ada masukan baru,
+pemberitahuan muncul selama POS terbuka di cabang tersebut. Jika POS sedang tertutup,
+pemberitahuan muncul ketika pemilik membukanya lagi.
+
+1. Buka **Pengaturan → Kelola usaha → Masukan Pelanggan**.
+2. Pilih **Balas WhatsApp** jika pelanggan meninggalkan nomor.
+3. Pilih **Selesai** setelah masukan ditindaklanjuti.
+
+Masukan dihapus otomatis setelah 90 hari.
+
 ## Sebelum tutup toko
 
 - Periksa semua HP, termasuk perangkat yang sempat offline atau berganti kasir.
