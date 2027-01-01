@@ -1,4 +1,4 @@
-name: Test Balikpapan staging stock reservation
+name: Test staging web orders
 
 on:
   workflow_dispatch:
@@ -12,6 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     environment: branch-account-staging
     timeout-minutes: 10
+    # One website serves all three outlets, so the branches take turns.
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        branch: [samarinda, balikpapan, berau]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -26,6 +32,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Test reservation against cashier
         env:
+          BRANCH: ${{ matrix.branch }}
+          BRANCH_CF_TOKEN_SAMARINDA: ${{ secrets.BRANCH_CF_TOKEN_SAMARINDA }}
+          BRANCH_CF_TOKEN_BERAU: ${{ secrets.BRANCH_CF_TOKEN_BERAU }}
           BRANCH_CF_TOKEN_BALIKPAPAN: ${{ secrets.BRANCH_CF_TOKEN_BALIKPAPAN }}
           STAGING_WEB_ORDERS_TOKEN: ${{ secrets.STAGING_WEB_ORDERS_TOKEN }}
-        run: node scripts/test-staging-qris-balikpapan.mjs
+        run: node scripts/test-staging-qris.mjs
