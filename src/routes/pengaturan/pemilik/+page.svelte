@@ -11,11 +11,14 @@
 	import Archive from '@lucide/svelte/icons/archive';
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
+	import MessageSquareText from '@lucide/svelte/icons/message-square-text';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import { userRole } from '$lib/stores/userRole.svelte';
+	import { customerFeedback } from '$lib/stores/customerFeedback.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	const openFeedback = $derived(customerFeedback.current?.openCount ?? 0);
 
 	onMount(() => {
 		if (!isOwnerRole(userRole.value)) {
@@ -160,8 +163,33 @@
 				</div>
 			</a>
 
+			<!-- 7. Masukan Pelanggan -->
+			<a href="/pengaturan/pemilik/masukan" class="soft-float-card group owner-menu-card relative">
+				{#if openFeedback > 0}
+					<span
+						class="absolute top-3.5 right-3.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-rose-600 px-1.5 text-xs font-black text-white"
+					>
+						{openFeedback}{' '}<span class="sr-only">masukan belum selesai</span>
+					</span>
+				{/if}
+				<div>
+					<div
+						class="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-pink-50 text-pink-600 shadow-2xs transition-transform group-hover:scale-105 md:h-12 md:w-12"
+					>
+						<MessageSquareText class="h-6 w-6 stroke-[2.2]" />
+					</div>
+					<h2 class="text-sm font-black text-slate-900 md:text-base">Masukan Pelanggan</h2>
+					<p class="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500 md:text-sm">
+						Baca dan balas masukan pelanggan dari website
+					</p>
+				</div>
+				<div class="mt-3 flex items-center text-[11px] font-bold text-pink-600 md:text-xs">
+					<span>Baca Masukan &rarr;</span>
+				</div>
+			</a>
+
 			{#if data.kioskBranch}
-				<!-- 7. Status dan Sinkron Kasir -->
+				<!-- 8. Status dan Sinkron Kasir -->
 				<a href="/pengaturan/pemilik/kasir" class="soft-float-card group owner-menu-card">
 					<div>
 						<div

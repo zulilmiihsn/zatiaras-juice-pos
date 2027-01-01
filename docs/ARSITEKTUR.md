@@ -205,6 +205,9 @@ tetap sama. Pesanan situs mengikuti alur penerimaan tersendiri.
   Item lama tanpa ID memerlukan nama yang cocok dengan tepat satu produk aktif.
   Penerimaan pada cabang kios memakai jurnal
   yang sama dan kunci proyeksi `kiosk:web:<kode>`. Pengiriman balik status dapat tertunda.
+- **Masukan pelanggan.** [Modul masukan](../src/lib/server/webOrders/feedback.ts) membaca
+  masukan outlet dari database website melalui sambungan pesanan web, khusus pemilik.
+  POS tidak menyimpan salinannya. Masukan baru memakai sinyal `web_orders` yang sama.
 - **Realtime.** WebSocket melalui `/api/realtime` memberi tahu klien untuk membaca
   ulang data setelah commit D1. Peristiwa `kiosk_production` memberi tahu sesi web
   saat koordinator menerima pesanan kios atau status selesai. Kegagalan siaran

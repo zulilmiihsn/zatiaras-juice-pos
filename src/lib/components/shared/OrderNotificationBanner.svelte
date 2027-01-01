@@ -5,6 +5,8 @@
 	import X from '@lucide/svelte/icons/x';
 	import { orderNotifications } from '$lib/stores/orderNotificationState.svelte';
 	import { webOrders } from '$lib/stores/webOrders.svelte';
+	import { customerFeedback } from '$lib/stores/customerFeedback.svelte';
+	import MessageSquareText from '@lucide/svelte/icons/message-square-text';
 	import { page } from '$app/state';
 	import { swipeDismiss } from '$lib/utils/swipeDismiss';
 
@@ -22,6 +24,13 @@
 	const showWeb = $derived(
 		page.url.pathname !== '/antrean' && pendingWeb.some((id) => !dismissedWeb.includes(id))
 	);
+	const showOrders = $derived(showWeb || orderNotifications.unseenCount > dismissedCount);
+	// Pesanan lebih mendesak: masukan pelanggan baru tampil setelah banner pesanan ditutup.
+	const feedbackCount = $derived(
+		page.url.pathname === '/pengaturan/pemilik/masukan'
+			? 0
+			: (customerFeedback.current?.unseenCount ?? 0)
+	);
 	let dragging = $state(false);
 	// Dipertahankan sampai animasi keluar selesai (onoutroend) agar banner tidak melompat balik.
 	let dragY = $state(0);
@@ -32,12 +41,16 @@
 	});
 
 	function dismiss() {
+		if (!showOrders) {
+			customerFeedback.current?.markSeen();
+			return;
+		}
 		dismissedCount = orderNotifications.unseenCount;
 		dismissedWeb = pendingWeb;
 	}
 </script>
 
-{#if showWeb || orderNotifications.unseenCount > dismissedCount}
+{#if showOrders || feedbackCount > 0}
 	<!--
 		Melayang di atas halaman (bukan di alur dokumen) supaya tidak mendorong header turun dan
 		meninggalkan pita putih di atasnya. Pembungkus tak menangkap klik; hanya kartunya.
@@ -50,7 +63,7 @@
 		<aside
 			transition:fly={{ y: -24, duration: reducedMotion.current ? 0 : 200 }}
 			onoutroend={() => (dragY = 0)}
-			aria-label="Notifikasi pesanan baru"
+			aria-label={showOrders ? 'Notifikasi pesanan baru' : 'Notifikasi masukan pelanggan'}
 			aria-live="polite"
 			class="pointer-events-auto relative mx-auto flex max-w-xl touch-none flex-col gap-3 rounded-2xl border border-pink-100 bg-white p-3 shadow-[0_16px_40px_-8px_rgba(219,39,119,0.22),0_6px_20px_rgba(0,0,0,0.08)] select-none sm:flex-row sm:items-center sm:gap-4 {dragging
 				? ''
@@ -83,16 +96,28 @@
 					class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-pink-600 via-pink-500 to-rose-500 text-white shadow-md shadow-pink-500/25"
 					aria-hidden="true"
 				>
-					<BellRing class="h-5 w-5" />
+					{#if showOrders}
+						<BellRing class="h-5 w-5" />
+					{:else}
+						<MessageSquareText class="h-5 w-5" />
+					{/if}
 				</span>
 				<div class="min-w-0">
 					<p class="text-sm font-extrabold text-slate-900">
-						{showWeb ? `${pendingWeb.length} pesanan web menunggu kasir` : 'Pesanan baru masuk'}
+						{#if !showOrders}
+							{feedbackCount} masukan baru dari pelanggan
+						{:else if showWeb}
+							{pendingWeb.length} pesanan web menunggu kasir
+						{:else}
+							Pesanan baru masuk
+						{/if}
 					</p>
-					<p class="mt-0.5 text-xs leading-snug text-slate-600">
-						Membuka Antrean tidak menandai pesanan selesai.
-					</p>
-					{#if orderNotifications.soundEnabled && !orderNotifications.audioReady}
+					{#if showOrders}
+						<p class="mt-0.5 text-xs leading-snug text-slate-600">
+							Membuka Antrean tidak menandai pesanan selesai.
+						</p>
+					{/if}
+					{#if showOrders && orderNotifications.soundEnabled && !orderNotifications.audioReady}
 						<p class="mt-0.5 text-xs leading-snug text-slate-500">
 							Suara belum siap: browser memerlukan interaksi Anda.
 						</p>
@@ -100,7 +125,7 @@
 				</div>
 			</div>
 			<div class="flex gap-2 sm:shrink-0">
-				{#if orderNotifications.soundEnabled && !orderNotifications.audioReady}
+				{#if showOrders && orderNotifications.soundEnabled && !orderNotifications.audioReady}
 					<button
 						type="button"
 						onclick={() => orderNotifications.testSound()}
@@ -109,9 +134,9 @@
 					>
 				{/if}
 				<a
-					href="/antrean"
+					href={showOrders ? '/antrean' : '/pengaturan/pemilik/masukan'}
 					class="btn-brand-primary flex-1 focus-visible:ring-2 focus-visible:ring-pink-500 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.98] sm:flex-none"
-					>Buka Antrean</a
+					>{showOrders ? 'Buka Antrean' : 'Baca masukan'}</a
 				>
 			</div>
 		</aside>

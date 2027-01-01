@@ -11,7 +11,7 @@ import {
 	type WebOrdersConfig
 } from './types';
 
-const REQUEST_TIMEOUT_MS = 4000;
+export const REQUEST_TIMEOUT_MS = 4000;
 const MIN_TOKEN_LENGTH = 24;
 export const WEB_ORDER_ID = /^ZT-[A-Z2-9]{6}$/;
 
@@ -174,7 +174,7 @@ export function parseWebOrder(raw: unknown): WebOrder | null {
 	};
 }
 
-function authHeaders(config: WebOrdersConfig): Record<string, string> {
+export function authHeaders(config: WebOrdersConfig): Record<string, string> {
 	return { authorization: `Bearer ${config.token}`, accept: 'application/json' };
 }
 

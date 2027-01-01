@@ -209,6 +209,7 @@ jobs:
         run: |
           pnpm test:antrean
           pnpm test:web-orders
+          pnpm test:customer-feedback
           pnpm test:web-stock
           pnpm test:antrean-notifications
           pnpm test:antrean-notifications --d1
