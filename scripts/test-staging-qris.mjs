@@ -4,12 +4,25 @@ import bcrypt from 'bcryptjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
-const branch = 'balikpapan';
-const account = '8c469206bd25da54cc616e07a90570df';
-const database = '6fc52b12-edc4-4b57-951a-125df29c0fc6';
+const branches = {
+	samarinda: ['juanda', '96a8e5a4a22c86471601c5a0baf4ce43', '1a9835ed-5aee-4709-995b-a8fb19434ebc'],
+	balikpapan: [
+		'kutilang',
+		'8c469206bd25da54cc616e07a90570df',
+		'6fc52b12-edc4-4b57-951a-125df29c0fc6'
+	],
+	berau: [
+		'merah-delima',
+		'd4eed39e0b9f2c724077dd2a80918c76',
+		'9705ebd7-574e-4caa-ac48-78692cb04c99'
+	]
+};
+const branch = process.env.BRANCH;
+assert.ok(Object.hasOwn(branches, branch), 'BRANCH tidak dikenal');
+const [outlet, account, database] = branches[branch];
 const origin = 'https://zatiaraspos-staging.pages.dev';
 const base = `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${database}`;
-const apiToken = process.env.BRANCH_CF_TOKEN_BALIKPAPAN;
+const apiToken = process.env[`BRANCH_CF_TOKEN_${branch.toUpperCase()}`];
 const webToken = process.env.STAGING_WEB_ORDERS_TOKEN;
 assert.ok(apiToken && webToken);
 async function cloud(path, body) {
@@ -30,12 +43,17 @@ async function query(sql, params = []) {
 }
 const meta = await cloud('');
 assert.equal(meta.uuid, database);
-assert.equal(meta.name, 'zpos-balikpapan-staging');
+assert.equal(meta.name, `zpos-${branch}-staging`);
 const [state] = await query(
 	"SELECT (SELECT mode FROM stock_policy WHERE cabang_id=?) AS mode,(SELECT count(*) FROM sesi_toko WHERE cabang_id=? AND is_active=1) AS shifts,(SELECT stok FROM produk WHERE cabang_id=? AND id='juice') AS stock",
 	[branch, branch, branch]
 );
-assert.deepEqual(state, { mode: 'tracked', shifts: 0, stock: 10 });
+assert.equal(state.mode, 'tracked');
+assert.equal(state.shifts, 0, 'Shift staging masih terbuka');
+// Each passing run sells one unit, so the test orders whatever is left.
+// shortcut: the fixture runs out after 10 runs; restock product `juice` on staging then.
+assert.ok(state.stock >= 1 && state.stock <= 10, `Stok uji di luar 1-10: ${state.stock}`);
+const stockLeft = state.stock;
 const id = `qrtest-${randomUUID()}`;
 const password = randomBytes(24).toString('hex');
 const cookies = new Map();
@@ -71,7 +89,7 @@ const line = (qty) => ({
 const website = 'https://zatiarasjuice-staging.zulilmiihsn.workers.dev';
 async function stock(body) {
 	return checked(
-		await fetch(`${origin}/api/public/web-orders/stock?outlet=kutilang`, {
+		await fetch(`${origin}/api/public/web-orders/stock?outlet=${outlet}`, {
 			method: 'POST',
 			headers: { authorization: `Bearer ${webToken}`, 'content-type': 'application/json' },
 			body: JSON.stringify(body),
@@ -113,13 +131,13 @@ try {
 	await checked(await action('PATCH', { action: 'open', id, openingCash: 0 }), 'Buka shift');
 	opened = true;
 	await checked(await call('/api/antrean/web'), 'Antrean web POS');
-	assert.equal((await stock({ items: [line(10)], held: [], heldIds: [] })).available, true);
+	assert.equal((await stock({ items: [line(stockLeft)], held: [], heldIds: [] })).available, true);
 	const checkoutKey = randomUUID();
 	const checkoutBody = JSON.stringify({
-		outletId: 'kutilang',
+		outletId: outlet,
 		name: 'Uji Checkout Staging',
 		pickupChoiceId: 'now',
-		items: [{ posProductId: 'juice', qty: 10, expectedUnitPrice: 10000 }]
+		items: [{ posProductId: 'juice', qty: stockLeft, expectedUnitPrice: 10000 }]
 	});
 	const checkout = () =>
 		fetch(`${website}/api/orders`, {
@@ -143,7 +161,7 @@ try {
 	assert.equal(response.status, 409, JSON.stringify(body));
 	assert.match(body.message, /stok/i);
 	assert.equal(response.headers.get('x-zpos-rejected-sale'), sale.id);
-	console.log('Balikpapan: checkout dan retry berhasil, stok tertahan, penjualan kasir ditolak.');
+	console.log(`${branch}: checkout dan retry berhasil, stok tertahan, penjualan kasir ditolak.`);
 	await checked(
 		await call(`/api/antrean/web/${orderId}/tolak`, {
 			method: 'POST',
@@ -157,15 +175,15 @@ try {
 		(await checked(await fetch(`${website}/api/orders/${orderId}`), 'Status dibatalkan')).state,
 		'CANCELLED'
 	);
-	assert.equal((await stock({ items: [line(10)], held: [], heldIds: [] })).available, true);
-	console.log('Balikpapan: status dibatalkan dan stok kembali tersedia.');
+	assert.equal((await stock({ items: [line(stockLeft)], held: [], heldIds: [] })).available, true);
+	console.log(`${branch}: status dibatalkan dan stok kembali tersedia.`);
 
 	const acceptedOrder = await checked(
 		await fetch(`${website}/api/orders`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() },
 			body: JSON.stringify({
-				outletId: 'kutilang',
+				outletId: outlet,
 				name: 'Uji Checkout Staging',
 				pickupChoiceId: 'now',
 				items: [{ posProductId: 'juice', qty: 1, expectedUnitPrice: 10000 }]
@@ -224,7 +242,7 @@ try {
 		await fetch(`${website}/api/pos/orders/${orderId}/state`, {
 			method: 'POST',
 			headers: { authorization: `Bearer ${webToken}`, 'content-type': 'application/json' },
-			body: JSON.stringify({ outletId: 'kutilang', to: 'COMPLETED' })
+			body: JSON.stringify({ outletId: outlet, to: 'COMPLETED' })
 		}),
 		'Pesanan selesai diambil'
 	);
@@ -232,7 +250,7 @@ try {
 		(await checked(await fetch(`${website}/api/orders/${orderId}`), 'Status selesai')).state,
 		'COMPLETED'
 	);
-	console.log('Balikpapan: penerimaan simulasi, retry idempoten, siap, dan selesai terverifikasi.');
+	console.log(`${branch}: penerimaan simulasi, retry idempoten, siap, dan selesai terverifikasi.`);
 } finally {
 	try {
 		if (orderId && !cancelled) {
