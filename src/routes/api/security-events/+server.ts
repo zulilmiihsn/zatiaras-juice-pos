@@ -191,7 +191,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress, locals, 
 
 	let payload: { eventType?: unknown; data?: unknown; timestamp?: unknown };
 	try {
-		payload = (await readJsonBody(request)) as typeof payload;
+		payload = ((await readJsonBody(request)) ?? {}) as typeof payload;
 	} catch (cause) {
 		if (cause instanceof RequestBodyError) return bodyErrorResponse(cause);
 		throw cause;

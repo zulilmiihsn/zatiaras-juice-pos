@@ -18,6 +18,8 @@
 	import DeleteConfirmDialog from '$lib/components/shared/DeleteConfirmDialog.svelte';
 	import MutasiDialog from '$lib/components/stok/MutasiDialog.svelte';
 
+	// Server hanya menerima perubahan stok dari pemilik; kasir cukup melihat.
+	const canManage = $derived(isOwnerRole(userRole.value));
 	const s = createStokState();
 	onMount(s.mount);
 	onDestroy(s.destroy);
@@ -230,7 +232,7 @@
 									</span>
 								</div>
 
-								{#if isOwnerRole(userRole.value) && typeof bahan.biaya_per_satuan === 'number'}
+								{#if canManage && typeof bahan.biaya_per_satuan === 'number'}
 									<!-- Modal Asli Row: Never breaks awkwardly across lines -->
 									<div
 										class="-mt-1 flex flex-wrap items-baseline gap-1 text-xs font-medium text-slate-500"
@@ -290,48 +292,12 @@
 									</div>
 								</div>
 
-								<!-- Action Buttons: Mobile Layout (Single Row) -->
-								<div class="flex shrink-0 items-center gap-2 pt-1 md:hidden">
-									<button
-										type="button"
-										class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-pink-50/90 px-4 py-2.5 text-xs font-black text-pink-700 transition-all hover:bg-pink-100 active:scale-95"
-										onclick={() => s.openMutasi(bahan, 'tambah')}
-									>
-										<Plus class="h-4 w-4 stroke-[2.5]" />
-										<span>Masuk</span>
-									</button>
-									<button
-										type="button"
-										class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-rose-50/90 px-4 py-2.5 text-xs font-black text-rose-700 transition-all hover:bg-rose-100 active:scale-95"
-										onclick={() => s.openMutasi(bahan, 'kurang')}
-									>
-										<span class="text-base leading-none font-black">−</span>
-										<span>Keluar</span>
-									</button>
-									<button
-										type="button"
-										class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-slate-100/80 text-slate-600 transition-all hover:bg-slate-200/80 active:scale-95"
-										onclick={() => s.openEditModal(bahan)}
-										aria-label="Edit bahan"
-									>
-										<Edit3 class="h-4.5 w-4.5" />
-									</button>
-									<button
-										type="button"
-										class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-rose-50/80 text-rose-500 transition-all hover:bg-rose-100 active:scale-95"
-										onclick={() => s.openDeleteConfirm(bahan.id)}
-										aria-label="Hapus bahan"
-									>
-										<Trash2 class="h-4.5 w-4.5" />
-									</button>
-								</div>
-
-								<!-- Action Buttons: Tablet Layout (2 Spacious Normal-Sized Rows) -->
-								<div class="hidden shrink-0 flex-col gap-2 pt-1 md:flex">
-									<div class="grid grid-cols-2 gap-2">
+								{#if canManage}
+									<!-- Action Buttons: Mobile Layout (Single Row) -->
+									<div class="flex shrink-0 items-center gap-2 pt-1 md:hidden">
 										<button
 											type="button"
-											class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-pink-50/90 py-2.5 text-xs font-black text-pink-700 transition-all hover:bg-pink-100 active:scale-95"
+											class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-pink-50/90 px-4 py-2.5 text-xs font-black text-pink-700 transition-all hover:bg-pink-100 active:scale-95"
 											onclick={() => s.openMutasi(bahan, 'tambah')}
 										>
 											<Plus class="h-4 w-4 stroke-[2.5]" />
@@ -339,32 +305,70 @@
 										</button>
 										<button
 											type="button"
-											class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-rose-50/90 py-2.5 text-xs font-black text-rose-700 transition-all hover:bg-rose-100 active:scale-95"
+											class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-rose-50/90 px-4 py-2.5 text-xs font-black text-rose-700 transition-all hover:bg-rose-100 active:scale-95"
 											onclick={() => s.openMutasi(bahan, 'kurang')}
 										>
 											<span class="text-base leading-none font-black">−</span>
 											<span>Keluar</span>
 										</button>
-									</div>
-									<div class="flex items-center gap-2">
 										<button
 											type="button"
-											class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50 py-2 text-xs font-bold text-slate-700 transition-all hover:bg-slate-100 active:scale-95"
+											class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-slate-100/80 text-slate-600 transition-all hover:bg-slate-200/80 active:scale-95"
 											onclick={() => s.openEditModal(bahan)}
+											aria-label="Edit bahan"
 										>
-											<Edit3 class="h-3.5 w-3.5" />
-											<span>Ubah</span>
+											<Edit3 class="h-4.5 w-4.5" />
 										</button>
 										<button
 											type="button"
-											class="flex cursor-pointer items-center justify-center rounded-xl border border-rose-100/80 bg-rose-50/80 px-3 py-2 text-rose-500 transition-all hover:bg-rose-100 active:scale-95"
+											class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-rose-50/80 text-rose-500 transition-all hover:bg-rose-100 active:scale-95"
 											onclick={() => s.openDeleteConfirm(bahan.id)}
 											aria-label="Hapus bahan"
 										>
-											<Trash2 class="h-3.5 w-3.5" />
+											<Trash2 class="h-4.5 w-4.5" />
 										</button>
 									</div>
-								</div>
+
+									<!-- Action Buttons: Tablet Layout (2 Spacious Normal-Sized Rows) -->
+									<div class="hidden shrink-0 flex-col gap-2 pt-1 md:flex">
+										<div class="grid grid-cols-2 gap-2">
+											<button
+												type="button"
+												class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-pink-50/90 py-2.5 text-xs font-black text-pink-700 transition-all hover:bg-pink-100 active:scale-95"
+												onclick={() => s.openMutasi(bahan, 'tambah')}
+											>
+												<Plus class="h-4 w-4 stroke-[2.5]" />
+												<span>Masuk</span>
+											</button>
+											<button
+												type="button"
+												class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-rose-50/90 py-2.5 text-xs font-black text-rose-700 transition-all hover:bg-rose-100 active:scale-95"
+												onclick={() => s.openMutasi(bahan, 'kurang')}
+											>
+												<span class="text-base leading-none font-black">−</span>
+												<span>Keluar</span>
+											</button>
+										</div>
+										<div class="flex items-center gap-2">
+											<button
+												type="button"
+												class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50 py-2 text-xs font-bold text-slate-700 transition-all hover:bg-slate-100 active:scale-95"
+												onclick={() => s.openEditModal(bahan)}
+											>
+												<Edit3 class="h-3.5 w-3.5" />
+												<span>Ubah</span>
+											</button>
+											<button
+												type="button"
+												class="flex cursor-pointer items-center justify-center rounded-xl border border-rose-100/80 bg-rose-50/80 px-3 py-2 text-rose-500 transition-all hover:bg-rose-100 active:scale-95"
+												onclick={() => s.openDeleteConfirm(bahan.id)}
+												aria-label="Hapus bahan"
+											>
+												<Trash2 class="h-3.5 w-3.5" />
+											</button>
+										</div>
+									</div>
+								{/if}
 							</div>
 						{/each}
 					</div>
@@ -373,20 +377,23 @@
 		</div>
 	</main>
 
-	<!-- Floating Action Button (FAB) -->
-	<div class="z-fab fixed right-4 bottom-20 sm:right-6 sm:bottom-24">
-		<button
-			type="button"
-			class="group btn-fab-pill"
-			onclick={s.openAddModal}
-			aria-label="Tambah Bahan Baku"
-		>
-			<div class="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 shadow-2xs">
-				<Plus class="h-4 w-4 stroke-[2.8] text-white" />
-			</div>
-			<span class="drop-shadow-2xs text-xs font-black tracking-wide sm:text-sm">Tambah Bahan</span>
-		</button>
-	</div>
+	{#if canManage}
+		<!-- Floating Action Button (FAB) -->
+		<div class="z-fab fixed right-4 bottom-20 sm:right-6 sm:bottom-24">
+			<button
+				type="button"
+				class="group btn-fab-pill"
+				onclick={s.openAddModal}
+				aria-label="Tambah Bahan Baku"
+			>
+				<div class="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 shadow-2xs">
+					<Plus class="h-4 w-4 stroke-[2.8] text-white" />
+				</div>
+				<span class="drop-shadow-2xs text-xs font-black tracking-wide sm:text-sm">Tambah Bahan</span
+				>
+			</button>
+		</div>
+	{/if}
 </div>
 
 <BahanFormDialog

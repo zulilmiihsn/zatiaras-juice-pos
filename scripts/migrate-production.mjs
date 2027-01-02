@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { wranglerInvocation } from './wrangler-cli.mjs';
 
 console.log('📦 ZatiarasPOS Production Migration Wrapper (Strict Fail-Closed)...');
 
@@ -99,9 +100,16 @@ try {
 		console.log(`Applying migrations to ${shard}...`);
 		const liveFlag = isLive ? '--remote' : '--local';
 		try {
-			execSync(`npx wrangler d1 migrations apply ${shard} ${liveFlag} --config ${configPath}`, {
-				stdio: 'inherit'
-			});
+			const { command, args } = wranglerInvocation([
+				'd1',
+				'migrations',
+				'apply',
+				shard,
+				liveFlag,
+				'--config',
+				configPath
+			]);
+			execFileSync(command, args, { stdio: 'inherit' });
 		} catch (execErr) {
 			console.error(
 				`💥 First-fail-stop: Migration execution failed on shard ${shard}. Halting remaining shards.`

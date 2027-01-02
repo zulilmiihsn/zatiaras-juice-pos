@@ -47,12 +47,9 @@
 		<div
 			class="relative z-10 mt-3.5 flex items-center justify-between border-t border-slate-200/60 pt-3 text-xs md:mt-4 md:pt-3.5"
 		>
-			<div class="flex items-center gap-1.5 font-semibold text-slate-600">
-				<span class="h-2 w-2 animate-pulse rounded-full bg-emerald-500"></span>
-				<span>Sesi Kios Aktif</span>
-			</div>
+			<span class="font-semibold text-slate-600">Modal</span>
 			<div class="font-bold text-slate-800">
-				Modal: <span class="text-pink-700"
+				<span class="text-pink-700"
 					>{modalAwal !== null ? `Rp ${formatRupiah(modalAwal)}` : 'Rp 0'}</span
 				>
 			</div>

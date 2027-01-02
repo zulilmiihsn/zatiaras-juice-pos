@@ -259,6 +259,7 @@ jobs:
           pnpm exec tsx src/tests/telemetry-scope-tests.ts --d1
           pnpm test:diagnostic-scope
           pnpm test:role-contract
+          pnpm test:hpp-settings
 
       - name: Run Timezone, Branch Label, AI Report, Ledger Category, and HPP Tests
         run: |

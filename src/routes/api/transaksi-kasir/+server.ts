@@ -31,12 +31,11 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		startTime: url.searchParams.get('start'),
 		endTime: url.searchParams.get('end'),
 		id: url.searchParams.get('id'),
-		transactionId: url.searchParams.get('transaction_id'),
-		bukuKasIds: url.searchParams.get('buku_kas_ids')?.split(',').filter(Boolean) || null
+		transactionId: url.searchParams.get('transaction_id')
 	};
 	// Lookup per transaksi (cetak ulang struk) bebas; daftar rentang adalah data omzet
 	// dashboard dan mengikuti kunci halaman beranda.
-	if (!filter.transactionId && !filter.bukuKasIds?.length) {
+	if (!filter.transactionId) {
 		await requirePageAccessForBranch(platform, branch, locals.authSession!, 'beranda');
 	}
 

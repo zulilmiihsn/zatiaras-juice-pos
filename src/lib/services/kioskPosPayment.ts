@@ -28,8 +28,17 @@ function pendingKey(session: KioskSaleScope) {
 }
 
 export function readPendingKioskPayment(session: KioskSaleScope): PendingPayment | null {
-	const raw = localStorage.getItem(pendingKey(session));
-	return raw ? (JSON.parse(raw) as PendingPayment) : null;
+	const key = pendingKey(session);
+	const raw = localStorage.getItem(key);
+	if (!raw) return null;
+	try {
+		return JSON.parse(raw) as PendingPayment;
+	} catch {
+		// Catatan rusak tidak bisa dikirim ulang dan akan memblokir kasir. Simpan aslinya untuk diperiksa.
+		localStorage.removeItem(key);
+		localStorage.setItem(key + ':rusak', raw);
+		return null;
+	}
 }
 
 function totalOf(sale: KioskSaleIntent) {
