@@ -111,8 +111,8 @@
 			</div>
 			<div class="mt-2.5">
 				{#if totalPay > 0}
-					{@const pctNonTunai = Math.round((payNonTunai / totalPay) * 100)}
-					{@const pctTunai = 100 - pctNonTunai}
+					{const pctNonTunai = $derived(Math.round((payNonTunai / totalPay) * 100))}
+					{const pctTunai = $derived(100 - pctNonTunai)}
 					<!-- Segmented Visual Bar -->
 					<div
 						class="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100 p-0.5 ring-1 ring-slate-200/50"

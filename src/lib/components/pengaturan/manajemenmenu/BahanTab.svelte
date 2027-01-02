@@ -146,7 +146,7 @@
 				{/if}
 
 				{#each availableCategories as cat (cat)}
-					{@const count = getCategoryCount(cat)}
+					{const count = $derived(getCategoryCount(cat))}
 					{#if count > 0}
 						<button
 							type="button"
@@ -205,10 +205,11 @@
 			{:else}
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:gap-3.5">
 					{#each filteredBahan as bahan (bahan.id)}
-						{@const isLow =
+						{const isLow = $derived(
 							Number(bahan.ambang_stok || 0) > 0 &&
-							Number(bahan.stok_saat_ini || 0) <= Number(bahan.ambang_stok || 0)}
-						{@const yieldPct = Number(bahan.yield_persen ?? 100)}
+								Number(bahan.stok_saat_ini || 0) <= Number(bahan.ambang_stok || 0)
+						)}
+						{const yieldPct = $derived(Number(bahan.yield_persen ?? 100))}
 
 						<div
 							class="group relative flex flex-col justify-between gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs transition-all hover:border-pink-200 hover:shadow-md active:scale-[0.99]"

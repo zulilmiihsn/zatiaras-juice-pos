@@ -173,7 +173,7 @@
 					<div class="flex flex-wrap gap-2">
 						<!-- Terakhir Kulakan Chip -->
 						{#if s.mutasiType === 'tambah' && s.terakhirKulakanPreset}
-							{@const preset = s.terakhirKulakanPreset}
+							{const preset = $derived(s.terakhirKulakanPreset)}
 							<button
 								type="button"
 								onclick={() => s.setQuickAmount(preset.amount, preset.unit, 'Kulakan rutin')}

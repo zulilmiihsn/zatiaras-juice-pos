@@ -218,9 +218,11 @@
 			{:else}
 				<div class="flex flex-col gap-1.5">
 					{#each currentPorsiRecipes as recipe (recipe.bahan_id + ':' + (recipe.porsi || 'reguler'))}
-						{@const ing = s.bahanList.find((b) => b.id === recipe.bahan_id)}
-						{@const baseQty = Number(recipe.jumlah_dasar_per_item ?? recipe.jumlah_per_item ?? 0)}
-						{@const cost = Number(ing?.biaya_per_satuan || 0) * baseQty}
+						{const ing = $derived(s.bahanList.find((b) => b.id === recipe.bahan_id))}
+						{const baseQty = $derived(
+							Number(recipe.jumlah_dasar_per_item ?? recipe.jumlah_per_item ?? 0)
+						)}
+						{const cost = $derived(Number(ing?.biaya_per_satuan || 0) * baseQty)}
 						<div
 							class="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200/70 bg-white p-3 text-xs shadow-2xs transition-all hover:border-pink-200"
 						>

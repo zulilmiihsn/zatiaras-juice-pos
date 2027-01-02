@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
+	import { fromAction } from 'svelte/attachments';
 	import { fade } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { beforeNavigate, onNavigate } from '$app/navigation';
@@ -43,11 +44,11 @@
 </script>
 
 {#if open}
-	<!-- Klik latar hanya jalan pintas mouse; Escape ditangani use:modalFocus. -->
+	<!-- Klik latar hanya jalan pintas mouse; Escape ditangani modalFocus. -->
 	<div
 		{...attributes}
-		use:portal
-		use:modalFocus={{ onEscape: close }}
+		{@attach fromAction(portal)}
+		{@attach fromAction(modalFocus, () => ({ onEscape: close }))}
 		class={['dialog-root', className]}
 		role="dialog"
 		aria-modal="true"

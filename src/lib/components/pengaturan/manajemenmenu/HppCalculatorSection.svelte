@@ -85,21 +85,29 @@
 	<!-- Menu Grid List -->
 	<div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-2">
 		{#each filteredHppMenus as menu (menu.id)}
-			{@const overhead = Math.round(Number(liveOverheadPerItem || 0))}
-			{@const hasJumbo = Number(menu.harga_jumbo || 0) > 0}
+			{const overhead = $derived(Math.round(Number(liveOverheadPerItem || 0)))}
+			{const hasJumbo = $derived(Number(menu.harga_jumbo || 0) > 0)}
 
 			<!-- Reguler Calculations -->
-			{@const regRecipeCost = Math.round(Number(getProductRecipeCost(menu.id, 'reguler') || 0))}
-			{@const regTotalHpp = regRecipeCost + overhead}
-			{@const regMargin = Number(menu.harga || 0) - regTotalHpp}
-			{@const regMarginPct = menu.harga > 0 ? Math.round((regMargin / menu.harga) * 100) : 0}
+			{const regRecipeCost = $derived(
+				Math.round(Number(getProductRecipeCost(menu.id, 'reguler') || 0))
+			)}
+			{const regTotalHpp = $derived(regRecipeCost + overhead)}
+			{const regMargin = $derived(Number(menu.harga || 0) - regTotalHpp)}
+			{const regMarginPct = $derived(
+				menu.harga > 0 ? Math.round((regMargin / menu.harga) * 100) : 0
+			)}
 
 			<!-- Jumbo Calculations -->
-			{@const jumboPrice = Number(menu.harga_jumbo || 0)}
-			{@const jumboRecipeCost = Math.round(Number(getProductRecipeCost(menu.id, 'jumbo') || 0))}
-			{@const jumboTotalHpp = jumboRecipeCost + overhead}
-			{@const jumboMargin = jumboPrice - jumboTotalHpp}
-			{@const jumboMarginPct = jumboPrice > 0 ? Math.round((jumboMargin / jumboPrice) * 100) : 0}
+			{const jumboPrice = $derived(Number(menu.harga_jumbo || 0))}
+			{const jumboRecipeCost = $derived(
+				Math.round(Number(getProductRecipeCost(menu.id, 'jumbo') || 0))
+			)}
+			{const jumboTotalHpp = $derived(jumboRecipeCost + overhead)}
+			{const jumboMargin = $derived(jumboPrice - jumboTotalHpp)}
+			{const jumboMarginPct = $derived(
+				jumboPrice > 0 ? Math.round((jumboMargin / jumboPrice) * 100) : 0
+			)}
 
 			<div
 				class="group flex flex-col gap-3.5 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs transition-all hover:border-pink-200 hover:shadow-xs sm:p-5"

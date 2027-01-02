@@ -171,10 +171,12 @@
 						</div>
 						<ul class="divide-y divide-slate-100">
 							{#each s.cart as item (s.cartItemKey(item))}
-								{@const isJumbo = item.porsi === 'jumbo'}
-								{@const basePrice = isJumbo
-									? (item.product.harga_jumbo ?? item.product.harga ?? 0)
-									: (item.product.harga ?? 0)}
+								{const isJumbo = $derived(item.porsi === 'jumbo')}
+								{const basePrice = $derived(
+									isJumbo
+										? (item.product.harga_jumbo ?? item.product.harga ?? 0)
+										: (item.product.harga ?? 0)
+								)}
 								<li class="flex flex-col gap-1 py-2.5 md:py-3">
 									<div class="flex items-start justify-between gap-3">
 										<div class="min-w-0">

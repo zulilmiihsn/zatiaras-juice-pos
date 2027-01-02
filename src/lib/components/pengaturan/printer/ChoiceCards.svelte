@@ -30,7 +30,7 @@
 	<legend class="mb-3 text-sm font-bold text-slate-800">{legend}</legend>
 	<div class="grid gap-3 @md:grid-cols-2">
 		{#each options as option (option.value)}
-			{@const inputId = `${name}-${option.value}`}
+			{const inputId = $derived(`${name}-${option.value}`)}
 			<label
 				for={inputId}
 				class="flex min-h-14 items-center justify-between gap-3 rounded-xl border-[1.5px] p-3.5 transition-colors has-focus-visible:ring-4 has-focus-visible:ring-pink-500/20 {option.disabled

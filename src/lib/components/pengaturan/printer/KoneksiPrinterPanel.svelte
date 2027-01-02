@@ -101,7 +101,7 @@
 		<fieldset class="space-y-3">
 			<legend class="sr-only">Metode printer</legend>
 			{#each METHODS as option (option.value)}
-				{@const selected = method === option.value}
+				{const selected = $derived(method === option.value)}
 				<!-- Tombol hubungkan berada di dalam kartu, tetapi di luar label: kontrol di dalam label
 					akan ikut memilih radio dan membingungkan pembaca layar. -->
 				<div
@@ -129,7 +129,9 @@
 						</span>
 					</label>
 					{#if selected && (option.value === 'bluetooth' || option.value === 'usb')}
-						{@const supported = option.value === 'bluetooth' ? bluetoothSupported : usbSupported}
+						{const supported = $derived(
+							option.value === 'bluetooth' ? bluetoothSupported : usbSupported
+						)}
 						<div class="mt-3 ml-7.5 flex flex-wrap items-center gap-x-3 gap-y-2">
 							<button
 								type="button"

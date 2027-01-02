@@ -57,13 +57,16 @@
 			</div>
 		{:else}
 			{#each s.cart.items as item, idx (s.cartItemKey(item))}
-				{@const isJumbo = item.porsi === 'jumbo'}
-				{@const basePrice = isJumbo
-					? (item.product.harga_jumbo ?? item.product.harga ?? 0)
-					: (item.product.harga ?? 0)}
-				{@const itemUnitPrice =
-					basePrice + (item.addOns || []).reduce((acc, a) => acc + (Number(a.harga) || 0), 0)}
-				{@const itemTotalPrice = itemUnitPrice * item.jumlah}
+				{const isJumbo = $derived(item.porsi === 'jumbo')}
+				{const basePrice = $derived(
+					isJumbo
+						? (item.product.harga_jumbo ?? item.product.harga ?? 0)
+						: (item.product.harga ?? 0)
+				)}
+				{const itemUnitPrice = $derived(
+					basePrice + (item.addOns || []).reduce((acc, a) => acc + (Number(a.harga) || 0), 0)
+				)}
+				{const itemTotalPrice = $derived(itemUnitPrice * item.jumlah)}
 				<div
 					class="group flex items-center justify-between rounded-2xl border border-pink-100/70 bg-white p-3.5 shadow-xs transition-all hover:border-pink-200 sm:p-4"
 				>

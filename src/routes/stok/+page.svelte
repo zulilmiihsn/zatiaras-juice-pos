@@ -155,7 +155,7 @@
 				</button>
 
 				{#each s.dynamicCategories as cat (cat)}
-					{@const count = s.getCategoryCount(cat)}
+					{const count = $derived(s.getCategoryCount(cat))}
 					<button
 						type="button"
 						class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-colors duration-150 {s.selectedCategory ===
@@ -203,7 +203,7 @@
 						class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-2 md:gap-3.5 lg:grid-cols-3 xl:grid-cols-4"
 					>
 						{#each s.filteredBahan as bahan (bahan.id)}
-							{@const health = getStockHealth(bahan)}
+							{const health = $derived(getStockHealth(bahan))}
 							<div
 								class="soft-float-card group relative flex flex-col justify-between gap-3 border bg-white/95 p-4.5 shadow-[0_2px_14px_rgba(0,0,0,0.03)] backdrop-blur-sm transition-all duration-200 hover:shadow-md active:scale-[0.995] {health.cardBg}"
 							>

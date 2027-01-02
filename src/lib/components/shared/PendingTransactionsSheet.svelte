@@ -147,7 +147,7 @@
 		{:else}
 			<div class="flex flex-col gap-3">
 				{#each transactions as item (item.queue_id)}
-					{@const summary = pendingSummary(item)}
+					{const summary = $derived(pendingSummary(item))}
 					<section
 						class="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_8px_24px_-18px_rgba(41,37,36,0.45)]"
 						data-testid="pending-transaction-item"
