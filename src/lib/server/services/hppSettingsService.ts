@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { hppSettings } from '$lib/database/schema';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
+import { DomainError } from '$lib/server/domainError';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 
 export type Database = ReturnType<typeof getDb>;
@@ -31,6 +32,13 @@ export type HppSettingsInput = {
 	target_item_bulanan?: number;
 };
 
+function nonNegative(value: unknown): number {
+	const amount = Number(value || 0);
+	if (!Number.isFinite(amount) || amount < 0)
+		throw new DomainError(400, 'Biaya dan target bulanan harus berupa angka nol atau lebih');
+	return amount;
+}
+
 /**
  * Baris HPP cabang (1 row). Invariant: upsert via `ON CONFLICT(id) DO UPDATE`
  * dengan id tetap `${branch}:default`.
@@ -50,6 +58,7 @@ export async function upsertHppSettings(
 	platform: App.Platform | undefined,
 	input: HppSettingsInput
 ) {
+	if (!input || typeof input !== 'object') throw new DomainError(400, 'Payload tidak valid');
 	const id = `${branch}:default`;
 	const now = new Date().toISOString();
 	const rincianBiayaStr =
@@ -62,13 +71,13 @@ export async function upsertHppSettings(
 	const row = {
 		id,
 		cabang_id: branch,
-		sewa_bulanan: Number(input.sewa_bulanan || 0),
-		listrik_bulanan: Number(input.listrik_bulanan || 0),
-		air_bulanan: Number(input.air_bulanan || 0),
-		gaji_bulanan: Number(input.gaji_bulanan || 0),
-		lainnya_bulanan: Number(input.lainnya_bulanan || 0),
+		sewa_bulanan: nonNegative(input.sewa_bulanan),
+		listrik_bulanan: nonNegative(input.listrik_bulanan),
+		air_bulanan: nonNegative(input.air_bulanan),
+		gaji_bulanan: nonNegative(input.gaji_bulanan),
+		lainnya_bulanan: nonNegative(input.lainnya_bulanan),
 		rincian_biaya: rincianBiayaStr,
-		target_item_bulanan: Math.max(1, Number(input.target_item_bulanan || 1000))
+		target_item_bulanan: Math.max(1, nonNegative(input.target_item_bulanan || 1000))
 	};
 
 	await rawDb

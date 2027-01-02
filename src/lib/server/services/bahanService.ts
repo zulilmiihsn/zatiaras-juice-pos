@@ -358,7 +358,7 @@ export async function recordBahanMutasi(
 					quantityDelta,
 					branch,
 					bahanId,
-					String(row.source || 'manual'),
+					'manual', // 'pos' dan 'void' menentukan stok kembali saat pembatalan; hanya server yang menulisnya.
 					row.referensi_id == null ? null : String(row.referensi_id),
 					row.catatan == null ? null : String(row.catatan).slice(0, 160),
 					session?.username || session?.userId || null,

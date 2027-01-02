@@ -136,10 +136,19 @@ try {
 	assert.equal(results.find((r) => r.status === 'rejected')?.reason.status, 409);
 
 	// Tracked: manual mutation allowed.
+	// Klien tidak boleh menyamar sebagai mutasi penjualan: 'pos'/'void' menentukan stok kembali saat void.
 	await BahanMutasiPost(
-		event({ payload: { bahan_id: 'guard-bahan', delta_jumlah: 1 } }) as unknown as Parameters<
-			typeof BahanMutasiPost
-		>[0]
+		event({
+			payload: { bahan_id: 'guard-bahan', delta_jumlah: 1, sumber: 'pos', source: 'pos' }
+		}) as unknown as Parameters<typeof BahanMutasiPost>[0]
+	);
+	assert.deepEqual(
+		(
+			await db
+				.prepare(`SELECT DISTINCT sumber FROM bahan_mutasi WHERE bahan_id = 'guard-bahan'`)
+				.all<{ sumber: string }>()
+		).results.map((row) => row.sumber),
+		['manual']
 	);
 	await expectStatus(
 		() =>

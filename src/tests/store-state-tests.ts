@@ -46,9 +46,10 @@ import Harness from '/src/tests/StoreStateHarness.svelte';
 import {smartCache} from '$lib/utils/cache';
 import {createPosCart, matchesStoredCart, posCart} from '$lib/stores/posCart.svelte';
 import {setBrowser} from '$app/environment';
+import {readPendingKioskPayment} from '$lib/services/kioskPosPayment';
 export function run(props) { return render(Harness, {props}).body; }
 export function dispose() { smartCache.destroy(); }
-export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
+export {createPosCart, matchesStoredCart, posCart, readPendingKioskPayment, setBrowser};`;
 					}
 					if (id === '\0store-test:$app/environment')
 						return 'export let browser=false; export const dev=false, building=false; export function setBrowser(v){ browser=v; }';
@@ -66,6 +67,7 @@ export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
 	const harness = (await server.ssrLoadModule('state-test-render')) as {
 		run: (props: HarnessProps) => string;
 		dispose: () => void;
+		readPendingKioskPayment: (scope: { branch: string; userId: string }) => unknown;
 		createPosCart: (scopedKey?: string) => {
 			items: unknown[];
 			revision: string | null;
@@ -224,6 +226,32 @@ export {createPosCart, matchesStoredCart, posCart, setBrowser};`;
 			catatan: 'tanpa sedotan'
 		});
 		assert.equal(keyA, keyB);
+	});
+
+	await test('corrupt pending kiosk payment is set aside instead of blocking checkout', () => {
+		const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+		const scope = { branch: 'samarinda', userId: 'u-1' };
+		const key = 'pos_kiosk_pending:' + JSON.stringify([scope.branch, scope.userId]);
+		const backing = new Map([[key, '{"id":"sale-1",']]);
+		Object.defineProperty(globalThis, 'localStorage', {
+			configurable: true,
+			writable: true,
+			value: {
+				getItem: (k: string) => backing.get(k) ?? null,
+				setItem: (k: string, v: string) => void backing.set(k, v),
+				removeItem: (k: string) => void backing.delete(k)
+			}
+		});
+		try {
+			assert.equal(harness.readPendingKioskPayment(scope), null);
+			assert.deepEqual([...backing], [[key + ':rusak', '{"id":"sale-1",']]);
+			backing.set(key, '{"id":"sale-2"}');
+			assert.deepEqual(harness.readPendingKioskPayment(scope), { id: 'sale-2' });
+			assert.equal(backing.has(key), true);
+		} finally {
+			if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+			else Reflect.deleteProperty(globalThis, 'localStorage');
+		}
 	});
 
 	await test('legacy pos_cart migration retains original draft across reloads when storage is full, and removes legacy key only after write succeeds', () => {

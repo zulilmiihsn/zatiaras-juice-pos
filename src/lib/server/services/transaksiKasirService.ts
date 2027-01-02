@@ -14,7 +14,6 @@ interface TransaksiKasirFilter {
 	endTime?: string | null;
 	id?: string | null;
 	transactionId?: string | null;
-	bukuKasIds?: string[] | null;
 }
 
 /**
@@ -49,10 +48,6 @@ async function getTransaksiKasirList(
 	if (cursor) {
 		filters.push('(created_at > ? OR (created_at = ? AND id > ?))');
 		values.push(cursor.sortValue, cursor.sortValue, cursor.id);
-	}
-	if (filter.bukuKasIds && filter.bukuKasIds.length) {
-		filters.push(`buku_kas_id IN (${filter.bukuKasIds.map(() => '?').join(',')})`);
-		values.push(...filter.bukuKasIds);
 	}
 
 	const snapshotSelect = `nama_produk, harga_dasar, total_tambahan, snapshot_tambahan, gula, es, catatan, snapshot_hpp, nominal_hpp`;
