@@ -185,9 +185,11 @@
 					</p>
 					<div class="flex flex-col gap-2">
 						{#each group.items as item (item.entity_type + ':' + item.entity_id)}
-							{@const key = `${item.entity_type}:${item.entity_id}`}
-							{@const meta = s.entityMeta[key]}
-							{@const satuan = meta?.satuan || (item.entity_type === 'produk' ? 'pcs' : '')}
+							{const key = $derived(`${item.entity_type}:${item.entity_id}`)}
+							{const meta = $derived(s.entityMeta[key])}
+							{const satuan = $derived(
+								meta?.satuan || (item.entity_type === 'produk' ? 'pcs' : '')
+							)}
 							<div
 								class="rounded-2xl border bg-white px-3 py-2.5 transition-colors {item.counted_quantity !==
 								null

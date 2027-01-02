@@ -421,13 +421,15 @@
 			{/if}
 
 			{#if parseQuantityInput(bahanForm.jumlah_beli_terakhir) > 0}
-				{@const preview = previewBahanCost(bahanForm, editingBahan) ?? {
-					baseQty: 0,
-					netQty: 0,
-					yieldPercent: 100,
-					unitCost: 0
-				}}
-				{@const isFruitYield = preview.yieldPercent < 100}
+				{const preview = $derived(
+					previewBahanCost(bahanForm, editingBahan) ?? {
+						baseQty: 0,
+						netQty: 0,
+						yieldPercent: 100,
+						unitCost: 0
+					}
+				)}
+				{const isFruitYield = $derived(preview.yieldPercent < 100)}
 				<div
 					class="mt-3 rounded-xl border border-pink-100 bg-pink-50/80 p-2.5 text-xs text-slate-700"
 				>

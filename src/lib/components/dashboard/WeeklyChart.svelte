@@ -96,8 +96,9 @@
 			</div>
 		{:else}
 			{#each weeklyIncome as income, i (i)}
-				{@const pct =
-					weeklyMax > 0 && income > 0 ? Math.max(Math.min((income / weeklyMax) * 100, 100), 8) : 0}
+				{const pct = $derived(
+					weeklyMax > 0 && income > 0 ? Math.max(Math.min((income / weeklyMax) * 100, 100), 8) : 0
+				)}
 				<div class="group relative flex h-full flex-1 flex-col items-center justify-end">
 					<!-- Bar Button -->
 					<button

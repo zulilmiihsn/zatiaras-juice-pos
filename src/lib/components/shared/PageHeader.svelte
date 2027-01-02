@@ -19,8 +19,10 @@
 </script>
 
 <div
-	class="page-header relative px-5 pt-4 pb-12 md:pt-6 md:pb-14"
-	class:page-header--standard={variant === 'standard'}
+	class={[
+		'page-header relative px-5 pt-4 pb-12 md:pt-6 md:pb-14',
+		{ 'page-header--standard': variant === 'standard' }
+	]}
 >
 	<!-- Ambient background blur shapes -->
 	<div

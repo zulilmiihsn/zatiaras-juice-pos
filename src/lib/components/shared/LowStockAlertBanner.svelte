@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { fly } from 'svelte/transition';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -64,7 +65,7 @@
 					)}; transition: {isDragging
 				? 'none'
 				: 'transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease'};"
-			use:swipeDismiss={{
+			{@attach fromAction(swipeDismiss, () => ({
 				thresholds: SWIPE_THRESHOLDS,
 				onStart: () => {
 					isDragging = true;
@@ -85,7 +86,7 @@
 						currentDeltaY = 0;
 					}
 				}
-			}}
+			}))}
 		>
 			<div class="flex items-center gap-3.5">
 				<!-- Tactile Brand Icon -->

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { MediaQuery } from 'svelte/reactivity';
+	import { fromAction } from 'svelte/attachments';
 	import { fly } from 'svelte/transition';
 	import BellRing from '@lucide/svelte/icons/bell-ring';
 	import X from '@lucide/svelte/icons/x';
@@ -69,7 +70,7 @@
 				? ''
 				: 'transition-transform duration-200 motion-reduce:transition-none'}"
 			style:transform={dragY ? `translateY(${dragY}px)` : undefined}
-			use:swipeDismiss={{
+			{@attach fromAction(swipeDismiss, () => ({
 				thresholds: { up: SWIPE_UP_DISTANCE },
 				onStart: () => {
 					dragging = true;
@@ -81,7 +82,7 @@
 					if (direction) dismiss();
 					else dragY = 0;
 				}
-			}}
+			}))}
 		>
 			<button
 				type="button"

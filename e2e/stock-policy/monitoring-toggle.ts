@@ -136,18 +136,26 @@ export function registerMonitoringToggle() {
 		await page.evaluate(() => {
 			window.__dialogOpacitySamples = [];
 			new MutationObserver(() => {
-				const dialog = document.querySelector('[role="dialog"]');
-				if (dialog) {
-					window.__dialogOpacitySamples.push(parseFloat(getComputedStyle(dialog).opacity));
-				}
+				// Svelte applies the initial style in a later microtask, before the next paint.
+				requestAnimationFrame(() => {
+					const dialog = document.querySelector('[role="dialog"]');
+					if (dialog) {
+						window.__dialogOpacitySamples.push(parseFloat(getComputedStyle(dialog).opacity));
+					}
+				});
 			}).observe(document.body, { childList: true, subtree: true });
 		});
 		await page.getByRole('switch', { name: 'Aktifkan kembali monitoring stok' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Aktifkan kembali monitoring stok?' });
 		await expect(dialog).toBeVisible();
-		const samples = await page.evaluate(() => window.__dialogOpacitySamples);
+		const samples = await page.evaluate(
+			() =>
+				new Promise<number[]>((resolve) =>
+					requestAnimationFrame(() => resolve(window.__dialogOpacitySamples))
+				)
+		);
 		expect(samples.length).toBeGreaterThan(0);
-		expect(Math.min(...samples)).toBeLessThan(1);
+		expect(samples[0]).toBeLessThan(1);
 	});
 
 	test('reconciliation opens in a modal with counted progress', async ({ page }) => {

@@ -52,8 +52,8 @@
 			</p>
 		{/if}
 		{#each orders as order (order.id)}
-			{@const pendingApproval = order.state === 'PENDING_APPROVAL'}
-			{@const phone = order.group?.whatsapp ?? order.whatsapp}
+			{const pendingApproval = $derived(order.state === 'PENDING_APPROVAL')}
+			{const phone = $derived(order.group?.whatsapp ?? order.whatsapp)}
 			<article
 				class="rounded-[22px] border border-pink-100 bg-white p-4 wrap-anywhere text-slate-900 shadow-xs md:p-5"
 				data-testid="web-order-card"
@@ -83,7 +83,7 @@
 				{/if}
 				<ul class="my-3 space-y-2.5 border-y border-slate-100 py-3">
 					{#each order.items as item, index (index)}
-						{@const extras = options(item)}
+						{const extras = $derived(options(item))}
 						<li class="flex items-start gap-3">
 							<span
 								class="min-w-8 shrink-0 rounded-lg bg-pink-50 px-1.5 py-1 text-center text-sm leading-5 font-extrabold text-pink-700 tabular-nums"

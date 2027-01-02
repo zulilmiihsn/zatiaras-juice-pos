@@ -79,8 +79,8 @@
 	class="z-fab sticky bottom-0 flex h-[64px] w-full items-center justify-around overflow-visible border-t border-slate-100/90 bg-white/95 shadow-[0_-8px_30px_rgba(0,0,0,0.04)] backdrop-blur-xl md:fixed md:inset-y-0 md:left-0 md:h-auto md:w-(--app-nav-width) md:flex-col md:items-stretch md:justify-start md:gap-1 md:overflow-y-auto md:border-t-0 md:border-r md:border-slate-200 md:bg-white md:px-1.5 md:py-4 md:shadow-none lg:px-3"
 >
 	{#each navs as nav (nav.path)}
-		{@const Icon = nav.icon}
-		{@const isActive = isPathActive(nav.path, page.url.pathname)}
+		{const Icon = $derived(nav.icon)}
+		{const isActive = $derived(isPathActive(nav.path, page.url.pathname))}
 
 		{#if nav.isHero}
 			<!-- Tombol Kasir: menonjol di tengah bilah bawah, kartu biasa di rel samping -->

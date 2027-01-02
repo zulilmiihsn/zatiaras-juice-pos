@@ -322,22 +322,28 @@
 			</h4>
 			<div class="space-y-3">
 				{#each currentAnalysis.recommendations as rec (rec.id)}
-					{@const recValidation = validateRecommendation({
-						action: rec.action,
-						data: rec.data
-					})}
-					{@const before = consent?.updates[rec.id]}
-					{@const rejected = consent?.rejected[rec.id]}
-					{@const recData = (rec.data ?? {}) as {
-						type?: unknown;
-						category?: unknown;
-						deskripsi?: unknown;
-					}}
-					{@const recCategory = resolveLedgerCategory({
-						type: recData.type,
-						category: recData.category,
-						deskripsi: recData.deskripsi ?? rec.deskripsi
-					})}
+					{const recValidation = $derived(
+						validateRecommendation({
+							action: rec.action,
+							data: rec.data
+						})
+					)}
+					{const before = $derived(consent?.updates[rec.id])}
+					{const rejected = $derived(consent?.rejected[rec.id])}
+					{const recData = $derived(
+						(rec.data ?? {}) as {
+							type?: unknown;
+							category?: unknown;
+							deskripsi?: unknown;
+						}
+					)}
+					{const recCategory = $derived(
+						resolveLedgerCategory({
+							type: recData.type,
+							category: recData.category,
+							deskripsi: recData.deskripsi ?? rec.deskripsi
+						})
+					)}
 					<div
 						class="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow duration-200 hover:shadow-md"
 					>

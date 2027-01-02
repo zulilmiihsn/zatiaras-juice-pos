@@ -51,8 +51,7 @@
 			<span
 				id="queue-count-pending"
 				data-testid="queue-tab-count"
-				class="queue-tab-count"
-				class:queue-tab-count-active={activeTab === 'pending'}
+				class={['queue-tab-count', { 'queue-tab-count-active': activeTab === 'pending' }]}
 				title={tabCountsCached ? 'Pesanan tersimpan di perangkat' : 'Jumlah pesanan masuk'}
 				>{incomingCount}</span
 			>
@@ -76,8 +75,7 @@
 			<span
 				id="queue-count-processing"
 				data-testid="queue-tab-count"
-				class="queue-tab-count"
-				class:queue-tab-count-active={activeTab === 'processing'}
+				class={['queue-tab-count', { 'queue-tab-count-active': activeTab === 'processing' }]}
 				title={tabCountsCached ? 'Pesanan tersimpan di perangkat' : 'Jumlah pesanan diproses'}
 				>{tabCounts.processing}</span
 			>

@@ -81,8 +81,10 @@
 				</div>
 			{:else}
 				{#each filteredProducts as p (p.id)}
-					{@const availability = getProductStockAvailability(p, 'reguler', ingredients, recipes)}
-					{@const isOut = strictStockMode && availability.isOutOfStock}
+					{const availability = $derived(
+						getProductStockAvailability(p, 'reguler', ingredients, recipes)
+					)}
+					{const isOut = $derived(strictStockMode && availability.isOutOfStock)}
 					<button
 						type="button"
 						class="group flex w-full items-center justify-between rounded-2xl border border-pink-100/70 bg-white/95 p-3 text-left shadow-[0_2px_12px_rgba(0,0,0,0.03)] backdrop-blur-sm transition-all duration-200 hover:border-pink-300 hover:shadow-md active:scale-[0.98] {isOut
@@ -185,8 +187,10 @@
 				</div>
 			{:else}
 				{#each filteredProducts as p (p.id)}
-					{@const availability = getProductStockAvailability(p, 'reguler', ingredients, recipes)}
-					{@const isOut = strictStockMode && availability.isOutOfStock}
+					{const availability = $derived(
+						getProductStockAvailability(p, 'reguler', ingredients, recipes)
+					)}
+					{const isOut = $derived(strictStockMode && availability.isOutOfStock)}
 					<button
 						type="button"
 						class="group relative flex flex-col justify-between overflow-hidden rounded-[24px] border border-pink-100/80 bg-white p-3 text-left shadow-[0_4px_16px_rgba(0,0,0,0.03)] transition-all duration-200 hover:-translate-y-1 hover:border-pink-300 hover:shadow-[0_12px_28px_-6px_rgba(219,39,119,0.15)] active:scale-[0.97] sm:p-3.5 {isOut

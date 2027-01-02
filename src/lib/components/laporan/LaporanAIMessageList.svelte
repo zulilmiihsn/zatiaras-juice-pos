@@ -52,7 +52,7 @@
 			</span>
 			<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
 				{#each visibleSuggestions as item (item.query)}
-					{@const IconComponent = item.icon}
+					{const IconComponent = $derived(item.icon)}
 					<button
 						type="button"
 						onclick={() => onAsk(item.query)}
@@ -104,8 +104,10 @@
 				</div>
 				<!-- Replacing streaming HTML must not detach the native gesture's hit target. -->
 				<div
-					class:pointer-events-none={msg.isStreaming}
-					class="min-w-0 flex-1 overflow-hidden rounded-2xl rounded-tl-xs border border-slate-200/80 bg-white p-3.5 shadow-sm sm:p-4"
+					class={[
+						'min-w-0 flex-1 overflow-hidden rounded-2xl rounded-tl-xs border border-slate-200/80 bg-white p-3.5 shadow-sm sm:p-4',
+						{ 'pointer-events-none': msg.isStreaming }
+					]}
 				>
 					{#if (msg.dateRange?.start && msg.dateRange?.end) || msg.webSearch}
 						<div

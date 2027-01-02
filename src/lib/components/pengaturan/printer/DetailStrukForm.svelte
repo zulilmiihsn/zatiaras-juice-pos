@@ -134,7 +134,7 @@
 
 	<div class="grid grid-cols-1 gap-x-4 gap-y-5 md:grid-cols-2">
 		{#each FIELDS as field (field.key)}
-			{@const invalid = field.key === 'namaToko' && !!nameError}
+			{const invalid = $derived(field.key === 'namaToko' && !!nameError)}
 			<div class="min-w-0 {field.wide ? 'md:col-span-2' : ''}">
 				<div class="mb-1.5 flex items-center justify-between gap-2">
 					<label

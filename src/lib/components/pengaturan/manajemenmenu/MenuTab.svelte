@@ -41,8 +41,8 @@
 </script>
 
 {#snippet availability(menu: Product)}
-	{@const available = menu.is_active !== false}
-	{@const shortage = available ? shortageOf(menu) : undefined}
+	{const available = $derived(menu.is_active !== false)}
+	{const shortage = $derived(available ? shortageOf(menu) : undefined)}
 	<button
 		type="button"
 		role="switch"
