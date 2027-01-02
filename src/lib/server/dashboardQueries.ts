@@ -31,7 +31,7 @@ export async function getDashboardStats(
 	branch: BranchId,
 	startTime: string,
 	endTime: string
-): Promise<Record<string, unknown>> {
+) {
 	const startDate = formatDateYmdWita(startTime);
 	const endDate = formatDateYmdWita(endTime);
 	const summary = await db
@@ -54,7 +54,7 @@ export async function getWeeklyIncomeSummary(
 	branch: BranchId,
 	startTime: string,
 	endTime: string
-): Promise<unknown[]> {
+) {
 	const startDate = formatDateYmdWita(startTime);
 	const endDate = formatDateYmdWita(endTime);
 	return db

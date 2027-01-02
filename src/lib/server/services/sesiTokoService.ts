@@ -1,9 +1,10 @@
-import { and, desc, eq, type SQL } from 'drizzle-orm';
+import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { sesiToko } from '$lib/database/schema';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { BranchContext } from '$lib/server/branchResolver';
 import { getDb, getRawDb, publish, auditDataChange } from '$lib/server/dataApiHelpers';
 import { DomainError } from '$lib/server/domainError';
+import { rentangHariWitaUtc } from '$lib/utils/dateTime';
 import { normalizeMoney } from '$lib/server/checkout/utils';
 
 export type Database = ReturnType<typeof getDb>;
@@ -29,12 +30,19 @@ export async function getSesiTokoList(
 	branch: string,
 	id: string | null,
 	active: string | null,
-	limit: number
+	limit: number,
+	currentOnly: boolean
 ) {
 	const filters: SQL[] = [eq(sesiToko.cabang_id, branch)];
 	if (id) filters.push(eq(sesiToko.id, id));
 	if (active === 'true') filters.push(eq(sesiToko.is_active, true));
 	if (active === 'false') filters.push(eq(sesiToko.is_active, false));
+	if (currentOnly) {
+		const { startUtc, endUtc } = rentangHariWitaUtc(1);
+		filters.push(sql`(${sesiToko.is_active} = 1
+			OR julianday(${sesiToko.waktu_buka}) BETWEEN julianday(${startUtc}) AND julianday(${endUtc})
+			OR julianday(${sesiToko.waktu_tutup}) BETWEEN julianday(${startUtc}) AND julianday(${endUtc}))`);
+	}
 
 	return db
 		.select(SESI_TOKO_SELECT_COLUMNS)
@@ -268,9 +276,10 @@ export function getSesiTokoListForBranch(
 	branch: BranchContext,
 	id: string | null,
 	active: string | null,
-	limit: number
+	limit: number,
+	currentOnly: boolean
 ) {
-	return getSesiTokoList(getDb(platform, branch), branch, id, active, limit);
+	return getSesiTokoList(getDb(platform, branch), branch, id, active, limit, currentOnly);
 }
 
 export function getSesiSummaryForBranch(

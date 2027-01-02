@@ -11,6 +11,7 @@ import {
 } from '../lib/server/apiAuthPolicy';
 import { CSRF_COOKIE } from '../lib/server/csrfPolicy';
 import { SESSION_COOKIE } from '../lib/server/sessionStore';
+import { checkCashierCostAccess } from './helpers/cashierCostAccessChecks';
 
 const EXPECTED_SECURITY_HEADERS = [
 	['X-Frame-Options', 'DENY'],
@@ -21,6 +22,11 @@ const EXPECTED_SECURITY_HEADERS = [
 ] as const;
 
 const CSRF_TOKEN = 'a'.repeat(64);
+
+await test('kasir reads operational data without costs or locked shift history', async (t) => {
+	t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 8, 25, 0) });
+	await checkCashierCostAccess();
+});
 
 function collectApiServerFiles(dir: string, out: string[] = []): string[] {
 	for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>

@@ -289,6 +289,7 @@ export async function prepareReportAnalysis(input: {
 	deps: AiDeps;
 	history: unknown;
 	webSearchFlag: boolean;
+	role?: string;
 }): Promise<ReportPipelineReady | ReportPipelineEmpty> {
 	const { rawDb, db, branch, cleanQ, deps, webSearchFlag } = input;
 	const businessMemory = await getBusinessMemory(rawDb, branch);
@@ -426,7 +427,7 @@ export async function prepareReportAnalysis(input: {
 	}
 
 	reportResult.serverReportData.dataRequirements = dataRequirements;
-	const reportContext = buildReportContext(reportResult.serverReportData, rangeContext);
+	const reportContext = buildReportContext(reportResult.serverReportData, rangeContext, input.role);
 
 	const systemPrompt = buildAnalyzeBusinessDataPrompt(
 		cleanQ,

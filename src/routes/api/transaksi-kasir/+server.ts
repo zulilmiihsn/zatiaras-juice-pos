@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { stripCashierCosts } from '$lib/server/cashierCostAccess';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { decodeDataCursor, parseDataLimit } from '$lib/server/dataPagination';
 import {
@@ -48,7 +49,17 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 			cursor,
 			cursorPagination
 		);
-		return json(result.isPage ? result.page : result.rows);
+		const role = locals.authSession!.role;
+		const headers = { 'Cache-Control': 'private, no-store' };
+		if (!result.isPage)
+			return json(
+				result.rows.map((row) => stripCashierCosts(role, row)),
+				{ headers }
+			);
+		return json(
+			{ ...result.page, data: result.page.data.map((row) => stripCashierCosts(role, row)) },
+			{ headers }
+		);
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}

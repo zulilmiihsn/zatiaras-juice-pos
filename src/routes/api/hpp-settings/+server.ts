@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
+import { requireSessionBranch, requireAnyRole, requireExactRole } from '$lib/server/apiAuth';
 import {
 	apiKitError,
 	httpErrorFromDomain,
@@ -17,15 +17,16 @@ import type { RequestHandler } from './$types';
  * /api/hpp-settings — Resource route untuk tabel `hpp_settings` (1 row per cabang).
  * Menggantikan dispatch dari /api/data?table=hpp_settings.
  * Invariant: upsert via `ON CONFLICT(id) DO UPDATE` dengan id tetap `${branch}:default`.
- * RBAC: pemilik (owner) untuk upsert. GET boleh untuk semua yang login.
+ * RBAC: GET hanya untuk pemilik.
  * Route tipis: auth + parse + respons; SQL di service via BranchContext.
  */
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
+	requireExactRole(locals.authSession!.role, ['pemilik']);
 
 	try {
 		const rows = await getHppSettingsForBranch(platform, branch);
-		return json(rows);
+		return json(rows, { headers: { 'Cache-Control': 'private, no-store' } });
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}

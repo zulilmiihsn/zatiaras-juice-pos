@@ -4,7 +4,8 @@
  */
 
 import { formatRupiah } from '$lib/utils/currency';
-import type { RangeContext, ServerReportData } from './reportTypes';
+import type { RangeContext, ServerReportData, StokBahanSummary } from './reportTypes';
+import { stripCashierCosts } from '../cashierCostAccess';
 
 const PAYMENT_LABELS: Record<string, string> = {
 	tunai: 'Tunai (Cash)',
@@ -26,10 +27,15 @@ function formatPayments(payments: Record<string, { nominal: number }>): string[]
  * Bangun teks konteks terstruktur untuk prompt AI Business Analyst.
  */
 export function buildReportContext(
-	serverReportData: ServerReportData,
-	rangeContext: RangeContext
+	reportData: ServerReportData,
+	rangeContext: RangeContext,
+	role?: string
 ): string {
-	if (!serverReportData) return 'Tidak ada data laporan tersedia.';
+	if (!reportData) return 'Tidak ada data laporan tersedia.';
+	const serverReportData: ServerReportData = stripCashierCosts(role, reportData);
+	const stock: Partial<StokBahanSummary> | undefined =
+		reportData.stokBahan && stripCashierCosts(role, reportData.stokBahan);
+	const stockValue = stock?.totalAsetStok;
 	const stockMonitoringPaused = serverReportData.stokBahan?.monitoringPaused === true;
 
 	return `
@@ -142,16 +148,17 @@ ${
 	serverReportData.stokBahan?.monitoringPaused
 		? 'Monitoring stok sedang dijeda untuk cabang ini. Jangan klaim saldo stok atau status aman/kritis. Data stok sistem bukan kondisi terkini.'
 		: `Total Item Bahan Aktif: ${serverReportData.stokBahan?.totalItem || 0} bahan
-Total Nilai Aset Stok Bahan: Rp ${formatRupiah(serverReportData.stokBahan?.totalAsetStok || 0)}
-Bahan Kritis (Stok <= Ambang Batas / Butuh Restok Segera):
+${typeof stockValue === 'number' ? `Total Nilai Aset Stok Bahan: Rp ${formatRupiah(stockValue)}\n` : ''}Bahan Kritis (Stok <= Ambang Batas / Butuh Restok Segera):
 ${(serverReportData.stokBahan?.bahanKritis || []).map((b, i) => `- ${i + 1}. ${b.nama}: Sisa ${b.stok} ${b.satuan} (Ambang batas: ${b.ambang} ${b.satuan})`).join('\n') || '- (Semua stok bahan aman di atas ambang batas)'}`
 }
 
 === HPP & MARGIN KEUNTUNGAN MENU ===
 ${
-	stockMonitoringPaused
-		? 'HPP dan margin tidak tersedia untuk analisis karena monitoring stok nonaktif. Jangan menghitung atau menyimpulkan margin, profitabilitas menu, maupun laba aktual. Fokus pada omzet, pengeluaran tercatat, volume penjualan, dan tren.'
-		: `Menu dengan snapshot HPP lengkap pada seluruh transaksi menu dalam periode (maksimal 10):
+	role === 'kasir'
+		? 'Data biaya dan margin tidak tersedia untuk akun kasir.'
+		: stockMonitoringPaused
+			? 'HPP dan margin tidak tersedia untuk analisis karena monitoring stok nonaktif. Jangan menghitung atau menyimpulkan margin, profitabilitas menu, maupun laba aktual. Fokus pada omzet, pengeluaran tercatat, volume penjualan, dan tren.'
+			: `Menu dengan snapshot HPP lengkap pada seluruh transaksi menu dalam periode (maksimal 10):
 ${(serverReportData.marginProduk || []).map((m, i) => `- ${i + 1}. ${m.nama}: Margin ${m.marginPersen}% • Omzet Rp ${formatRupiah(m.omzet)} • HPP Rp ${formatRupiah(m.hpp)} • Laba Kotor Rp ${formatRupiah(m.labaKotor)}`).join('\n') || '- (Data HPP transaksi belum tercatat lengkap; margin tidak dapat disimpulkan)'}`
 }
 

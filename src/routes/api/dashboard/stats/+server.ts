@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { stripCashierCosts } from '$lib/server/cashierCostAccess';
 import { requireSessionBranch } from '$lib/server/apiAuth';
 import { apiKitError, httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { getDashboardStatsForBranch } from '$lib/server/dashboardQueries';
@@ -23,7 +24,10 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		const headers = new Headers({ 'Cache-Control': 'private, no-store' });
 		if (access.offlineSummary)
 			headers.set('X-Zpos-Offline-Summary', encodeURIComponent(session.userId));
-		return json(data, { headers });
+		return json(
+			{ summary: data.summary.map((row) => stripCashierCosts(session.role, row)) },
+			{ headers }
+		);
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}
