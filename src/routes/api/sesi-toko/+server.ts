@@ -1,4 +1,4 @@
-import { json } from '@sveltejs/kit';
+import { isHttpError, json } from '@sveltejs/kit';
 import { requireSessionBranch, requireAnyRole, requireExactRole } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
 import {
@@ -27,6 +27,21 @@ import { readJsonBody } from '$lib/server/requestBody';
 import type { RequestHandler } from './$types';
 
 const noStore = { headers: { 'Cache-Control': 'no-store' } };
+
+async function isShiftHistoryLocked(
+	platform: App.Platform | undefined,
+	branch: ReturnType<typeof requireSessionBranch>,
+	session: NonNullable<App.Locals['authSession']>
+) {
+	if (session.role !== 'kasir') return false;
+	try {
+		await requirePageAccessForBranch(platform, branch, session, 'laporan');
+		return false;
+	} catch (cause) {
+		if (!isHttpError(cause, 403) || cause.body.message !== 'PIN_REQUIRED') throw cause;
+		return true;
+	}
+}
 
 async function changeKioskShift(
 	{ request, platform, locals }: Parameters<RequestHandler>[0],
@@ -58,6 +73,7 @@ async function changeKioskShift(
  */
 export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const branch = requireSessionBranch(locals, url.searchParams.get('branch'));
+	const session = locals.authSession!;
 	try {
 		if (url.searchParams.get('control') === '1') {
 			requireExactRole(locals.authSession!.role, ['pemilik']);
@@ -66,23 +82,23 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		if (url.searchParams.get('summary') === '1' || url.searchParams.get('summary') === 'true') {
 			const sid = url.searchParams.get('id');
 			if (!sid) throw apiKitError(400, 'id sesi diperlukan');
-			await requireSessionReadAccessForBranch(
-				platform,
-				branch,
-				locals.authSession!,
-				sid,
-				'beranda'
-			);
+			if (await isShiftHistoryLocked(platform, branch, session)) {
+				const [current] = await getSesiTokoListForBranch(platform, branch, sid, null, 1, true);
+				if (!current) throw apiKitError(403, 'PIN_REQUIRED');
+			}
+			await requireSessionReadAccessForBranch(platform, branch, session, sid, 'beranda');
 			const summary = await getSesiSummaryForBranch(platform, branch, sid);
 			if (!summary) throw apiKitError(404, 'Sesi tidak ditemukan');
-			return json(summary);
+			return json(summary, noStore);
 		}
 		const limit = parseDataLimit(url.searchParams.get('limit'));
 		const id = url.searchParams.get('id');
 		const active = url.searchParams.get('is_active');
 
-		const rows = await getSesiTokoListForBranch(platform, branch, id, active, limit);
-		return json(rows);
+		const currentOnly =
+			active !== 'true' && (await isShiftHistoryLocked(platform, branch, session));
+		const rows = await getSesiTokoListForBranch(platform, branch, id, active, limit, currentOnly);
+		return json(rows, noStore);
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}

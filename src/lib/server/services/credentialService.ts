@@ -7,6 +7,7 @@ import {
 	normalizeBranch,
 	type BranchId
 } from '$lib/server/branchResolver';
+import { revokeSessionConnections } from '$lib/server/sessionStore';
 import { publishBranchEvent } from '$lib/server/realtimePublisher';
 import { appendAuditLog } from '$lib/server/auditLog';
 import { consumeRateLimit } from '$lib/server/rateLimit';
@@ -256,7 +257,7 @@ export async function changeCredentials(input: {
 		// UNIQUE (cabang_id, username) di DB adalah otoritas race; check-before-update
 		// di atas hanya fast-path ramah. Pelanggaran unik dipetakan ke USERNAME_EXISTS.
 		try {
-			const [updated] = await rawDb.batch([
+			const [updated, deleted] = await rawDb.batch<{ id: string }>([
 				rawDb
 					.prepare(
 						`UPDATE profil SET username = ?, password = ?, updated_at = ?
@@ -273,7 +274,9 @@ export async function changeCredentials(input: {
 				rawDb
 					.prepare(
 						`DELETE FROM auth_sessions WHERE cabang_id = ? AND user_id = ?
-					 AND EXISTS (SELECT 1 FROM profil WHERE cabang_id = ? AND id = ? AND updated_at = ? AND username = ? AND password = ?)`
+					 AND changes() = 1
+					 AND EXISTS (SELECT 1 FROM profil WHERE cabang_id = ? AND id = ? AND updated_at = ? AND username = ? AND password = ?)
+					 RETURNING id`
 					)
 					.bind(
 						branchId,
@@ -286,6 +289,9 @@ export async function changeCredentials(input: {
 					)
 			]);
 			if (updated.meta.changes !== 1) throw new Error('Kredensial berubah bersamaan');
+			await Promise.allSettled(
+				deleted.results.map(({ id }) => revokeSessionConnections(platform, branchId, id))
+			);
 		} catch (error) {
 			const message = String((error as { message?: unknown })?.message ?? error).toUpperCase();
 			if (message.includes('UNIQUE') || message.includes('CONSTRAINT')) {

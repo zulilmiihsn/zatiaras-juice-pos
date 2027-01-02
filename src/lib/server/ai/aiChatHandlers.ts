@@ -227,7 +227,8 @@ export async function handleRegularChat(input: {
 			cleanQ,
 			deps,
 			history,
-			webSearchFlag: body.webSearch as boolean
+			webSearchFlag: body.webSearch as boolean,
+			role: session.role
 		});
 		if (pipeline.kind === 'empty') {
 			return {

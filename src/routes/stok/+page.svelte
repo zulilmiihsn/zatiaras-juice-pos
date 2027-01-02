@@ -8,6 +8,8 @@
 	import Edit3 from '@lucide/svelte/icons/edit-3';
 	import Search from '@lucide/svelte/icons/search';
 	import { formatRupiah } from '$lib/utils/currency';
+	import { isOwnerRole } from '$lib/utils/roles';
+	import { userRole } from '$lib/stores/userRole.svelte';
 	import LowStockAlertBanner from '$lib/components/shared/LowStockAlertBanner.svelte';
 	import { formatSmartStock } from '$lib/utils/unitConversion';
 	import { getStockHealth } from '$lib/utils/stockHealth';
@@ -228,16 +230,18 @@
 									</span>
 								</div>
 
-								<!-- Modal Asli Row: Never breaks awkwardly across lines -->
-								<div
-									class="-mt-1 flex flex-wrap items-baseline gap-1 text-xs font-medium text-slate-500"
-								>
-									<span class="whitespace-nowrap text-slate-400">Modal Asli:</span>
-									<span class="font-extrabold whitespace-nowrap text-pink-700">
-										Rp&nbsp;{formatRupiah(Math.round(Number(bahan.biaya_per_satuan || 0)))}
-									</span>
-									<span class="whitespace-nowrap text-slate-400">/&nbsp;{bahan.satuan}</span>
-								</div>
+								{#if isOwnerRole(userRole.value) && typeof bahan.biaya_per_satuan === 'number'}
+									<!-- Modal Asli Row: Never breaks awkwardly across lines -->
+									<div
+										class="-mt-1 flex flex-wrap items-baseline gap-1 text-xs font-medium text-slate-500"
+									>
+										<span class="whitespace-nowrap text-slate-400">Modal Asli:</span>
+										<span class="font-extrabold whitespace-nowrap text-pink-700">
+											Rp&nbsp;{formatRupiah(Math.round(bahan.biaya_per_satuan))}
+										</span>
+										<span class="whitespace-nowrap text-slate-400">/&nbsp;{bahan.satuan}</span>
+									</div>
+								{/if}
 
 								<!-- Middle Section: Stock Metrics & Visual Progress Bar -->
 								<div class="rounded-2xl border border-slate-100/90 bg-slate-50/85 p-3">

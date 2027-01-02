@@ -4,20 +4,23 @@
  *
  * Penggunaan:
  *   node scripts/seed-samarinda-menu.mjs          # Seed ke local D1
- *   node scripts/seed-samarinda-menu.mjs --remote # Seed ke remote production D1
  */
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 
 import juice from './data/samarinda-juice.mjs';
 import mixed from './data/samarinda-mixed.mjs';
 import otherMenu from './data/samarinda-other-menu.mjs';
 
-const isRemote = process.argv.includes('--remote');
-const DB_NAME = 'zatiaras-samarinda-group';
+const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isDirectRun && process.argv.includes('--remote')) {
+	await import('./retired-legacy-target.mjs');
+	process.exit(1);
+}
 const CABANG_ID = 'samarinda';
 
 const categories = [
@@ -145,7 +148,7 @@ ON CONFLICT (id) DO UPDATE SET
 }
 
 async function main() {
-	console.log(`Starting Samarinda menu seeding (Target: ${isRemote ? 'REMOTE' : 'LOCAL'})...`);
+	console.log('Starting Samarinda menu seeding (Target: LOCAL)...');
 	console.log(
 		`Categories: ${categories.length}, Extras: ${extras.length}, Products: ${products.length}`
 	);
@@ -154,15 +157,13 @@ async function main() {
 	const tempSqlFile = join(tmpdir(), `zatiaras-seed-smd-${randomUUID()}.sql`);
 	writeFileSync(tempSqlFile, sqlContent, 'utf8');
 
-	const targetArgs = isRemote
-		? [DB_NAME, '--remote', `--file=${tempSqlFile}`, '--yes']
-		: [
-				'DB_SAMARINDA_GROUP',
-				'--local',
-				'--config=wrangler.pages.jsonc',
-				`--file=${tempSqlFile}`,
-				'--yes'
-			];
+	const targetArgs = [
+		'DB_SAMARINDA_GROUP',
+		'--local',
+		'--config=wrangler.pages.jsonc',
+		`--file=${tempSqlFile}`,
+		'--yes'
+	];
 
 	console.log(`Executing wrangler d1 execute...`);
 	const proc = spawnSync('npx', ['wrangler', 'd1', 'execute', ...targetArgs], {

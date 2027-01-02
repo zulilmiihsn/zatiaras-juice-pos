@@ -8,7 +8,7 @@ import { runSelfTest } from './uat-live/self-test.mjs';
 export { parseCliArgs, buildMinimalChildEnv } from './uat-live/config.mjs';
 export { openRawSocket, exactRealtimePredicate } from './uat-live/realtime.mjs';
 export { atomicWriteJournal } from './uat-live/journal.mjs';
-export { createUatRtkRunner, lookupByIdempotency } from './uat-live/d1-lookup.mjs';
+export { createUatRunner, lookupByIdempotency } from './uat-live/d1-lookup.mjs';
 export { runUat } from './uat-live/run.mjs';
 export { runSelfTest } from './uat-live/self-test.mjs';
 

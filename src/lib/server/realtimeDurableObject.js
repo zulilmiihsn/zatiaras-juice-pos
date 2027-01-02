@@ -237,25 +237,12 @@ export class RealtimeDurableObject {
 				};
 			};
 
-			const transactionalStorage = /** @type {RealtimeStorage & {
-				transaction?: <T>(closure: (txn: RealtimeStorage) => Promise<T>) => Promise<T>;
-			}} */ (this.ctx.storage);
-			const result =
-				typeof transactionalStorage.transaction === 'function'
-					? await transactionalStorage.transaction(updateRate)
-					: await updateRate(this.ctx.storage);
+			const result = await this.withRateStorage(updateRate);
 
 			// Durable Object storage ignores KV expirationTtl; schedule alarm pruning for expired rate keys.
 			if (typeof this.ctx.storage.setAlarm === 'function') {
 				try {
-					const existingAlarm =
-						typeof this.ctx.storage.getAlarm === 'function'
-							? await this.ctx.storage.getAlarm()
-							: null;
-					const pruneAt = result.resetAt + 1000;
-					if (existingAlarm === null || pruneAt < existingAlarm) {
-						await this.ctx.storage.setAlarm(pruneAt);
-					}
+					await this.withRateStorage((tx) => this.armRatePrune(tx, result.resetAt + 1000));
 				} catch {
 					// Alarm scheduling is best-effort cleanup and must not break rate-limit enforcement.
 				}
@@ -267,15 +254,32 @@ export class RealtimeDurableObject {
 		return jsonResponse({ error: 'Not found' }, { status: 404 });
 	}
 
+	/** @template T @param {(tx: RealtimeStorage) => Promise<T>} work */
+	withRateStorage(work) {
+		const storage = /** @type {RealtimeStorage & {
+			transaction?: <T>(closure: (txn: RealtimeStorage) => Promise<T>) => Promise<T>;
+		}} */ (this.ctx.storage);
+		return storage.transaction ? storage.transaction(work) : work(storage);
+	}
+
+	/** @param {RealtimeStorage} storage @param {number} at */
+	async armRatePrune(storage, at) {
+		if (typeof storage.setAlarm !== 'function') return;
+		const current = typeof storage.getAlarm === 'function' ? await storage.getAlarm() : null;
+		if (current === null || at < current) await storage.setAlarm(at);
+	}
+
 	async alarm() {
-		if (
-			typeof this.ctx.storage.list !== 'function' ||
-			typeof this.ctx.storage.delete !== 'function'
-		) {
+		await this.withRateStorage((tx) => this.pruneRates(tx));
+	}
+
+	/** @param {RealtimeStorage} storage */
+	async pruneRates(storage) {
+		if (typeof storage.list !== 'function' || typeof storage.delete !== 'function') {
 			return;
 		}
 		const now = Date.now();
-		const entries = await this.ctx.storage.list({ prefix: 'rate:' });
+		const entries = await storage.list({ prefix: 'rate:' });
 		/** @type {string[]} */
 		const expiredKeys = [];
 		let nextExpiry = Number.POSITIVE_INFINITY;
@@ -291,11 +295,9 @@ export class RealtimeDurableObject {
 			}
 		}
 		for (let i = 0; i < expiredKeys.length; i += 128) {
-			await this.ctx.storage.delete(expiredKeys.slice(i, i + 128));
+			await storage.delete(expiredKeys.slice(i, i + 128));
 		}
-		if (Number.isFinite(nextExpiry) && typeof this.ctx.storage.setAlarm === 'function') {
-			await this.ctx.storage.setAlarm(nextExpiry + 1000);
-		}
+		if (Number.isFinite(nextExpiry)) await this.armRatePrune(storage, nextExpiry + 1000);
 	}
 
 	/**

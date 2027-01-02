@@ -20,17 +20,23 @@
  *
  * Usage:
  *   node scripts/seed-external-branches.mjs          # Local D1
- *   node scripts/seed-external-branches.mjs --remote # Remote Production D1
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { parseExtraIds } from './seed-external-branches-utils.mjs';
 import fruit from './data/external-fruit.mjs';
 import otherIngredients from './data/external-ingredients.mjs';
 import { buildRecipeForDrink } from './data/external-recipes.mjs';
+
+const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isDirectRun && process.argv.includes('--remote')) {
+	await import('./retired-legacy-target.mjs');
+	process.exit(1);
+}
 
 // Pertahankan urutan ID katalog asal saat menggabungkan kategori.
 const rawProducts = ['external-juice', 'external-mixed', 'external-products']
@@ -38,8 +44,6 @@ const rawProducts = ['external-juice', 'external-mixed', 'external-products']
 		JSON.parse(readFileSync(new URL('./data/' + name + '.json', import.meta.url), 'utf8'))
 	)
 	.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-
-const isRemote = process.argv.includes('--remote');
 
 // Helper to escape SQL values safely
 function escapeSql(val) {
@@ -416,15 +420,19 @@ VALUES (${escapeSql(newCatId)}, '${branchId}', ${escapeSql(cat.nama)}, ${escapeS
 	return lines.join('\n');
 }
 
-function executeD1(dbTarget, sqlContent, isRemoteTarget) {
+function executeD1(dbTarget, sqlContent) {
 	const tempFile = join(tmpdir(), `seed-${randomUUID()}.sql`);
 	writeFileSync(tempFile, sqlContent, 'utf8');
 
-	const targetArgs = isRemoteTarget
-		? [dbTarget, '--remote', `--file=${tempFile}`, '--yes']
-		: [dbTarget, '--local', '--config=wrangler.pages.jsonc', `--file=${tempFile}`, '--yes'];
+	const targetArgs = [
+		dbTarget,
+		'--local',
+		'--config=wrangler.pages.jsonc',
+		`--file=${tempFile}`,
+		'--yes'
+	];
 
-	console.log(`Executing SQL on ${dbTarget} (${isRemoteTarget ? 'REMOTE' : 'LOCAL'})...`);
+	console.log(`Executing SQL on ${dbTarget} (LOCAL)...`);
 	const proc = spawnSync('pnpm', ['exec', 'wrangler', 'd1', 'execute', ...targetArgs], {
 		stdio: 'pipe',
 		encoding: 'utf8',
@@ -450,7 +458,7 @@ function executeD1(dbTarget, sqlContent, isRemoteTarget) {
 }
 
 async function main() {
-	console.log(`=== STARTING SEED FOR BALIKPAPAN AND BERAU (${isRemote ? 'REMOTE' : 'LOCAL'}) ===`);
+	console.log('=== STARTING SEED FOR BALIKPAPAN AND BERAU (LOCAL) ===');
 
 	// 1. Generate SQL for Balikpapan
 	console.log('\n[1/2] Generating catalog for Balikpapan (balikpapan)...');
@@ -460,11 +468,11 @@ async function main() {
 	console.log('\n[2/2] Generating catalog for Berau (berau)...');
 	const sqlBerau = generateBranchSql('berau', 'bru', (id) => id);
 
-	const bppDbTarget = isRemote ? 'zatiaras-balikpapan-group' : 'DB_BALIKPAPAN_GROUP';
-	executeD1(bppDbTarget, sqlBpp1, isRemote);
+	const bppDbTarget = 'DB_BALIKPAPAN_GROUP';
+	executeD1(bppDbTarget, sqlBpp1);
 
-	const berauDbTarget = isRemote ? 'zatiaras-berau-group' : 'DB_BERAU_GROUP';
-	executeD1(berauDbTarget, sqlBerau, isRemote);
+	const berauDbTarget = 'DB_BERAU_GROUP';
+	executeD1(berauDbTarget, sqlBerau);
 
 	console.log('\n=== SEEDING COMPLETED SUCCESSFULLY FOR ALL BRANCHES! ===');
 }

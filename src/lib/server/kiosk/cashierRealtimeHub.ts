@@ -73,6 +73,18 @@ export class RealtimeDurableObject extends RealtimeHub {
 	}
 
 	async alarm() {
+		try {
+			await this.projectOnAlarm();
+		} catch (projectionError) {
+			await super.alarm().catch((cause: unknown) => {
+				console.warn('Realtime rate-limit cleanup failed', cause);
+			});
+			throw projectionError;
+		}
+		await super.alarm();
+	}
+
+	private async projectOnAlarm() {
 		if (this.env.BRANCH_ACCOUNT_MODE !== 'backend') return;
 		const branch = branchContext(normalizeBranch(this.env.BRANCH_ACCOUNT_IDENTITY));
 		if (!this.acceptsBranch(branch)) return;

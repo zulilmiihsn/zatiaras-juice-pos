@@ -11,7 +11,7 @@ import { readJournal, atomicWriteJournal } from './journal.mjs';
 import { join } from 'node:path';
 import { UAT_ENV_KEYS } from './config.mjs';
 import { validateD1Config, CONFIG_FILE } from '../d1-backup.mjs';
-import { lookupByIdempotency, createUatRtkRunner } from './d1-lookup.mjs';
+import { lookupByIdempotency, createUatRunner } from './d1-lookup.mjs';
 import { exactRealtimePredicate } from './realtime.mjs';
 
 export async function assertMissingCredentialFailsBeforePreflight() {
@@ -285,7 +285,7 @@ export async function runSelfTest() {
 		true
 	);
 	const spawnCapture = [];
-	const uatRunner = createUatRtkRunner({
+	const uatRunner = createUatRunner({
 		spawn(command, args, options) {
 			spawnCapture.push({ command, args, options });
 			return { status: 0, stdout: '{}', stderr: '' };
@@ -295,7 +295,9 @@ export async function runSelfTest() {
 		['pnpm', 'exec', 'wrangler', 'd1', 'info', 'db', '--config', CONFIG_FILE, '--json'],
 		{}
 	);
-	assert.equal(spawnCapture[0].command, 'rtk');
+	assert.equal(spawnCapture[0].command, process.execPath);
+	assert.match(spawnCapture[0].args[0], /wrangler/);
+	assert.deepEqual(spawnCapture[0].args.slice(1, 4), ['d1', 'info', 'db']);
 	assert.equal(spawnCapture[0].options.shell, false);
 	await assert.rejects(
 		() =>

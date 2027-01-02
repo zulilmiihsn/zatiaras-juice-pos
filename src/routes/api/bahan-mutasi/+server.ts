@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { stripCashierCosts } from '$lib/server/cashierCostAccess';
 import { requireSessionBranch, requireAnyRole } from '$lib/server/apiAuth';
 import { payloadRows } from '$lib/server/dataApiHelpers';
 import {
@@ -26,7 +27,12 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 
 	try {
 		const rows = await getBahanMutasiListForBranch(platform, branch, bahanId, limit);
-		return json(rows);
+		return json(
+			rows.map((row) => stripCashierCosts(locals.authSession!.role, row)),
+			{
+				headers: { 'Cache-Control': 'private, no-store' }
+			}
+		);
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}

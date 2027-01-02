@@ -63,5 +63,10 @@ export function httpErrorFromDomain(cause: unknown): never {
 			...(cause.details !== undefined ? { details: cause.details } : {})
 		});
 	}
+	let current = cause;
+	for (let depth = 0; depth < 5 && current instanceof Error; depth++, current = current.cause) {
+		if (current.message.includes('KIOS_INVENTORY_FENCED'))
+			apiKitError(409, 'Stok cabang dikelola oleh koordinator kios. Muat ulang lalu coba lagi.');
+	}
 	throw cause;
 }

@@ -189,6 +189,14 @@ export async function deleteAuthSession(
 		.prepare('DELETE FROM auth_sessions WHERE id = ? AND cabang_id = ?')
 		.bind(sessionId, branch)
 		.run();
+	await revokeSessionConnections(platform, branch, sessionId);
+}
+
+export async function revokeSessionConnections(
+	platform: App.Platform | undefined,
+	branch: BranchId,
+	sessionId: string
+): Promise<void> {
 	await revokeNotificationSession(platform, branchContext(branch), sessionId);
 	// Best-effort cleanup for staging Android push enrollment on session logout.
 	await revokeStageNativePushSession(platform?.env, branch, sessionId);

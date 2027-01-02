@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { stripCashierCosts } from '$lib/server/cashierCostAccess';
 import { requireSessionBranch } from '$lib/server/apiAuth';
 import { apiKitError, httpErrorFromDomain } from '$lib/server/resourceRouteHelpers';
 import { getWeeklyIncomeSummaryForBranch } from '$lib/server/dashboardQueries';
@@ -17,7 +18,13 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 	const end = url.searchParams.get('end');
 	if (!start || !end) throw apiKitError(400, 'start dan end diperlukan');
 	try {
-		return json(await getWeeklyIncomeSummaryForBranch(platform, branch, start, end));
+		const rows = await getWeeklyIncomeSummaryForBranch(platform, branch, start, end);
+		return json(
+			rows.map((row) => stripCashierCosts(locals.authSession!.role, row)),
+			{
+				headers: { 'Cache-Control': 'private, no-store' }
+			}
+		);
 	} catch (cause) {
 		httpErrorFromDomain(cause);
 	}

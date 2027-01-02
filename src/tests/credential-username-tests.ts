@@ -173,6 +173,8 @@ try {
 	let coordinatorAvailable = false;
 	let failCredentialBatch = true;
 	let revoked = 0;
+	const disconnected: string[] = [];
+	const pushRevoked: string[] = [];
 	const failingDb = new Proxy(db, {
 		get(target, property) {
 			if (property === 'batch')
@@ -188,12 +190,38 @@ try {
 		env: {
 			...platform.env,
 			DB_SAMARINDA_GROUP: failingDb,
+			NATIVE_ANDROID_PUSH_MODE: 'staging',
+			NATIVE_ANDROID_PUSH_HOST: 'zatiaraspos-staging.pages.dev',
+			BRANCH_PUBLIC_ORIGIN: 'https://zatiaraspos-staging.pages.dev',
+			BRANCH_ACCOUNT_MODE: 'backend',
+			BRANCH_ACCOUNT_IDENTITY: branch,
+			NATIVE_ANDROID_FCM_PROJECT_ID: 'zatiaraspos-staging',
+			NATIVE_ANDROID_FCM_CREDENTIALS: JSON.stringify({
+				type: 'service_account',
+				token_uri: 'https://oauth2.googleapis.com/token',
+				project_id: 'zatiaraspos-staging',
+				client_email: 'fixture@zatiaraspos-staging.iam.gserviceaccount.com',
+				private_key: '-----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----'
+			}),
+			NATIVE_ANDROID_PUSH: {
+				idFromName: (name: string) => name,
+				get: () => ({
+					fetch: async (request: Request) => {
+						assert.equal(new URL(request.url).pathname, '/revoke-session');
+						pushRevoked.push((await request.json()).session);
+						return Response.json({ ok: true });
+					}
+				})
+			},
 			REALTIME_HUB: {
 				idFromName: (name: string) => name,
 				get: (name: string) => ({
 					fetch: async (request: Request) => {
 						if (new URL(request.url).pathname === '/rate-limit')
 							return Response.json({ allowed: true });
+						if (new URL(request.url).pathname === '/disconnect-session') {
+							disconnected.push((await request.json()).sessionId);
+						}
 						if (new URL(request.url).pathname !== '/device/revoke-credential')
 							return Response.json({ ok: true });
 						assert.equal(name, `cashier:${branch}`);
@@ -227,9 +255,13 @@ try {
 	assert.equal((await changeKioskPassword()).status, 500);
 	assert.equal(revoked, 1);
 	assert.equal((await readKioskFixture())?.password, previous.password);
+	assert.deepEqual(disconnected, []);
+	assert.deepEqual(pushRevoked, []);
 	failCredentialBatch = false;
 	assert.equal((await changeKioskPassword()).status, 200);
 	assert.equal(revoked, 2);
+	assert.deepEqual(disconnected, ['sess-u-kiosk'], 'credential change disconnects live sessions');
+	assert.deepEqual(pushRevoked, ['sess-u-kiosk'], 'credential change revokes native push');
 	const current = await readKioskFixture();
 	assert.ok(current && current.updated_at !== previous.updated_at);
 	assert.ok(await bcrypt.compare('BaruKuat2', current.password));

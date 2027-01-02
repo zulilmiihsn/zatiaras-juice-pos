@@ -96,7 +96,9 @@ export async function voidTransaksiKasir(
 			.prepare(
 				`SELECT id, transaction_id, idempotency_key, request_fingerprint, revision,
 					stock_policy_mode, restored_from_archive,
-					EXISTS (SELECT 1 FROM pos_impor_supabase i WHERE i.cabang_id=b.cabang_id AND i.buku_kas_id=b.id) AS imported
+					EXISTS (SELECT 1 FROM sesi_toko s JOIN kiosk_shift_cutover k ON k.cabang_id=s.cabang_id
+							WHERE s.cabang_id=b.cabang_id AND s.id=b.id_sesi_toko AND s.is_active=1 AND s.kiosk_managed=1) AS active_kiosk_shift,
+						EXISTS (SELECT 1 FROM pos_impor_supabase i WHERE i.cabang_id=b.cabang_id AND i.buku_kas_id=b.id) AS imported
 				 FROM buku_kas b WHERE cabang_id = ? AND transaction_id = ? AND sumber = 'pos'`
 			)
 			.bind(branch, transactionId)
@@ -108,6 +110,7 @@ export async function voidTransaksiKasir(
 		request_fingerprint?: string | null;
 		revision?: number | null;
 		imported: number;
+		active_kiosk_shift: number;
 		stock_policy_mode?: 'tracked' | 'ignored' | null;
 		restored_from_archive?: number | boolean | null;
 	}>;
@@ -121,10 +124,15 @@ export async function voidTransaksiKasir(
 		if (marker) return { ok: true, duplicate: true };
 		throw new DomainError(404, 'Transaksi POS tidak ditemukan');
 	}
-	if (headers.length > 1) throw new DomainError(409, 'Transaksi legacy tidak konsisten');
+	if (headers.length > 1) throw new DomainError(409, 'Data transaksi tidak konsisten');
 	const header = headers[0];
 	if (header.imported)
 		throw new DomainError(409, 'Transaksi impor POS lama tidak dapat dibatalkan.');
+	if (header.active_kiosk_shift)
+		throw new DomainError(
+			409,
+			'Tutup shift kios dan tunggu sinkronisasi sebelum membatalkan transaksi ini.'
+		);
 	const expectedRevision = Number(header.revision ?? 0);
 	const restoredFromArchive =
 		header.restored_from_archive === 1 || header.restored_from_archive === true;

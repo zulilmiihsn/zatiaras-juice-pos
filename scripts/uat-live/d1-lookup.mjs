@@ -2,11 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { REPO_ROOT, redactValues, CONFIG_FILE, parseAndVerifyInfo } from '../d1-backup.mjs';
 import { MAX_CHILD_OUTPUT, BRANCH_BINDINGS, IDEMPOTENCY_PATTERN } from './config.mjs';
 import { rows } from './http.mjs';
+import { wranglerInvocation } from '../wrangler-cli.mjs';
 
-export function createUatRtkRunner({ spawn = spawnSync } = {}) {
+export function createUatRunner({ spawn = spawnSync } = {}) {
 	return async (args, { cwd = REPO_ROOT, env = {}, secrets = {} } = {}) => {
 		if (args[0] !== 'pnpm' || args[1] !== 'exec' || args[2] !== 'wrangler' || args[3] !== 'd1') {
-			throw new Error('Child UAT ditolak: wajib RTK/Wrangler D1');
+			throw new Error('Child UAT ditolak: wajib Wrangler D1');
 		}
 		const operation = args[4];
 		if (!['info', 'execute'].includes(operation)) {
@@ -26,7 +27,8 @@ export function createUatRtkRunner({ spawn = spawnSync } = {}) {
 				throw new Error('SQL UAT ditolak: hanya SELECT fixed yang diizinkan');
 			}
 		}
-		const result = spawn('rtk', args, {
+		const run = wranglerInvocation(args.slice(3));
+		const result = spawn(run.command, run.args, {
 			cwd,
 			env,
 			shell: false,
@@ -39,7 +41,7 @@ export function createUatRtkRunner({ spawn = spawnSync } = {}) {
 		const stderr = redactValues(result.stderr, secrets);
 		if (result.error) throw new Error(redactValues(result.error.message, secrets));
 		if (result.status !== 0) {
-			throw new Error(`RTK/Wrangler UAT gagal (${result.status}): ${stderr.slice(0, 500)}`);
+			throw new Error(`Wrangler UAT gagal (${result.status}): ${stderr.slice(0, 500)}`);
 		}
 		return { status: result.status, stdout, stderr };
 	};
