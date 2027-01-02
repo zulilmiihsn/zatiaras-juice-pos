@@ -4,6 +4,7 @@ import { computeItemFinancials } from '$lib/server/checkout/financials';
 import { currentCatalogTotal } from '$lib/server/checkout/itemInputs';
 import type { AddOnRow, ProductRow } from '$lib/server/checkout/types';
 import { RealtimeDurableObject } from '$lib/server/realtimeDurableObject.js';
+import { RealtimeDurableObject as CashierRealtimeHub } from '$lib/server/kiosk/cashierRealtimeHub';
 import { consumeRateLimit } from '$lib/server/rateLimit';
 import { connectRealtimeForBranch } from '$lib/server/realtimeRequestHandler';
 import { branchContext } from '$lib/server/branchResolver';
@@ -13,6 +14,8 @@ export async function runRealtimeRateLimitChecks(statementDb: D1Database): Promi
 	const store = new Map<string, unknown>();
 	const putOptions: unknown[] = [];
 	let alarmAt: number | null = null;
+	let projectionFailure: Error | undefined;
+	let cleanupFailure: Error | undefined;
 	const sockets: Array<{
 		sent: string[];
 		closed: Array<{ code?: number; reason?: string }>;
@@ -33,6 +36,7 @@ export async function runRealtimeRateLimitChecks(statementDb: D1Database): Promi
 	}
 	const storage: MockDoStorage = {
 		async get(key: string) {
+			if (key === 'shift:active' && projectionFailure) throw projectionFailure;
 			return store.get(key);
 		},
 		async put(key: string, value: unknown, opts?: unknown) {
@@ -50,6 +54,7 @@ export async function runRealtimeRateLimitChecks(statementDb: D1Database): Promi
 			return store.delete(key);
 		},
 		async list(opts?: { prefix?: string }) {
+			if (cleanupFailure) throw cleanupFailure;
 			const out = new Map<string, unknown>();
 			for (const [k, v] of store.entries()) {
 				if (!opts?.prefix || k.startsWith(opts.prefix)) out.set(k, v);
@@ -120,6 +125,33 @@ export async function runRealtimeRateLimitChecks(statementDb: D1Database): Promi
 	await (hub as unknown as { alarm(): Promise<void> }).alarm();
 	assert.equal(store.has('rate:stale'), false);
 	assert.equal(store.has('rate:user-1'), true);
+
+	const backendHub = new CashierRealtimeHub({ storage } as never, {
+		BRANCH_ACCOUNT_MODE: 'backend',
+		BRANCH_ACCOUNT_IDENTITY: 'samarinda'
+	});
+	const projectionAt = Date.now() + 5000;
+	alarmAt = projectionAt;
+	store.set('rate:stale', { count: 1, resetAt: projectionAt - 10_000 });
+	store.set('rate:user-1', { count: 1, resetAt: projectionAt + 60_000 });
+	store.set('shift:active', null);
+	store.set('projection:tail', 1);
+	await backendHub.alarm();
+	assert.equal(store.has('rate:stale'), false, 'backend alarm prunes expired rate keys');
+	assert.equal(store.has('rate:user-1'), true);
+	assert.equal(alarmAt, projectionAt, 'rate cleanup preserves a pending projection retry');
+	projectionFailure = new Error('projection storage unavailable');
+	cleanupFailure = new Error('rate storage unavailable');
+	await assert.rejects(
+		() => backendHub.alarm(),
+		(error) => error === projectionFailure
+	);
+	projectionFailure = undefined;
+	await assert.rejects(
+		() => backendHub.alarm(),
+		(error) => error === cleanupFailure
+	);
+	cleanupFailure = undefined;
 
 	// Disconnect-session closes matching socket only; publish closes expired session sockets.
 	const mkSocket = (attachment: unknown) => ({
