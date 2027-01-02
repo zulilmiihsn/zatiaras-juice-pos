@@ -8,6 +8,7 @@
 	import LaporanAISection from '$lib/components/laporan/LaporanAISection.svelte';
 	import { createLaporanState } from '$lib/stores/laporanState.svelte';
 	import AppModal from '$lib/components/shared/AppModal.svelte';
+	import { branchLabel } from '$lib/utils/branches';
 	import { selectedBranch } from '$lib/stores/selectedBranch.svelte';
 	import FileDown from '@lucide/svelte/icons/file-down';
 	import Filter from '@lucide/svelte/icons/filter';
@@ -25,7 +26,7 @@
 			await new Promise((resolve) => setTimeout(resolve, 60));
 			const { generateLaporanPdf } = await import('$lib/services/reportPdfExport');
 			generateLaporanPdf({
-				branchName: selectedBranch.value || 'Samarinda',
+				branchName: branchLabel(selectedBranch.value) ?? 'Tidak diketahui',
 				startDate: s.startDate,
 				endDate: s.endDate || s.startDate,
 				summary: s.summary,

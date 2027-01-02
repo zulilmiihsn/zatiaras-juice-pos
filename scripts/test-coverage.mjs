@@ -8,7 +8,11 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { assessCriticalCoverage } from './coverage-policy.mjs';
+import {
+	assessCriticalCoverage,
+	serverLineCoverage,
+	SERVER_LINE_FLOOR
+} from './coverage-policy.mjs';
 
 const INCLUDE_ALL = '--test-coverage-include-all';
 
@@ -85,10 +89,11 @@ export function runCoverage(argv, dependencies = {}) {
 	if (result.status !== 0) return result.status ?? 1;
 	const report = JSON.parse(readFileSync(reportFile, 'utf8'));
 	if (!strict) {
+		const server = serverLineCoverage(report);
 		console.log(
-			'[coverage] full-suite diagnostics; critical domain uses a separate consistent source scope'
+			`[coverage] src/lib/server lines ${server.toFixed(1)}% (minimum ${SERVER_LINE_FLOOR}%)`
 		);
-		return 0;
+		return server >= SERVER_LINE_FLOOR ? 0 : 1;
 	}
 	if (report.scope !== 'critical-domain') throw new Error('Coverage report scope mismatch');
 	const assessed = assessCriticalCoverage(report);
