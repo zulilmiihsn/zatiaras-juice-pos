@@ -19,6 +19,21 @@ export const CRITICAL_COVERAGE = Object.freeze([
 	{ file: 'src/lib/server/archive/archivePreview.ts', lines: 90, branches: 75, functions: 70 }
 ]);
 
+/** Batas bawah seluruh src/lib/server pada suite penuh (terukur 85,6% saat dipasang, 2027-01-02). */
+export const SERVER_LINE_FLOOR = 82;
+
+/** @param {{files: CoverageFile[]}} report Persen baris src/lib/server yang dijalankan tes. */
+export function serverLineCoverage(report) {
+	let covered = 0;
+	let total = 0;
+	for (const row of report.files) {
+		if (!row.file.startsWith('src/lib/server/')) continue;
+		covered += row.lines.covered;
+		total += row.lines.total;
+	}
+	return total ? (covered / total) * 100 : 0;
+}
+
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function record(value) {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);

@@ -95,6 +95,21 @@ await test('coverage CLI rejects stale reports, child failure, missing evidence,
 			}),
 			1
 		);
+		const fullRun = (covered: number) =>
+			runCoverage([], {
+				outputDirectory: directory,
+				runner: () => {
+					const row = report(covered, 100).files[0];
+					const client = { ...report(0, 1000).files[0], file: 'src/lib/stores/a.ts' };
+					writeFileSync(
+						file,
+						JSON.stringify({ files: [{ ...row, file: 'src/lib/server/a.ts' }, client] })
+					);
+					return { status: 0 };
+				}
+			});
+		assert.equal(fullRun(82), 0);
+		assert.equal(fullRun(81), 1);
 		assert.throws(() => runCoverage(['--unknown'], { outputDirectory: directory }), /Unknown/);
 	} finally {
 		const target = realpathSync.native(directory);

@@ -4,16 +4,16 @@
 
 ## 5. Pengujian
 
-| Perintah                              | Cakupan                                                      |
-| ------------------------------------- | ------------------------------------------------------------ |
-| `pnpm check` / `pnpm lint`            | Tipe, Prettier, ESLint                                       |
-| `pnpm test:unit`                      | Seluruh `src/tests/*-tests.ts` paralel (SQLite in-memory)    |
-| `pnpm test:coverage`                  | Diagnostik coverage seluruh unit dengan loader campuran      |
-| `pnpm test:coverage:critical`         | Gate coverage domain kritis dengan source loader TSX tunggal |
-| `pnpm exec tsx src/tests/<file> --d1` | Tes yang mendukung D1/workerd lokal                          |
-| `pnpm test:operations`                | Skrip backup/restore/wipe/rilis                              |
-| `pnpm test:e2e:all`                   | Playwright, server dan D1 terisolasi per run                 |
-| `pnpm test:release`                   | Rangkaian pengujian rilis lokal sesuai `package.json`        |
+| Perintah                              | Cakupan                                                         |
+| ------------------------------------- | --------------------------------------------------------------- |
+| `pnpm check` / `pnpm lint`            | Tipe, Prettier, ESLint                                          |
+| `pnpm test:unit`                      | Seluruh `src/tests/*-tests.ts` paralel (SQLite in-memory)       |
+| `pnpm test:coverage`                  | Coverage seluruh unit; gagal bila `src/lib/server` di bawah 82% |
+| `pnpm test:coverage:critical`         | Gate coverage domain kritis dengan source loader TSX tunggal    |
+| `pnpm exec tsx src/tests/<file> --d1` | Tes yang mendukung D1/workerd lokal                             |
+| `pnpm test:operations`                | Skrip backup/restore/wipe/rilis                                 |
+| `pnpm test:e2e:all`                   | Playwright, server dan D1 terisolasi per run                    |
+| `pnpm test:release`                   | Rangkaian pengujian rilis lokal sesuai `package.json`           |
 
 **Windows.** Sebagian tes di `scripts/staging.test.mjs` menjalankan Bash. Jika
 tes validasi rilis gagal, periksa `where.exe bash` dan `bash --version`. Bila

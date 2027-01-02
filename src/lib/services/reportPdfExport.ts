@@ -2,8 +2,8 @@
  * Ekspor laporan keuangan dan arus kas ke PDF.
  */
 
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { jsPDF } from 'jspdf';
+import { autoTable } from 'jspdf-autotable';
 import { formatRupiah } from '$lib/utils/currency';
 import { LOGO_BASE64 } from '$lib/utils/logoBase64';
 import type { BukuKasRecord, LaporanSummary } from '$lib/types/laporan';

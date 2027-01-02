@@ -260,6 +260,7 @@ jobs:
           pnpm test:diagnostic-scope
           pnpm test:role-contract
           pnpm test:hpp-settings
+          pnpm test:route-guard
 
       - name: Run Timezone, Branch Label, AI Report, Ledger Category, and HPP Tests
         run: |
@@ -367,7 +368,12 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Verify Critical Domain Coverage
-        run: pnpm test:coverage:critical
+        run: |
+          pnpm test:coverage:critical
+          mv test-results/coverage/unit-coverage.json test-results/coverage/critical-coverage.json
+
+      - name: Verify Server Coverage Across the Full Unit Suite
+        run: pnpm test:coverage
 
       - name: Upload Domain Coverage Evidence
         if: always()

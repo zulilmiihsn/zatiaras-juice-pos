@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { generateLaporanPdf } from '$lib/services/reportPdfExport';
 import { groupReportTransactions } from '$lib/utils/reportGrouping';
 import {
 	PDF_COLORS,
@@ -193,3 +197,42 @@ assert.deepEqual(groupReportTransactions(fixture), {
 	assert.equal(ledgerRows[0][4], 'TUNAI');
 }
 console.log('Report grouping one-pass output matches legacy filters.');
+
+// PDF sungguhan: laporan panjang tetap memuat semua transaksi dan total yang sama dengan ringkasan.
+const startDir = process.cwd();
+const pdfDir = mkdtempSync(join(tmpdir(), 'zatiaras-pdf-'));
+try {
+	process.chdir(pdfDir);
+	const many = Array.from({ length: 120 }, (_, index) => ({
+		...record(`pdf-${index}`, 'in', 'pendapatan_usaha', 'tunai', 10_000),
+		waktu: '2027-01-01T03:00:00.000Z',
+		deskripsi: `Transaksi-${index}-akhir`
+	}));
+	generateLaporanPdf({
+		branchName: 'samarinda',
+		startDate: '2027-01-01',
+		endDate: '2027-01-02',
+		summary: {
+			pendapatan: 1_200_000,
+			pengeluaran: 0,
+			labaKotor: 1_200_000,
+			pajak: 6_000,
+			labaBersih: 1_194_000,
+			saldo: 1_194_000
+		},
+		reportGroups: groupReportTransactions(many),
+		transactions: many
+	});
+	const files = readdirSync(pdfDir);
+	assert.equal(files.length, 1);
+	assert.match(files[0], /\.pdf$/);
+	const pdf = readFileSync(join(pdfDir, files[0]), 'latin1');
+	assert.ok(pdf.startsWith('%PDF-'));
+	assert.ok((pdf.match(/\/Type \/Page\b/g) ?? []).length > 1, 'long report spans pages');
+	assert.ok(pdf.includes('1.194.000'), 'net profit matches the summary');
+	for (const index of [0, 60, 119]) assert.ok(pdf.includes(`Transaksi-${index}-akhir`));
+} finally {
+	process.chdir(startDir);
+	rmSync(pdfDir, { recursive: true, force: true });
+}
+console.log('report PDF export passed');
