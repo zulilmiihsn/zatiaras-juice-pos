@@ -79,3 +79,14 @@ test('destroyed report ignores tax events', async ({ page }) => {
 	expect(await unexpectedRefresh).toBe(false);
 	expect(calls()).toBe(settled);
 });
+
+test('owner downloads the report as a PDF', async ({ page }) => {
+	await loginAsOwner(page, test.info().title);
+	const report = page.waitForResponse((res) => isAggregateUrl(res.url()) && res.ok());
+	await page.goto('/laporan');
+	await (await report).finished();
+	const download = page.waitForEvent('download');
+	await page.getByRole('button', { name: 'Unduh Laporan PDF' }).click();
+	expect((await download).suggestedFilename()).toMatch(/^Laporan_Keuangan_Zatiaras_.+\.pdf$/);
+	await expect(page.getByText('Laporan PDF berhasil diunduh!')).toBeVisible();
+});

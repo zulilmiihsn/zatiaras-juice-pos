@@ -118,6 +118,7 @@
 		"test:credential-username": "tsx src/tests/credential-username-tests.ts",
 		"test:telemetry-scope": "tsx src/tests/telemetry-scope-tests.ts",
 		"test:hpp-settings": "tsx src/tests/hpp-settings-tests.ts",
+		"test:route-guard": "tsx src/tests/route-guard-tests.ts",
 		"test:diagnostic-scope": "tsx src/tests/diagnostic-scope-tests.ts",
 		"test:role-contract": "tsx src/tests/role-contract-tests.ts",
 		"test:catat-timezone": "tsx src/tests/catat-timezone-tests.ts",

@@ -260,6 +260,7 @@ jobs:
           pnpm test:diagnostic-scope
           pnpm test:role-contract
           pnpm test:hpp-settings
+          pnpm test:route-guard
 
       - name: Run Timezone, Branch Label, AI Report, Ledger Category, and HPP Tests
         run: |
