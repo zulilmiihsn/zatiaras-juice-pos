@@ -255,7 +255,20 @@ export function registerCheckoutQueue() {
 					page.getByText('Tersimpan di perangkat dan menunggu sinkronisasi.')
 				).toBeVisible();
 			}
+			// A retry caught mid-flight by the close escapes the route mock and reaches the server.
+			// Going offline stops new retries; wait for the current one to settle before closing.
+			const queueStatuses = () =>
+				page.evaluate(async () => {
+					const path = '/src/lib/utils/offline.ts';
+					return (await (await import(/* @vite-ignore */ path)).getPendingTransactions()).map(
+						(row: { status: string }) => row.status
+					);
+				});
+			await queueStatuses();
+			await context.setOffline(true);
+			await expect.poll(queueStatuses).not.toContain('syncing');
 			await page.close();
+			await context.setOffline(false);
 			const reopened = await context.newPage();
 			await reopened.goto('/pos');
 			await expect(
