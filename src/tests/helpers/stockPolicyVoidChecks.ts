@@ -5,6 +5,14 @@ import { CheckoutUseCaseError } from '../../lib/server/checkout/checkoutUseCase'
 import { voidTransaksiKasir } from '../../lib/server/services/transaksiKasirService';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { checkStockPolicyCheckout } from './stockPolicyCheckoutChecks';
+import {
+	addCoordinatedSaleTotals,
+	closeCoordinatedShift,
+	readCoordinatedShift
+} from '../../lib/server/kiosk/coordinatedShift';
+import { projectKioskEvent } from '../../lib/server/kiosk/kioskD1Projection';
+import { DELETE } from '../../routes/api/transaksi-kasir/+server';
+import { POST as addIngredient } from '../../routes/api/bahan/+server';
 import { actor } from './stockPolicyFixture';
 
 export async function checkStockPolicyVoidAndRace(
@@ -27,13 +35,33 @@ export async function checkStockPolicyVoidAndRace(
 		unlockedPages: [],
 		unlockExpiresAt: 0
 	} as NonNullable<App.Locals['authSession']>;
-	await voidTransaksiKasir(
-		checkoutDb,
-		'samarinda',
-		voidSession,
-		checkoutPlatform,
-		trackedSale.data.transaction_id
+	const branch = branchContext('samarinda');
+	await checkoutDb.batch([
+		checkoutDb.prepare(`INSERT INTO sesi_toko (id,cabang_id,kas_awal,waktu_buka,is_active)
+			VALUES ('direct-shift','samarinda',0,'2026-09-24T00:00:00Z',1)`),
+		checkoutDb
+			.prepare(
+				"UPDATE buku_kas SET id_sesi_toko='direct-shift' WHERE cabang_id=? AND transaction_id=?"
+			)
+			.bind(branch, trackedSale.data.transaction_id)
+	]);
+	assert.equal(
+		(
+			await voidTransaksiKasir(
+				checkoutDb,
+				branch,
+				voidSession,
+				checkoutPlatform,
+				trackedSale.data.transaction_id
+			)
+		).ok,
+		true,
+		'active shift void remains available without a kiosk fence'
 	);
+	await checkoutDb
+		.prepare("UPDATE sesi_toko SET is_active=0 WHERE cabang_id=? AND id='direct-shift'")
+		.bind(branch)
+		.run();
 	assert.equal(
 		await checkoutDb
 			.prepare("SELECT stok FROM produk WHERE id = 'checkout-product'")
@@ -56,13 +84,108 @@ export async function checkStockPolicyVoidAndRace(
 	);
 	assert.equal(duplicateVoid.duplicate, true);
 
-	await voidTransaksiKasir(
-		checkoutDb,
-		'samarinda',
-		voidSession,
-		checkoutPlatform,
-		ignoredSale.data.transaction_id
+	const transactionId = ignoredSale.data.transaction_id;
+	const shift = {
+		id: 'kiosk-void-shift',
+		userId: voidSession.userId,
+		openingCash: 1000,
+		openedAt: Date.UTC(2026, 8, 24)
+	};
+	const storage = new Map<string, unknown>([['shift:active', shift]]);
+	const coordinator = {
+		async get<T>(key: string) {
+			return storage.get(key) as T | undefined;
+		},
+		async put<T>(key: string, value: T) {
+			storage.set(key, value);
+		}
+	};
+	assert.ok(await addCoordinatedSaleTotals(coordinator, shift, 12000, 'tunai'));
+	await checkoutDb.batch([
+		checkoutDb.prepare("INSERT INTO kiosk_shift_cutover (cabang_id) VALUES ('samarinda')"),
+		checkoutDb
+			.prepare(
+				`INSERT INTO sesi_toko (id, cabang_id, kas_awal, waktu_buka, is_active, kiosk_managed)
+				VALUES (?, 'samarinda', ?, ?, 1, 1)`
+			)
+			.bind(shift.id, shift.openingCash, new Date(shift.openedAt).toISOString()),
+		checkoutDb
+			.prepare(
+				"UPDATE buku_kas SET id_sesi_toko = ? WHERE cabang_id = 'samarinda' AND transaction_id = ?"
+			)
+			.bind(shift.id, transactionId)
+	]);
+	const url = new URL(`https://test.invalid/api/transaksi-kasir?transaction_id=${transactionId}`);
+	const routeEvent = { url, locals: { authSession: voidSession }, platform: checkoutPlatform };
+	const result = await Promise.resolve(DELETE(routeEvent as never)).then(
+		(response) => ({ status: response.status, message: undefined }),
+		(error: { status?: number; body?: { message?: string } }) => ({
+			status: error.status,
+			message: error.body?.message
+		})
 	);
+	const persisted = await checkoutDb
+		.prepare("SELECT nominal FROM buku_kas WHERE cabang_id = 'samarinda' AND transaction_id = ?")
+		.bind(transactionId)
+		.first('nominal');
+	const live = await readCoordinatedShift(coordinator);
+	assert.deepEqual(
+		{
+			...result,
+			persisted,
+			expectedCash: live.state === 'open' ? live.salesSummary.expectedCash : null
+		},
+		{
+			status: 409,
+			message: 'Tutup shift kios dan tunggu sinkronisasi sebelum membatalkan transaksi ini.',
+			persisted: 12000,
+			expectedCash: 13000
+		},
+		'void in an active coordinated shift preserves the sale and drawer totals'
+	);
+
+	await assert.rejects(
+		async () =>
+			addIngredient({
+				...routeEvent,
+				request: new Request('https://test.invalid/api/bahan', {
+					method: 'POST',
+					body: JSON.stringify({ payload: { id: 'fenced-bahan', nama: 'Bahan uji' } })
+				})
+			} as never),
+		{ status: 409 }
+	);
+
+	const closed = await closeCoordinatedShift(
+		coordinator,
+		shift.id,
+		shift.userId,
+		shift.openedAt + 60_000
+	);
+	assert.equal(closed.status, 'closed');
+	if (closed.status !== 'closed') assert.fail('coordinator did not close the shift');
+	await assert.rejects(async () => DELETE(routeEvent as never), { status: 409 });
+	await projectKioskEvent(checkoutPlatform, branch, {
+		sequence: 1,
+		kind: 'shift-closed',
+		record: closed.shift
+	});
+	await projectKioskEvent(checkoutPlatform, branch, {
+		sequence: 2,
+		kind: 'shift-opened',
+		record: { shift: { ...shift, id: 'kiosk-next-shift', openedAt: closed.shift.closedAt + 1 } }
+	});
+	assert.equal(
+		(await DELETE(routeEvent as never)).status,
+		200,
+		'projected closed shift void stays available while another shift is active'
+	);
+	await checkoutDb.batch([
+		checkoutDb.prepare(
+			"UPDATE sesi_toko SET is_active=0 WHERE cabang_id='samarinda' AND id='kiosk-next-shift'"
+		),
+		checkoutDb.prepare("DELETE FROM kiosk_shift_cutover WHERE cabang_id='samarinda'")
+	]);
 	assert.equal(
 		await checkoutDb
 			.prepare("SELECT stok FROM produk WHERE id = 'ignored-product'")
