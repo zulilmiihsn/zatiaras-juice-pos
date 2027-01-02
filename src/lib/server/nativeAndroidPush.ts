@@ -213,9 +213,10 @@ class FcmSender {
 		const signature = base64url(
 			await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, utf8(content))
 		);
+		// Workers require manual mode to keep credentials from following redirects.
 		const response = await fetch(AUTH_URL, {
 			method: 'POST',
-			redirect: 'error',
+			redirect: 'manual',
 			signal: AbortSignal.timeout(5000),
 			body: new URLSearchParams({
 				grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -244,7 +245,7 @@ class FcmSender {
 			`https://fcm.googleapis.com/v1/projects/${this.config.projectId}/messages:send`,
 			{
 				method: 'POST',
-				redirect: 'error',
+				redirect: 'manual',
 				signal: AbortSignal.timeout(6500),
 				headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -256,6 +257,8 @@ class FcmSender {
 				})
 			}
 		);
+		if (response.status >= 300 && response.status < 400)
+			throw Error('Native push provider redirected');
 		if (response.status === 401) this.auth = null;
 		if (response.status !== 404) return 'keep';
 		const data = (await response.json().catch(() => null)) as {
