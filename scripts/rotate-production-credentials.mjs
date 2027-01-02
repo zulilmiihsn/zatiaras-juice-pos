@@ -15,6 +15,7 @@ import {
 	WORKSPACE_ROOT
 } from './d1-backup.mjs';
 import { runUat } from './uat-live-realtime.mjs';
+import { wranglerInvocation } from './wrangler-cli.mjs';
 
 const MODULE_FILE = fileURLToPath(import.meta.url);
 const ENV_KEYS = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'];
@@ -47,13 +48,21 @@ function sqlLiteral(value) {
 	return `'${String(value).replaceAll("'", "''")}'`;
 }
 
+function runWrangler(args, env) {
+	const run = wranglerInvocation(args);
+	return spawnSync(run.command, run.args, {
+		...run.options,
+		cwd: REPO_ROOT,
+		env,
+		stdio: ['ignore', 'pipe', 'pipe'],
+		windowsHide: true,
+		maxBuffer: 1024 * 1024
+	});
+}
+
 function runWranglerExecute(databaseName, sqlFile, env) {
-	const result = spawnSync(
-		'rtk',
+	const result = runWrangler(
 		[
-			'pnpm',
-			'exec',
-			'wrangler',
 			'd1',
 			'execute',
 			databaseName,
@@ -63,14 +72,7 @@ function runWranglerExecute(databaseName, sqlFile, env) {
 			'--file',
 			sqlFile
 		],
-		{
-			cwd: REPO_ROOT,
-			env,
-			encoding: 'utf8',
-			stdio: ['ignore', 'pipe', 'pipe'],
-			windowsHide: true,
-			maxBuffer: 1024 * 1024
-		}
+		env
 	);
 	if (result.error) throw result.error;
 	if (result.status !== 0) {
@@ -79,18 +81,7 @@ function runWranglerExecute(databaseName, sqlFile, env) {
 }
 
 function verifyWranglerDatabase(database, env) {
-	const result = spawnSync(
-		'rtk',
-		['pnpm', 'exec', 'wrangler', 'd1', 'info', database.name, '--config', CONFIG_FILE, '--json'],
-		{
-			cwd: REPO_ROOT,
-			env,
-			encoding: 'utf8',
-			stdio: ['ignore', 'pipe', 'pipe'],
-			windowsHide: true,
-			maxBuffer: 1024 * 1024
-		}
-	);
+	const result = runWrangler(['d1', 'info', database.name, '--config', CONFIG_FILE, '--json'], env);
 	if (result.error) throw result.error;
 	if (result.status !== 0) throw new Error(`Verifikasi D1 gagal untuk ${database.name}`);
 	parseAndVerifyInfo(result.stdout, database);
@@ -234,7 +225,7 @@ function protectWithDpapi(plaintext, env) {
 		throw new Error('Handoff terenkripsi saat ini wajib Windows DPAPI');
 	const script =
 		'$plain=[Console]::In.ReadToEnd(); $secure=ConvertTo-SecureString $plain -AsPlainText -Force; ConvertFrom-SecureString $secure';
-	const result = spawnSync('rtk', ['powershell', '-NoProfile', '-Command', script], {
+	const result = spawnSync('powershell', ['-NoProfile', '-Command', script], {
 		input: plaintext,
 		env,
 		encoding: 'utf8',
@@ -252,7 +243,7 @@ function unprotectWithDpapi(ciphertext, env) {
 		throw new Error('Handoff terenkripsi saat ini wajib Windows DPAPI');
 	const script =
 		"$cipher=[Console]::In.ReadToEnd(); $secure=$cipher | ConvertTo-SecureString; [Net.NetworkCredential]::new('', $secure).Password";
-	const result = spawnSync('rtk', ['powershell', '-NoProfile', '-Command', script], {
+	const result = spawnSync('powershell', ['-NoProfile', '-Command', script], {
 		input: ciphertext.trim(),
 		env,
 		encoding: 'utf8',

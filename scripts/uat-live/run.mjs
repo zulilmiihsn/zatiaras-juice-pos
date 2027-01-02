@@ -1,4 +1,4 @@
-import { lookupByIdempotency, createUatRtkRunner } from './d1-lookup.mjs';
+import { lookupByIdempotency, createUatRunner } from './d1-lookup.mjs';
 import { atomicWriteJournal, readJournal } from './journal.mjs';
 import { requestJson, rows, login, logout } from './http.mjs';
 import { openRawSocket, RealtimeCollector, exactRealtimePredicate } from './realtime.mjs';
@@ -185,7 +185,7 @@ export async function runUat(
 	{
 		fetchImpl = fetch,
 		socketFactory = openRawSocket,
-		runner = createUatRtkRunner(),
+		runner = createUatRunner(),
 		processEnv = process.env,
 		configText,
 		repoRoot = REPO_ROOT,

@@ -215,7 +215,7 @@ export function buildBackupChildEnv(secrets, processEnv = process.env) {
 export function createRtkRunner({ spawn = spawnSync } = {}) {
 	return async (args, { cwd = REPO_ROOT, env = {}, secrets = {} } = {}) => {
 		if (args[0] !== 'pnpm' || args[1] !== 'exec' || args[2] !== 'wrangler' || args[3] !== 'd1') {
-			throw new Error('Child command ditolak oleh allowlist RTK/Wrangler');
+			throw new Error('Child command ditolak oleh allowlist Wrangler');
 		}
 		const operation = args[4];
 		const allowed =
@@ -231,8 +231,8 @@ export function createRtkRunner({ spawn = spawnSync } = {}) {
 		) {
 			throw new Error('Operasi D1 ditolak oleh allowlist backup');
 		}
-		// Machine-readable identity must not pass through pnpm lifecycle logs or RTK filters.
-		const result = spawn('rtk', ['proxy', process.execPath, WRANGLER_CLI, ...args.slice(3)], {
+		// Machine-readable identity must not pass through pnpm lifecycle logs.
+		const result = spawn(process.execPath, [WRANGLER_CLI, ...args.slice(3)], {
 			cwd,
 			// SDK debug files otherwise retain the presigned full-database export URL.
 			env: { ...env, WRANGLER_WRITE_LOGS: 'false' },
@@ -247,7 +247,7 @@ export function createRtkRunner({ spawn = spawnSync } = {}) {
 		const stderr = redactValues(result.stderr, secrets).replace(/https?:\/\/[^\s)"']+/g, '[URL]');
 		if (result.error) throw new Error(redactValues(result.error.message, secrets));
 		if (result.status !== 0) {
-			throw new Error(`RTK/Wrangler gagal (${result.status}): ${stderr.slice(0, 500)}`);
+			throw new Error(`Wrangler gagal (${result.status}): ${stderr.slice(0, 500)}`);
 		}
 		return { stdout, stderr, status: result.status };
 	};

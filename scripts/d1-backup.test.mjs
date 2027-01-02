@@ -200,7 +200,7 @@ test('accepts Wrangler production info without a version field and rejects expli
 	);
 });
 
-test('default child runner always uses RTK, shell false, and rejects unsafe D1 operations', async () => {
+test('default child runner runs wrangler directly, shell false, and rejects unsafe D1 operations', async () => {
 	const spawned = [];
 	const runner = createRtkRunner({
 		spawn(command, args, options) {
@@ -209,7 +209,9 @@ test('default child runner always uses RTK, shell false, and rejects unsafe D1 o
 		}
 	});
 	await runner(['pnpm', 'exec', 'wrangler', 'd1', 'info', 'db-1', '--config', 'x', '--json']);
-	assert.equal(spawned[0].command, 'rtk');
+	assert.equal(spawned[0].command, process.execPath);
+	assert.match(String(spawned[0].args[0]), /wrangler(?:\.js)?$/);
+	assert.deepEqual(spawned[0].args.slice(1), ['d1', 'info', 'db-1', '--config', 'x', '--json']);
 	assert.equal(spawned[0].options.shell, false);
 	assert.equal(
 		spawned[0].options.env.WRANGLER_WRITE_LOGS,
@@ -233,7 +235,7 @@ test('default child runner always uses RTK, shell false, and rejects unsafe D1 o
 	);
 	assert.equal(spawned[1].options.env.WRANGLER_WRITE_LOGS, 'false');
 	assert.equal(spawned[1].options.shell, false);
-	assert.equal(spawned[1].command, 'rtk');
+	assert.equal(spawned[1].command, process.execPath);
 	await assert.rejects(
 		() =>
 			runner(['pnpm', 'exec', 'wrangler', 'd1', 'execute', 'db-1', '--command', 'DELETE FROM x']),
